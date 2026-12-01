@@ -1,0 +1,144 @@
+# FAZ 2 Planı — kalan riskler ve sıra
+
+FAZ 1 + FAZ .1 kimlik bilgisi sızıntısını kapattı (PIN'ler artık `players` /
+`coaches` tablolarında değil; giriş yalnızca sunucu tarafı RPC ile). FAZ 2'nin
+hedefi: **hiçbir istemci rolünün (anon / authenticated) doğrudan veri yazamaması**
+ve **"personel kim?" sorusunun veritabanında cevaplanması**.
+
+Aşağıdaki sıra, en yüksek etkili ve en az bağımlı olandan başlar. Her adım ayrı
+SQL migration + kod değişikliği olarak alınmalı ve ayrı test edilmelidir.
+
+---
+
+## 2.1 — Rol kaynağı: `staff_roles` tablosu  ⚠️ en kritik açık
+
+**Şu anki durum:** `/admin` paneli geçerli bir Supabase oturumu görünce rolü
+`admin` yapıyor (`src/app/(panel)` / `src/components/...` — `localStorage.ikbal_coach`
+varsa `coach`). Yani **dashboard'dan hesap açabilen herkes yönetici**. Kayıt
+kapalı olduğu için pratik risk düşük ama yetki tamamen istemcide.
+Ayrıca API tarafında `personeliDogrula` bearer yolunda `STAFF_EMAILS` ortam
+değişkenine bakıyor — gerçeklik kaynağı bir ortam değişkeni, veritabanı değil.
+
+**Yapılacak:**
+1. SQL: `create table public.staff_roles (user_id uuid primary key references auth.users(id) on delete cascade, email text not null, role text not null check (role in ('admin','yonetici','coach')), created_at timestamptz default now());`
+   - RLS açık; `anon`/`authenticated`a hiçbir yetki yok; `select` yalnızca
+     `service_role` + `SECURITY DEFINER` fonksiyona.
+   - `create or replace function public.staff_role_of(p_user_id uuid) returns text security definer ...`
+     (execute yalnızca `service_role`).
+2. Web: `staff-session.ts` bearer yolunda `STAFF_EMAILS` yerine
+   `supabase.rpc("staff_role_of")` (service-role anahtarıyla) sorgulanır.
+   `STAFF_EMAILS` geçiş döneminde yedek olarak kalabilir, sonra silinir.
+3. Hesap açma iş akışı: hesaplar dashboard'dan açılır, ardından
+   `insert into staff_roles ...` ile rol verilir. Rol vermeyen hesap = sıfır yetki.
+4. Panel rolü `localStorage`'dan değil, sunucudan dönen `/api/me` cevabından okunur.
+
+**Test:** rol verilmemiş bir hesapla `/api/requests/decide` → 403; `admin` rolüyle
+→ 200; `localStorage`'ta `role:"admin"` yazarak panelde gezinme → API çağrıları patlar.
+
+---
+
+## 2.2 — Kalan istemci yazmalarını API'ye taşımak
+
+Web paneli hâlâ anon/authenticated anahtarıyla şu tablolara yazıyor:
+`trainings`, `dues`, `inventory`, `attendance`, `club_messages`,
+`player_push_tokens`, `matches`, `players` (puan/istatistik güncellemeleri).
+
+**Yapılacak (tablo başına küçük PR'lar):**
+1. Korunan bir API rotası: `POST /api/admin/<tablo>` → `personeliDogrula(req)` +
+   `sinirla` + `createServerSupabaseClient()` (service-role) ile yazma.
+   Alan beyaz listesi rotada tutulur; gövde olduğu gibi DB'ye gitmez.
+2. İstemci tarafında `supabase.from(...).insert/update/delete` çağrıları
+   `fetch("/api/admin/...")` ile değiştirilir.
+3. Hepsi taşındığında SQL: `revoke insert, update, delete on <tablo> from anon, authenticated;`
+   ve `select` de gerekiyorsa salt-okunur API'ye geçilir.
+
+**Sıra:** önce en tehlikeliler — `player_push_tokens` (Push Token hırsızlığı:
+anon anahtarla tüm sporcuların token'ları okunup silinebiliyor → duyuruları
+başkasına yönlendirmek mümkün), sonra `dues` (mali veri), `trainings`,
+`attendance`, `inventory`, `club_messages`.
+
+`player_push_tokens` için hızlı kazanım: okuma/silme yetkisini `anon`dan almak
+ve `push.ts` zaten `/api/send-push` üzerinden gittiği için mobil taraf etkilenmez.
+
+---
+
+## 2.3 — Düz metin PIN yedeğini düşürmek
+
+FAZ 1.1 kimlikleri `player_credentials` / `coach_credentials` tablolarına taşıdı
+ ama oralarda hâlâ `player_pin` / `pin` (düz metin) sütunları var; giriş ilk
+ Doğrulandığında bcrypt hash'i kendiliğinden üretiyor (self-heal).
+
+**Yapılacak:**
+1. SQL: hash'i olmayan kayıt kalmadı mı diye say —
+   `select count(*) from player_credentials where nullif(trim(coalesce(pin_hash,'')),'') is null;`
+   `select count(*) from coach_credentials  where nullif(trim(coalesce(pin_hash,'')),'') is null;`
+2. Hash'e sahip satırlar için `player_pin` / `pin` doluysa NULL'la.
+3. Kod tarafında düz-metin dallanmayı (`elsif pl is not null and pl = p_pin`) kaldır.
+4. Son olarak `alter table player_credentials drop column player_pin;`
+   `alter table coach_credentials drop column pin;`
+
+**Ön koşul:** herkes en az bir kez yeni sistemle giriş yapmış olmalı. Aksi halde
+o kişi kilitlenir — bu yüzden öncesinde duyuru yapılıp tüm sporcu/antrenörlerin
+girmesi beklenir; gerekirse `admin_reset_*_rpc` ile yeni PIN verilir.
+
+---
+
+## 2.4 — PII erişimini daraltmak
+
+`parent_phone`, `birth_date`, `tff_kisi_id`, `license_no`, `bound_device_id`
+hâlâ anonim anahtarla okunabiliyor. PIN artık telefondan türetilmediği için
+(acil) sızıntı zinciri kırıldı, ama KVKK açısından bu veriler açık kalıyor.
+
+**Yapılacak:** 2.2 bittiğinde panel verisi API'den geldiği için
+`revoke select on public.players from anon;` + `grant select (id, player_code,
+full_name, age_group, position, jersey_number, photo_url, ...)` (kadro ekranının
+gerçekten ihtiyaç duyduğu kolonlar) verilir. **Dikkat:** FAZ 1'de ölçülen
+`select=*` → 42501 tuzağı burada geri gelir; önce kamuya açık tüm okumaları
+`select("*")` yerine açık kolon listesine çevirmek gerekir. Kontrol:
+`grep -rn 'select("\*")' src/components` sıfıra inmeden bu adımı almayın.
+
+---
+
+## 2.5 — Rate limit ve middleware
+
+1. **Kalıcı sayaç:** `src/lib/rate-limit.ts` bellek içi `Map` kullanıyor;
+   serverless'ta her Lambda ayrı sayar → PIN brute-force koruması sembolik.
+   Upstash Redis (veya Vercel KV) ile `INCR` + `EXPIRE` tabanlı sayaç.
+2. **Hesap kilitleme:** aynı `code` için 5 hatalı denemeden sonra 15 dk kilit
+   (SQL tarafında `player_credentials.failed_attempts/locked_until` + RPC içinde kontrol).
+3. **`middleware.ts`:** `/yonetim`, `/admin`, `/panel` rotalarında staff çerezi /
+   Bearer yoksa sayfayı render etmeden 401'e yönlendir. Bugün panel HTML'i
+   herkese indiriliyor, veri çekilmiyor olsa da keşif yüzeyi gereksiz.
+4. **SSRF:** `/api/sync-corumfit-matches` gelen `url`'i sunucudan çekiyor;
+   yalnızca `corumfit.com` alt alan adlarına izin veren sabit bir liste.
+5. **Güvenlik başlıkları:** `next.config` `headers()` ile `X-Content-Type-Options`,
+   `Referrer-Policy`, `X-Frame-Options: DENY`, `Permissions-Policy`.
+
+---
+
+## 2.6 — Operasyon / gözlemlenebilirlik
+
+1. **Başarısız giriş logu:** `verify_pin_login_rpc` içine `login_attempts`
+   tablosuna kayıt (kod, ip yok ama zaman+başarısızlık) → brute-force görünür olur.
+   Yazma yetkisi yalnızca definer fonksiyonda.
+2. **Supabase logları:** Dashboard → Logs; anon anahtarla anormal okuma
+   (ör. `players?select=*` taramaları) için uyarı.
+3. `npm audit` + `npx expo install --check` (henüz hiç çalıştırılmadı).
+4. Keystore tek kopya: şifreli yedek + Play Console parmak izi karşılaştırması.
+5. `CRON_SECRET` Vercel'de kullanılmıyor → sil.
+
+---
+
+## Test listesi (her fazdan sonra)
+
+| # | Kontrol | Beklenen |
+|---|---|---|
+| 1 | `GET /rest/v1/players?select=*` (anon) | 200, PIN/hash kolonu YOK |
+| 2 | `GET /rest/v1/player_credentials?select=*` (anon) | 401 |
+| 3 | Yanlış PIN ile 6 deneme | 6.'da kilit / 429 |
+| 4 | Sporcu girişi (doğru) | `ok:true`, `player_pin` alanı YOK |
+| 5 | Antrenör girişi | `staffSession` döner, sonraki çağrılarda `x-staff-session` kabul |
+| 6 | Yönetici işlemi Bearer ile | `staff_roles` kaydı varsa 200, yoksa 403 |
+| 7 | `/api/requests/decide` kimliksiz | 401 |
+| 8 | `/api/send-push` kimliksiz | 401 |
+| 9 | AAB: sporcu + antrenör girişi, duyuru gönderme, talep onayı | uçtan uca çalışır |

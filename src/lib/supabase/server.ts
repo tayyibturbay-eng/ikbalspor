@@ -18,11 +18,29 @@ export function createServerSupabaseClient(
 
   const supabaseKey = serviceKey || anonKey;
 
-  if (!supabaseUrl.startsWith("http") || !supabaseKey) {
+  // Değerlerin KENDİSİ asla loglanmaz (service-role anahtarı ele geçer).
+  // Canlıda ölçülen vaka: Vercel'de NEXT_PUBLIC_SUPABASE_URL'in değeri şifrelenmiş
+  // blob metni olarak ("{"v":"v2",...}") duruyordu → dolu ama kullanılamaz.
+  // Eski mesaj "url=true, key=true" yazıp hiçbir şey açıklamıyordu.
+  if (!supabaseUrl) {
     throw new Error(
-      `Sunucu Supabase yapılandırması eksik (url=${Boolean(
-        supabaseUrl
-      )}, key=${Boolean(supabaseKey)}).`
+      "Sunucu Supabase URL yapılandırması boş. Vercel > Settings > Environment Variables " +
+        "içinde NEXT_PUBLIC_SUPABASE_URL tanımlı ve Production ortamına bağlı olmalı."
+    );
+  }
+  if (!supabaseUrl.startsWith("http")) {
+    throw new Error(
+      "NEXT_PUBLIC_SUPABASE_URL http:// veya https:// ile başlamıyor " +
+        `(ilk 8 karakter dışındaki içerik gizli, uzunluk=${supabaseUrl.length}). ` +
+        "Değer büyük olasılıkla şifrelenmiş blob / kopyala-yapıştır artığı. " +
+        "Vercel'de bu değişkeni SENSITIVE olmayan düz metin olarak yeniden ekleyin " +
+        "ve yeniden deploy edin (NEXT_PUBLIC_* derleme sırasında pakete gömülür)."
+    );
+  }
+  if (!supabaseKey) {
+    throw new Error(
+      "Supabase anahtarı bulunamadı: SUPABASE_SERVICE_ROLE_KEY (önerilir) veya " +
+        "NEXT_PUBLIC_SUPABASE_ANON_KEY Production ortamında tanımlı olmalı."
     );
   }
 

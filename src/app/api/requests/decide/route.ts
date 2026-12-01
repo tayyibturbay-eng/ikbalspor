@@ -51,7 +51,24 @@ export async function POST(req: Request) {
     );
   }
 
-  const supabase = createServerSupabaseClient();
+  let supabase: ReturnType<typeof createServerSupabaseClient>;
+  try {
+    supabase = createServerSupabaseClient();
+  } catch (e) {
+    // Yapılandırma bozuksa boş gövdeli 500 yerine anlaşılır 503.
+    console.error("requests/decide: sunucu istemcisi kurulamadı", e instanceof Error ? e.message : e);
+    return NextResponse.json(
+      {
+        ok: false,
+        kod: "config",
+        error:
+          "Sunucu Supabase yapılandırması eksik/bozuk. Vercel ortam değişkenleri " +
+          "(NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY) düz metin olarak " +
+          "tanımlanıp yeniden deploy edilmeli.",
+      },
+      { status: 503 }
+    );
+  }
 
   const { data: talep, error: talepHata } = await supabase
     .from("membership_requests")

@@ -209,13 +209,27 @@ export async function POST(req: Request) {
       return hata(400, "Geçersiz istek gövdesi.");
     }
     const rol = metinTemizle(govde.role, 12).toLowerCase() as Rol;
-    if (rol === "player") return sporcuGirisi(req, govde);
-    if (rol === "coach") return antrenorGirisi(req, govde);
+    // await ŞART: `return sporcuGirisi(...)` yazılırsa promise reddi bu try/catch'e
+    // yakalanmaz ve Vercel boş gövdeli 500 döner (canlıda ölçüldü).
+    if (rol === "player") return await sporcuGirisi(req, govde);
+    if (rol === "coach") return await antrenorGirisi(req, govde);
     return hata(
       400,
       "Geçersiz giriş rolü. Yönetici girişi e-posta ve şifre ile yapılır; buradan yalnızca sporcu (PIN) ve antrenör girişi yapılır."
     );
-  } catch {
+  } catch (e) {
+    // Yapılandırma hataları 400 gibi gösterilmez: kullanıcı hatası değil, sunucu
+    // hatasıdır ve kulüp yönetiminin müdahalesi gerekir.
+    const mesaj = e instanceof Error ? e.message : String(e);
+    console.error("pin-login: beklenmeyen hata", mesaj);
+    if (mesaj.includes("Supabase")) {
+      return hata(
+        503,
+        "Giriş servisi sunucu yapılandırması eksik. Kulüp yönetimi Vercel ortam değişkenlerini " +
+          "(NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY) kontrol edip yeniden deploy etmeli.",
+        "config"
+      );
+    }
     return hata(400, "İstek çözümlenemedi. Lütfen sayfayı yenileyip tekrar deneyin.");
   }
 }
