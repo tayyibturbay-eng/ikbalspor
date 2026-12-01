@@ -90,7 +90,35 @@ end $$;
 -- ---------------------------------------------------------------------
 -- 3) KİMLİK KOLONLARINI ANA TABLOLARDAN KALDIR
 --    (Artık select("*") bunları döndüremez; istemci hiçbir yoldan göremez.)
+--
+--    ⚠ CANLIDA KARŞILAŞILAN ENGEL (2026-12-01, ilk üç deneme):
+--    drop column "2BP01: cannot drop column player_pin of table players because
+--    other objects depend on it — trigger trg_players_hash_pin ... depends on"
+--    hatası verdi. Veritabanında PIN'i otomatik hash'leyen İKİ tetikleyici
+--    varmış ve bu dosyanın ilk sürümünde düşürülmüyorlardı:
+--        trg_players_hash_pin  → players.player_pin
+--        trg_coaches_hash_pin  → coaches.pin
+--    Bu yüzden ÖNCE tetikleyiciler kaldırılır. Kolonlar gittiği için bu
+--    tetikleyicilerin işlevi artık gereksiz: hash üretimi yalnızca RPC'lerin
+--    içinde (crypt + gen_salt('bf')) yapılıyor.
+--
+--    Başka bir ortamda çalıştırırken benzer bir bağımlılık çıkarsa şunu çalıştırıp
+--    çıkan nesneleri düşürün:
+--      select dependent_ns.nspname||'.'||dependent_view.relname as bagimli,
+--             case when dependent_class.deptype = 'e' then 'trigger' else dependent_class.deptype end
+--        from pg_depend
+--        join pg_rewrite on pg_rewrite.oid = pg_depend.objid
+--        join pg_class dependent_view on dependent_view.oid = pg_rewrite.ev_class
+--        join pg_namespace dependent_ns on dependent_ns.oid = dependent_view.relnamespace
+--        join pg_class source_table on source_table.oid = pg_depend.refobjid
+--        join pg_attribute on pg_attribute.attrelid = pg_depend.refobjid
+--                           and pg_attribute.attnum = pg_depend.refobjsubid
+--        join pg_depend dependent_class on dependent_class.objid = pg_rewrite.ev_class
+--        where source_table.relname = 'players' and pg_attribute.attname = 'player_pin';
 -- ---------------------------------------------------------------------
+drop trigger if exists trg_players_hash_pin on public.players;
+drop trigger if exists trg_coaches_hash_pin on public.coaches;
+
 alter table public.players drop column if exists player_pin;
 alter table public.players drop column if exists pin_hash;
 alter table public.players drop column if exists pin_changed;
