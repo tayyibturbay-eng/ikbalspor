@@ -171,6 +171,47 @@ gerçekten ihtiyaç duyduğu kolonlar) verilir. **Dikkat:** FAZ 1'de ölçülen
 
 ---
 
+## 2.7 — FAZ 2B uygulama sırası (canlıda uygulandıkça güncellenir)
+
+| Sıra | İş | Durum |
+|---|---|---|
+| 1 | Sporcu yazmaları → `/api/player/record`, puanlama → SQL (`claim_prediction_reward_rpc`) | ✅ canlıda doğrulandı (ödül `skill_points`'e işlendi) |
+| 1b | Puanlama RPC sağlamlaştırma (`20261201200000`) | ✅ çalıştırıldı |
+| 2 | Push token kaydı → `/api/push/register` + mobil `push.ts` | kod hazır; **yazma yetkileri henüz kapanmadı (aşağıya bakın)** |
+| 3 | Panel yazmaları → `/api/admin/record` (`InventoryManager` 20, `PlayersTab` 22, `MatchResultsTab` 5, `club_messages` 16) | bekliyor |
+| 4 | `select("*")` (49 yer) → açık kolon listesi; PII `SELECT` daraltması | bekliyor |
+| 5 | `staff_roles` + `/api/me` (panel rolü `localStorage`'dan çıkar) | bekliyor |
+
+### SIRA 2 sonrası çalıştırılacak — ŞİMDİ KOŞMAYIN
+
+`/api/push/register` devrede ama eski AAB kurulumları hâlâ doğrudan yazıyor.
+Yetki ancak **yeni AAB Play'de yayılıp eski sürüm oranı düştükten sonra**
+kapatılmalı, yoksa o cihazların bildirim kaydı sessizce bozulur.
+
+Ön koşullar (hepsi doğrulanmadan çalıştırılmayacak):
+1. Yeni AAB sürüm numarası Play'de yayında ve aktif kullanıcıların çoğu güncel.
+2. Sunucu günlüğünde `push/register` kayıtları en az birkaç gün görülüyor
+   (`push/register` satırları; hata kodu `write_failed:*` içermiyor).
+3. `docs/tani_odul_502.sql` tarzı bir sayımla token tablolarının satır sayısı
+   güncel (dondurulmuş token yığını cleanup'ı için `club-push.ts` zaten
+   geçersiz token'ları siliyor).
+
+```sql
+-- YENİ AAB YAYILDIKTAN SONRA:
+-- revoke insert, update, delete on public.player_push_tokens from anon, authenticated;
+-- revoke insert, update, delete on public.admin_push_tokens  from anon, authenticated;
+-- SELECT zaten FAZ 2A'da kapatıldı; service_role yetkisi 20261201180000'de.
+-- Kontrol (anon yazma 401/403 vermeli):
+--   curl -X POST "$SUPABASE_URL/rest/v1/player_push_tokens" \
+--        -H "apikey: $ANON" -H "Content-Type: application/json" \
+--        -d '{"expo_push_token":"ExponentPushToken[test]","player_id":"00000000-0000-0000-0000-000000000000"}'
+```
+
+Aynı kural SIRA 3 için de geçerli: panel yazmalarının `INSERT/UPDATE/DELETE`
+yetkisi, web paneli `/api/admin/record`a tamamen taşınmadan kapanmaz.
+
+---
+
 ## Test listesi (her fazdan sonra)
 
 | # | Kontrol | Beklenen |
@@ -187,3 +228,8 @@ gerçekten ihtiyaç duyduğu kolonlar) verilir. **Dikkat:** FAZ 1'de ölçülen
 | 10 | Sonuçlanmış tahminde "Ödülü Al" | `skill_points` sunucuda artar, `reward_claimed=true`, ekranda aktarılan puan |
 | 11 | Aynı tahminde ikinci kez "Ödülü Al" | 409 `already_claimed`, puan DEĞİŞMEZ |
 | 12 | SQL düzeltmesinden sonra `docs/tani_odul_502.sql` | "resolve HATA" satırı YOK; `resolve OK` |
+| 13 | `POST /api/push/register` kimlik olmadan | 401 `session_missing` |
+| 14 | `POST /api/push/register` bozuk token ile | 400 `bad_token` |
+| 15 | Aynı IP ile 30+ deneme | 429 + `Retry-After` |
+| 16 | AAB: sporcu girişi → duyuru alır; çıkış → bir daha almaz | `player_push_tokens` satırı açılıp kapanır |
+| 17 | AAB: antrenör girişi → duyuruyu personel olarak da alır | `admin_push_tokens.owner_name` = `coaches.full_name` |

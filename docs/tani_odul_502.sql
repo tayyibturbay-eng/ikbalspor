@@ -119,7 +119,7 @@ select res.match_id, res.is_finalized, res.home_goals, res.away_goals,
 -- 7) Başlık eşleşmesi gerçekten var mı? (match_results -> tasks_assignments)
 select t.id as task_id, t.title, res.home_goals, res.away_goals, res.updated_at
   from public.match_results res
-  join public.tasks_assignments t on t.id = res.match_id
+  join public.tasks_assignments t on t.id::text = res.match_id::text
  where res.is_finalized = true
  order by res.updated_at desc nulls last
  limit 5;
