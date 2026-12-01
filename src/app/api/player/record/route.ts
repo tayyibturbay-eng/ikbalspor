@@ -1,0 +1,170 @@
+import { NextResponse } from "next/server";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { sporcuyuDogrula } from "@/lib/player-session";
+import { istemciIp, metinTemizle, sinirla, sinirYaniti } from "@/lib/rate-limit";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/**
+ * Sporcu veri yazma ucu.
+ *
+ * Neden: sporcu panelindeki yazmalar doğrudan PostgREST'e, yayındaki anahtarla
+ * ve player_id'yi localStorage'dan alarak yapılıyordu:
+ *    src/components/sporcu/PlayerQrTab.tsx:165,204        prayer_attendance
+ *    src/components/ikbal/MatchPredictionCard.tsx:539     match_predictions
+ *    src/services/clubDataService.ts:212,268,283 (mobil)  aynı tablo­lar
+ * Yayındaki anahtar kamuya açık olduğu için herhangi biri istediği sporcunun
+ * adına yoklama ve tahmin yazabiliyordu. Burada kimlik GÖVDEDEN değil, girişte
+ * verilen imzalı token'dan (x-player-session / ikbal_player çerezi) alınır.
+ *
+ * Kapsam dışı (bilerek): ödül talebi (reward_claimed + skill_points). Puanı
+ * bugün istemci hesaplıyor (MatchPredictionCard.tsx:428 resolvePredictionPoints
+ * + scorePredictionAgainstResult). Kural sunucuya port edilmeden bu uç açılırsa
+ * puan enflasyonu devam eder; FAZ 2B SIRA 1'de port listesi var.
+ */
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function reddet(durum: number, error: string, kod?: string) {
+  return NextResponse.json({ ok: false, error, ...(kod ? { kod } : {}) }, { status: durum });
+}
+
+export async function POST(req: Request) {
+  const yetki = await sporcuyuDogrula(req);
+  if (!yetki.ok) {
+    return reddet(
+      yetki.durum,
+      yetki.durum === 401
+        ? "Oturumunuz doğrulanamadı. Lütfen sporcu olarak tekrar giriş yapın."
+        : yetki.hata,
+      yetki.durum === 401 ? "player_session_missing" : "forbidden"
+    );
+  }
+
+  const limit = sinirla(`sporcu:${istemciIp(req)}:${yetki.playerId}`, 60, 10 * 60 * 1000);
+  if (!limit.izinli) {
+    return sinirYaniti(limit, "Çok fazla işlem denemesi. Lütfen biraz bekleyin.");
+  }
+
+  const govde = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  const islem = metinTemizle(govde?.islem, 24).toLowerCase();
+  if (!islem) return reddet(400, "'islem' zorunlu (yoklama | takim-yoklama | tahmin).");
+
+  let supabase: ReturnType<typeof createServerSupabaseClient>;
+  try {
+    supabase = createServerSupabaseClient();
+  } catch (e) {
+    console.error("player/record: sunucu istemcisi kurulamadı", e instanceof Error ? e.message : e);
+    return reddet(503, "Sunucu yapılandırması eksik.", "config");
+  }
+
+  // -----------------------------------------------------------------
+  if (islem === "yoklama" || islem === "takim-yoklama") {
+    const sessionId = String(govde?.sessionId ?? "");
+    if (!UUID.test(sessionId)) return reddet(400, "Geçerli bir 'sessionId' gönderin.");
+
+    // Kendi yoklamasında hedef daima token sahibidir; gövdedeki player_id
+    // yok sayılır. Takım arkadaşı işaretme bugünkü ürün davranışıdır
+    // (sporcu panelinde "arkadaşımı işaretle" var) — bu yüzden izin veriliyor,
+    // ama OTURUMUN AKTİF olması zorunlu: böylece geçmiş/ölü bir oturuma
+    // toplu yoklama yazılamaz.
+    const hedef =
+      islem === "yoklama"
+        ? yetki.playerId
+        : (() => {
+            const t = String(govde?.playerId ?? "");
+            return UUID.test(t) ? t : "";
+          })();
+    if (!hedef) return reddet(400, "Yoklaması yazılacak sporcu geçersiz.");
+
+    const { data: oturum } = await supabase
+      .from("prayer_sessions")
+      .select("id, is_active, title")
+      .eq("id", sessionId)
+      .maybeSingle();
+
+    if (!oturum) return reddet(404, "Yoklama oturumu bulunamadı.");
+    if ((oturum as { is_active?: boolean | null }).is_active !== true) {
+      return reddet(409, "Bu yoklama oturumu artık aktif değil.", "session_closed");
+    }
+
+    const { data: mevcut } = await supabase
+      .from("prayer_attendance")
+      .select("id")
+      .eq("session_id", sessionId)
+      .eq("player_id", hedef)
+      .maybeSingle();
+    if (mevcut) {
+      return NextResponse.json({
+        ok: true,
+        kirlandi: false,
+        mesaj: "Bu sporcu için yoklama zaten kayıtlı.",
+      });
+    }
+
+    const { data: satir, error } = await supabase
+      .from("prayer_attendance")
+      .insert({ session_id: sessionId, player_id: hedef })
+      .select("id, session_id, player_id, checked_in_at")
+      .single();
+
+    if (error) {
+      console.error("player/record: yoklama yazılamadı", {
+        kod: (error as { code?: string }).code,
+        mesaj: (error as { message?: string }).message?.slice(0, 200),
+      });
+      return reddet(502, "Yoklama kaydedilemedi.", "write_failed");
+    }
+
+    return NextResponse.json({ ok: true, kirlandi: true, attendance: satir });
+  }
+
+  // -----------------------------------------------------------------
+  if (islem === "tahmin") {
+    const matchTitle = metinTemizle(govde?.matchTitle, 120);
+    const yasGrubu = metinTemizle(govde?.ageGroup, 40) || "Genel";
+    const ilkKoyucu = metinTemizle(govde?.firstScorer, 80) || null;
+    const ev = Number(govde?.homeScore);
+    const deg = Number(govde?.awayScore);
+    const carpan = Number(govde?.scorerMultiplier ?? 1);
+
+    if (matchTitle.length < 3) return reddet(400, "Maç adı geçersiz.");
+    if (!Number.isInteger(ev) || !Number.isInteger(deg) || ev < 0 || ev > 30 || deg < 0 || deg > 30) {
+      return reddet(400, "Skor tahmini 0-30 arasında tam sayı olmalı.");
+    }
+    if (!Number.isFinite(carpan) || carpan < 1 || carpan > 5) {
+      return reddet(400, "Koyucu çarpanı 1-5 arasında olmalı.");
+    }
+
+    // Puanlar burada HESAPLANMAZ ve 0 yazılır: puan, sonucu yönetim
+    // açıkladıktan sonra aktarılır (bkz. dosya başındaki kapsam dışı notu).
+    const { data: satir, error } = await supabase
+      .from("match_predictions")
+      .insert({
+        player_id: yetki.playerId,
+        age_group: yasGrubu,
+        match_title: matchTitle,
+        home_score: ev,
+        away_score: deg,
+        first_scorer_name: ilkKoyucu,
+        scorer_multiplier: carpan,
+        awarded_points: 0,
+        reward_claimed: false,
+      })
+      .select("id, match_title, home_score, away_score, created_at")
+      .single();
+
+    if (error) {
+      console.error("player/record: tahmin yazılamadı", {
+        kod: (error as { code?: string }).code,
+        mesaj: (error as { message?: string }).message?.slice(0, 200),
+      });
+      return reddet(502, "Tahmin kaydedilemedi.", "write_failed");
+    }
+
+    return NextResponse.json({ ok: true, prediction: satir });
+  }
+
+  return reddet(400, `Bilinmeyen işlem: ${islem}`);
+}

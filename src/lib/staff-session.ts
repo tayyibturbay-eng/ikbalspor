@@ -16,7 +16,13 @@ export const STAFF_OTURUM_SAAT = 12;
  * Vercel'de tanımlayın: SESSION_SECRET=<en az 32 karakter rastgele değer>
  *   openssl rand -base64 48
  */
-function gizliSir(): string {
+/**
+ * Oturum imzasının gizli anahtarı. staff-session ve player-session
+ * (src/lib/player-session.ts) aynı anahtarı paylaşır; production'da
+ * tanımsızsa KESENLİKLE üretim yapılmaz (throw) — eskiden herkese açık anon
+ * anahtardan türetiliyor ve bu da sahte oturum üretmeyi mümkün kılıyordu.
+ */
+export function gizliSir(): string {
   const s = (process.env.SESSION_SECRET || "").replace(/['"]/g, "").trim();
   if (s.length >= 16) return s;
 

@@ -5,6 +5,7 @@ import {
   STAFF_OTURUM_SAAT,
   staffCerezDegeriOluştur,
 } from "@/lib/staff-session";
+import { OYUNCU_CEREZ_ADI, oyuncuOturDegeriOlustur } from "@/lib/player-session";
 import { istemciIp, metinTemizle, sinirla, sinirYaniti } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -100,7 +101,39 @@ async function sporcuGirisi(req: Request, govde: IstekGovdesi) {
     };
     if (sonuc.ok && sonuc.player) {
       const { player_pin: _pp, pin_hash: _ph, ...guvenli } = sonuc.player;
-      return NextResponse.json({ ok: true, player: guvenli });
+      const playerId = String(guvenli.id || "");
+      const playerCode = String(guvenli.player_code || "");
+
+      // FAZ 2: sporcu yazma işlemlerinde kimlik artık bu imzalı token'dan
+      // alınacak. Eskiden istemci player_id'yi localStorage'dan gönderiyordu,
+      // yani yayındaki anahtarla herhangi biri BAŞKA sporcunun adına yoklama
+      // ve tahmin yazabiliyordu (PlayerQrTab.tsx:204, MatchPredictionCard.tsx:539).
+      // Token olmadan da giriş çalışmaya devam eder; yalnızca yeni yazma uçları
+      // token ister (kademeli geçiş — bkz. supabase/migrations/...faz2.sql SIRA 1).
+      let playerSession: string | null = null;
+      if (/^[0-9a-f-]{36}$/i.test(playerId)) {
+        try {
+          playerSession = oyuncuOturDegeriOlustur(playerId, playerCode);
+        } catch (e) {
+          console.error("pin-login: sporcu oturumu üretilemedi", e instanceof Error ? e.message : e);
+        }
+      }
+
+      // Tek NextResponse örneği döndürülür: ayrı bir yanıt üretmek üzerinde
+      // ayarlanan çerezi düşürür.
+      const yanit = NextResponse.json({
+        ok: true,
+        player: guvenli,
+        ...(playerSession ? { playerSession } : {}),
+      });
+      if (playerSession) {
+        yanit.cookies.set(
+          OYUNCU_CEREZ_ADI,
+          playerSession,
+          cerezSecenekleri(process.env.NODE_ENV === "production")
+        );
+      }
+      return yanit;
     }
     // Cihaz kilidi ayrı bir durum kodudur (kullanıcının ne yapacağını bilmesi gerekir).
     if (sonuc.kod === "device_locked") {
@@ -236,9 +269,11 @@ export async function POST(req: Request) {
 
 export async function DELETE() {
   const yanit = NextResponse.json({ ok: true });
-  yanit.cookies.set(STAFF_CEREZ_ADI, "", {
+  const secenekler = {
     ...cerezSecenekleri(process.env.NODE_ENV === "production"),
     maxAge: 0,
-  });
+  };
+  yanit.cookies.set(STAFF_CEREZ_ADI, "", secenekler);
+  yanit.cookies.set(OYUNCU_CEREZ_ADI, "", secenekler);
   return yanit;
 }
