@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { istemciIp, metinTemizle, sinirla, sinirYaniti } from "@/lib/rate-limit";
+import { MEMBERSHIP_STATUS } from "@/lib/membership-status";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,6 +11,23 @@ function hata(durum: number, mesaj: string) {
 }
 
 const GECERLI_TARIH = /^\d{4}-\d{2}-\d{2}$/;
+
+type SupabaseHata = {
+  code?: string;
+  message?: string;
+  details?: string | null;
+  hint?: string | null;
+};
+
+/**
+ * PostgREST "kolon yok" (42703) ve "zorunlu kolon boş" (23502) hatalarından
+ * kolon adını çıkarır. Şema kaydığında formun 500 yememesi için kullanılıyor.
+ */
+function kolonBul(hata: SupabaseHata, kod: "42703" | "23502"): string | null {
+  const metin = kod === "42703" ? hata.message || "" : hata.details || hata.message || "";
+  const eslesme = /column (?:[\w]+\.)?([a-z_][\w]*)/i.exec(metin);
+  return eslesme ? eslesme[1] : null;
+}
 
 export async function POST(req: Request) {
   const govde = (await req.json().catch(() => null)) as Record<
@@ -21,7 +39,7 @@ export async function POST(req: Request) {
   }
 
   const ip = istemciIp(req);
-  const limit = sinirla(`uye:${ip}`, 5, 60 * 60 * 1000);
+  const limit = sinirla(`uye:${ip}`, 10, 60 * 60 * 1000);
   if (!limit.izinli) {
     return sinirYaniti(
       limit,
@@ -63,7 +81,11 @@ export async function POST(req: Request) {
   let supabase;
   try {
     supabase = createServerSupabaseClient();
-  } catch {
+  } catch (e) {
+    console.error(
+      "membership-request: sunucu istemcisi kurulamadı:",
+      e instanceof Error ? e.message : e
+    );
     return hata(
       503,
       "Başvuru servisi yapılandırılmamış. Lütfen kulüp yönetimini bilgilendirin."
@@ -74,7 +96,10 @@ export async function POST(req: Request) {
     ? `+90${phoneDigits.slice(1)}`
     : `+90${phoneDigits}`;
 
-  const temelKayit = {
+  // payload tek kaynak: tablo bir kolonu kabul etmezse döngüden düşürülür.
+  // (Eski kod iki sabit insert deniyordu; yedek olan da aynı eksik kolonları
+  //  taşıdığı için ikinci deneme de aynı hatayla patlıyordu.)
+  const payload: Record<string, unknown> = {
     full_name: fullName,
     birth_date: birthDate,
     parent_phone: parentPhoneE164,
@@ -85,34 +110,92 @@ export async function POST(req: Request) {
     position: position || null,
     age_group: ageGroup || null,
     notes: notes || null,
-    status: "yeni",
+    // KRİTİK: panel bekleyen talepleri MEMBERSHIP_STATUS.PENDING ('bekliyor')
+    // üzerinden süzüyor. Eskiden buraya "yeni" yazılıyordu ve isPendingStatus
+    // bu değeri tanımıyor → başvuru oluşsa bile yönetici ekranında görünmezdi.
+    status: MEMBERSHIP_STATUS.PENDING,
+    kvkk_approved: true,
+    consent_approved: true,
+    guardian_approved: true,
+    consent_at: new Date().toISOString(),
   };
 
-  // Tabloda KVKK onay kolonları varsa onların da kaydedilmesini dene;
-  // yoksa temel alanlarla tekrar dene (eski şema uyumluluğu).
-  const { error } = await supabase
-    .from("membership_requests")
-    .insert({
-      ...temelKayit,
-      kvkk_approved: true,
-      consent_approved: true,
-      guardian_approved: true,
-    });
+  const dusurulenKolonlar: string[] = [];
 
-  if (error) {
-    const fallback = await supabase
-      .from("membership_requests")
-      .insert(temelKayit);
-    if (fallback.error) {
+  for (let deneme = 1; deneme <= 8; deneme += 1) {
+    const { error } = await supabase.from("membership_requests").insert(payload);
+
+    if (!error) {
+      if (dusurulenKolonlar.length > 0) {
+        console.warn(
+          "membership-request: şema uyuşmazlığı nedeniyle kolonlar düşürüldü ->",
+          dusurulenKolonlar.join(", "),
+          "(migration: 20261201160000_kayit_formu_onay_kolonlari.sql)"
+        );
+      }
+      return NextResponse.json({
+        ok: true,
+        message:
+          "Ön kayıt başvurunuz alındı. Kulüp yönetimimiz en kısa sürede dönüş yapacaktır.",
+      });
+    }
+
+    const h = error as SupabaseHata;
+
+    // Eksik kolon → o kolonu düşür ve tekrar dene (kendini onaran davranış).
+    if (h.code === "42703") {
+      const kolon = kolonBul(h, "42703");
+      if (kolon && kolon in payload) {
+        dusurulenKolonlar.push(kolon);
+        delete payload[kolon];
+        continue;
+      }
+    }
+
+    // Zorunlu kolon boş/eksik → kullanıcıya/duruma anlamlı mesaj.
+    if (h.code === "23502") {
+      const kolon = kolonBul(h, "23502") || "bilinmeyen";
+      console.error(`membership-request: zorunlu kolon doldurulamadı: ${kolon}`);
       return hata(
-        500,
-        "Başvurunuz kaydedilemedi. Lütfen tekrar deneyin; sorun sürerse kulüp yönetimimize telefonla ulaşın."
+        400,
+        `Başvuru tamamlanamadı: "${kolon}" alanı veritabanında zorunlu. Lütfen bu alanla birlikte tekrar deneyin.`
       );
     }
+
+    // Geri kalan her şey (RLS 42501, RLS politikası 403, timeout, check ihlali...)
+    // GİZLENMEZ: gerçek hata kodu ve mesajı loglanır. Daha önce hiçbir şey
+    // loglanmadığı için Vercel panelinde tek satır yoktu ve hata günlerce
+    // "jenerik 500" olarak kaldı.
+    console.error("membership-request: insert reddedildi", {
+      kod: h.code || "bilinmiyor",
+      mesaj: (h.message || "").slice(0, 300),
+      detay: (h.details || "").slice(0, 200),
+      ipucu: h.hint ? String(h.hint).slice(0, 200) : null,
+      deneme,
+      gonderilenKolonlar: Object.keys(payload).join(","),
+    });
+
+    // Yetki/RLS hatası müşteri hatası değildir: 502 + yönetime iletilen bilgi.
+    if (h.code === "42501") {
+      return hata(
+        502,
+        "Başvuru kaydedilemedi: veritabanı yetki hatası. Kulüp yönetimi SUPABASE_SERVICE_ROLE_KEY ve RLS politikalarını kontrol etmeli."
+      );
+    }
+
+    return hata(
+      500,
+      "Başvurunuz kaydedilemedi. Lütfen tekrar deneyin; sorun sürerse kulüp yönetimimize telefonla ulaşın."
+    );
   }
 
-  return NextResponse.json({
-    ok: true,
-    message: "Ön kayıt başvurunuz alındı. Kulüp yönetimimiz en kısa sürede dönüş yapacaktır.",
-  });
+  // 8 denemede de eksik kolon: şema ciddi biçimde kaymış.
+  console.error(
+    "membership-request: şema çok kaymış, kolonlar düşürüle düşürüle kayıt açılamadı:",
+    dusurulenKolonlar.join(", ")
+  );
+  return hata(
+    500,
+    "Başvurunuz kaydedilemedi. Kulüp yönetimi şema migration'ını (20261201160000) çalıştırmalı."
+  );
 }

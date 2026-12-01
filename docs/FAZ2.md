@@ -129,6 +129,32 @@ gerçekten ihtiyaç duyduğu kolonlar) verilir. **Dikkat:** FAZ 1'de ölçülen
 
 ---
 
+## 2.0 — Çalışma kuralları (bu iki günde yanılan varsayımlardan)
+
+1. **Her SQL öncesi bağımlılık envanteri çıkar.** FAZ 1.1'de `drop column`,
+   PIN hash'leyen tetikleyiciler yüzünden üç denemede ancak çalıştı
+   (`trg_players_hash_pin`, `trg_hash_player_pin`, `trg_coaches_hash_pin`,
+   `trg_hash_coach_pin`). Repo'da tablo tanımları yok (şema migration dışında
+   oluşturulmuş), yani şemayı tek gerçek kaynağı olan Postgres'ten okumak şart:
+   ```sql
+   select tgname, tgrelid::regclass from pg_trigger where not tgisinternal;
+   ```
+2. **Kolon yetkisiyle gizleme yapılmaz.** Postgres'te yetkiler toplamdır;
+   PostgREST `select=*`ı daraltmaz → FAZ 1 kadro ekranlarını kırdı. Gizlemenin
+   tek yolu kolonu tablodan taşımak (FAZ 1.1) veya view.
+3. **Hata yutulmaz.** `/api/membership-request` gerçek Postgres hatasını
+   loglamadan jenerik 500'e çeviriyordu; Vercel'de tek satır log yoktu ve hata
+   bu yüzden uzun süre "gizemli 500" olarak kaldı. Tüm API rotalarında
+   `console.error({kod, mesaj, detay})` zorunlu (PII/payload loglanmaz).
+4. **Durum sabitleri tek yerden.** Form `status:'yeni'` yazıyordu, panel
+   `isPendingStatus` ile `'bekliyor'` arıyor → kayıt olsa bile görünmezdi.
+   `MEMBERSHIP_STATUS` dışına çıkılmayacak.
+5. **Vercel `env ls` önizlemesi yanıltıcı** (şifreli formu basıyor) ve
+   `client.ts`'deki sabit yedek URL, bozuk `NEXT_PUBLIC_*` değerini tarayıcıda
+   maskeliyor. Sunucu rotaları ölür, site "çalışıyor" görünür.
+
+---
+
 ## Test listesi (her fazdan sonra)
 
 | # | Kontrol | Beklenen |

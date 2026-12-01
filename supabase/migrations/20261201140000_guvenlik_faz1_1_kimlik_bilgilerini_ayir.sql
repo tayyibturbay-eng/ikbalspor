@@ -116,8 +116,14 @@ end $$;
 --        join pg_depend dependent_class on dependent_class.objid = pg_rewrite.ev_class
 --        where source_table.relname = 'players' and pg_attribute.attname = 'player_pin';
 -- ---------------------------------------------------------------------
+-- Canlıda her iki adlandırma da görüldü (farklı zamanlarda oluşturulmuşlar):
+--   trg_players_hash_pin / trg_hash_player_pin   → players.player_pin
+--   trg_coaches_hash_pin / trg_hash_coach_pin    → coaches.pin
+-- Hepsi düşürülür; "if exists" sayesinde olmayan ad hata vermez.
 drop trigger if exists trg_players_hash_pin on public.players;
+drop trigger if exists trg_hash_player_pin on public.players;
 drop trigger if exists trg_coaches_hash_pin on public.coaches;
+drop trigger if exists trg_hash_coach_pin on public.coaches;
 
 alter table public.players drop column if exists player_pin;
 alter table public.players drop column if exists pin_hash;
