@@ -26,7 +26,10 @@ export function CoachesTab({
   const [newCoach, setNewCoach] = useState({
     full_name: "",
     coach_code: "",
-    pin: "1234",
+    // Boş bırakılırsa aşağıda kriptografik rastgele şifre üretilir.
+    // Sabit "1234" varsayılanı kaldırıldı: JS paketinde yayınlanıyordu ve
+    // değiştirilmeyen her antrenör hesabı bu şifreyle açılıyordu.
+    pin: "",
     phone: "",
     assigned_groups: ["Tümü"] as string[],
   });
@@ -194,10 +197,17 @@ export function CoachesTab({
     const groupsToSave =
       newCoach.assigned_groups.length > 0 ? newCoach.assigned_groups : ["Tümü"];
 
+    // Şifre boşsa kriptografik rastgele 6 haneli değer üretilir (sabit "1234" yerine).
+    const sifre =
+      newCoach.pin.trim() ||
+      String(
+        100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000)
+      );
+
     const { error } = await supabase.from("coaches").insert({
       full_name: newCoach.full_name.trim(),
       coach_code: code,
-      pin: newCoach.pin.trim() || "1234",
+      pin: sifre,
       phone: newCoach.phone.trim() || null,
       assigned_groups: groupsToSave,
       is_active: true,
@@ -211,14 +221,14 @@ export function CoachesTab({
       `${newCoach.full_name} (${code}) — Kapsam: ${groupsToSave.join(", ")}`
     );
     onFeedback(
-      `${newCoach.full_name} eklendi (Kod: ${code}, Kapsam: ${groupsToSave.join(
+      `${newCoach.full_name} eklendi (Kod: ${code}, Şifre: ${sifre}, Kapsam: ${groupsToSave.join(
         ", "
-      )}).`
+      )}). Şifreyi antrenörle paylaşın.`
     );
     setNewCoach({
       full_name: "",
       coach_code: "",
-      pin: "1234",
+      pin: "",
       phone: "",
       assigned_groups: ["Tümü"],
     });

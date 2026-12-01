@@ -61,6 +61,28 @@ export async function POST(req: Request) {
     );
   }
 
+  // Mobil uygulama duyuruyu hem kulüp panosuna yazdırıp hem push göndermek
+  // istiyor. Panoya satırı da burada (sunucu) yazıyoruz: istemcinin
+  // club_messages tablosuna doğrudan yazmasına gerek kalmıyor.
+  if (govde.announce === true) {
+    const gonderen = metinTemizle(govde.senderName, 60) || yetki.kim;
+    const gruplar = ageGroups.length > 0 ? ageGroups : ["Tümü"];
+    const satirlar = gruplar.map((g) => ({
+      sender_name: gonderen,
+      age_group: g,
+      body,
+      message_text: body,
+      created_at: new Date().toISOString(),
+    }));
+    const { error: panoHata } = await supabase.from("club_messages").insert(satirlar);
+    if (panoHata) {
+      return NextResponse.json(
+        { ok: false, error: "Duyuru panoya kaydedilemedi." },
+        { status: 502 }
+      );
+    }
+  }
+
   const sonuc = await kulupPushGonder({
     supabase,
     ageGroups,
