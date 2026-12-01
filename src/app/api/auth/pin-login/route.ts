@@ -49,36 +49,6 @@ function cerezSecenekleri(secure: boolean) {
   };
 }
 
-/**
- * Katmanlı PIN doğrulaması:
- * 1) pin_hash (bcrypt) varsa → pgcrypto tabanlı `pin_matches` RPC'si denenir.
- * 2) Aksi halde düz `player_pin` / `pin` kolonuyla birebir karşılaştırma.
- * Supabase'e önerilen SQL blokunda her iki yardımcı fonksiyon da veriliyor.
- */
-async function gizliPinDogrula(
-  supabase: ReturnType<typeof createServerSupabaseClient>,
-  pin: string,
-  hash?: string | null,
-  plain?: string | null
-): Promise<{ ok: boolean; yapilandirmaEksigi?: boolean }> {
-  const cleanHash = (hash || "").trim();
-  if (/^\$2[aby]\$/.test(cleanHash)) {
-    const { data, error } = await supabase.rpc("pin_matches", {
-      p_pin: pin,
-      p_hash: cleanHash,
-    });
-    if (!error && typeof data === "boolean") return { ok: data };
-    if (error && (error as { code?: string }).code !== "PGRST202") {
-      return { ok: false };
-    }
-    // pin_matches RPC yoksa bcrypt doğrulanamaz — düz kolona düş (eski kayıtlar)
-    const cleanPlain = (plain || "").trim();
-    if (!cleanPlain) return { ok: false, yapilandirmaEksigi: true };
-    return { ok: cleanPlain === pin };
-  }
-  return { ok: (plain || "").trim() === pin };
-}
-
 async function sporcuGirisi(req: Request, govde: IstekGovdesi) {
   const kodHata =
     isBadRequest(govde.code, 2, 32) || isBadRequest(govde.pin, 3, 64);
@@ -107,12 +77,16 @@ async function sporcuGirisi(req: Request, govde: IstekGovdesi) {
 
   const supabase = createServerSupabaseClient();
 
-  // 1) Tercih: güvenlik-tanımlı RPC (pin_hash + cihaz kilidi tek yerde doğrular)
+  // Giriş doğrulaması YALNIZCA veritabanındaki RPC'de yapılır (bcrypt pin_hash
+  // + cihaz kilidi). p_role ve p_device_id imzaya dahil edilmeli: DB fonksiyonu
+  // (p_code, p_pin, p_role, p_device_id) imzalıdır, eksik adlandırılmış parametre
+  // PGRST202 üretip doğrulamayı sessizce bozuyordu.
   const { data: rpcData, error: rpcError } = await supabase.rpc(
     "verify_pin_login_rpc",
     {
       p_code: code,
       p_pin: pin,
+      p_role: "player",
       p_device_id: deviceId || null,
     }
   );
@@ -128,98 +102,31 @@ async function sporcuGirisi(req: Request, govde: IstekGovdesi) {
       const { player_pin: _pp, pin_hash: _ph, ...guvenli } = sonuc.player;
       return NextResponse.json({ ok: true, player: guvenli });
     }
-    return hata(
-      sonuc.kod === "device_locked" ? 423 : 401,
-      sonuc.error || "Sporcu kodu veya PIN hatalı.",
-      sonuc.kod
-    );
-  }
-
-  // RPC tanımlı değilse güvenli doğrudan doğrulamaya geç
-  if ((rpcError as { code?: string }).code !== "PGRST202") {
-    return hata(
-      503,
-      "Giriş servisi şu anda yanıt vermiyor. Biraz sonra tekrar deneyin — sorun sürerse kulüp yönetimini bilgilendirin."
-    );
-  }
-
-  // 2) Yedek: doğrudan tablo okuması (SUPABASE_SERVICE_ROLE_KEY yapılandırılmalı)
-  const { data: row, error: selectError } = await supabase
-    .from("players")
-    .select("*")
-    .eq("player_code", code)
-    .maybeSingle();
-
-  if (selectError) {
-    return hata(
-      503,
-      "Sporcu kayıtlarına şu an ulaşılamıyor. SUPABASE_SERVICE_ROLE_KEY ortam değişkenini ve veritabanı bağlantısını kontrol edin."
-    );
-  }
-
-  const player = row as
-    | (Record<string, unknown> & {
-        player_code?: string | null;
-        player_pin?: string | null;
-        pin_hash?: string | null;
-        bound_device_id?: string | null;
-        id?: string;
-      })
-    | null;
-
-  if (!player) {
-    return hata(
-      404,
-      `"${code}" koduyla kayıtlı sporcu bulunamadı. Sporcu kodunuz IKB-101 biçimindedir; emin değilseniz antrenörünüze danışın.`,
-      "not_found"
-    );
-  }
-
-  const pinSonuc = await gizliPinDogrula(
-    supabase,
-    pin,
-    player.pin_hash,
-    player.player_pin
-  );
-  if (!pinSonuc.ok) {
-    if (pinSonuc.yapilandirmaEksigi) {
+    // Cihaz kilidi ayrı bir durum kodudur (kullanıcının ne yapacağını bilmesi gerekir).
+    if (sonuc.kod === "device_locked") {
       return hata(
-        500,
-        "PIN doğrulama yapılandırması eksik: bcrypt pin_hash kayıtları için `pin_matches` fonksiyonu tanımlanmalıdır (Supabase SQL panelinden önerilen SQL'i çalıştırın).",
-        "config"
+        423,
+        "Bu sporcu hesabı farklı bir cihaza bağlı. Yeni cihazdan giriş için kulüp yönetiminden cihaz kilidini açtırın.",
+        "device_locked"
       );
     }
-    return hata(
-      401,
-      "PIN kodu hatalı. Veli telefonunun son 4 hanesi varsayılan PIN olabilir; tekrar deneyin veya yönetiminizden PIN sıfırlayın.",
-      "wrong_pin"
-    );
+    // "kod yok" ve "PIN hatalı" AYNI yanıtı verir: geçerli sporcu kodlarının
+    // dışarıdan sayılması (enumeration) engellenir.
+    return hata(401, "Sporcu kodu veya PIN hatalı.", "wrong_pin");
   }
 
-  // Cihaz kilidi akışı
-  const bound = (player.bound_device_id || "").trim();
-  if (bound && deviceId && bound !== deviceId) {
-    return hata(
-      423,
-      "Bu sporcu hesabı farklı bir cihaza bağlı. Yeni cihazdan giriş için kulüp yönetiminden cihaz kilidini açtırın.",
-      "device_locked",
-      { bound: true }
-    );
-  }
-  if (!bound && deviceId && player.id) {
-    // İlk giriş: cihazı bağla (yönetici players.bound_device_id=null yaparak açar)
-    await supabase
-      .from("players")
-      .update({ bound_device_id: deviceId })
-      .eq("id", player.id);
-  }
-
-  const {
-    player_pin: _pp,
-    pin_hash: _ph,
-    ...guvenliOyuncu
-  } = player as Record<string, unknown>;
-  return NextResponse.json({ ok: true, player: guvenliOyuncu });
+  // Buraya yalnızca RPC hata döndürdüğünde ulaşılır.
+  // PGRST202 → fonksiyon tanımsız; 42883 → pgcrypto kurulu değil.
+  // Düz metin PIN okuyan yedek yol güvenlik nedeniyle KALDIRILDI: doğrulama
+  // yapılamıyorsa giriş kapatılır, eski/güvensiz akışa sessizce düşülmez.
+  console.error("pin-login: verify_pin_login_rpc çağrılamadı", {
+    kod: (rpcError as { code?: string }).code,
+  });
+  return hata(
+    503,
+    "Giriş doğrulaması sunucu tarafında çalışmıyor. Kulüp yönetiminin Supabase SQL panelinde supabase/migrations/20261201120000_guvenlik_faz1.sql dosyasını çalıştırması gerekiyor.",
+    "config"
+  );
 }
 
 async function antrenorGirisi(req: Request, govde: IstekGovdesi) {
@@ -242,69 +149,54 @@ async function antrenorGirisi(req: Request, govde: IstekGovdesi) {
 
   const supabase = createServerSupabaseClient();
 
-  const { data: row, error: selectError } = await supabase
-    .from("coaches")
-    .select("*")
-    .eq("coach_code", code)
-    .maybeSingle();
+  // Antrenör doğrulaması da veritabanındaki tek RPC'den geçer (bcrypt pin_hash).
+  const { data: rpcData, error: rpcError } = await supabase.rpc(
+    "verify_pin_login_rpc",
+    { p_code: code, p_pin: pin, p_role: "coach" }
+  );
 
-  if (selectError) {
+  if (rpcError) {
+    console.error("pin-login: antrenör doğrulaması çağrılamadı", {
+      kod: (rpcError as { code?: string }).code,
+    });
     return hata(
       503,
-      "Antrenör kayıtlarına şu an ulaşılamıyor. SUPABASE_SERVICE_ROLE_KEY ortam değişkeninin tanımlı olduğundan emin olun."
+      "Giriş doğrulaması sunucu tarafında çalışmıyor. Kulüp yönetiminin Supabase SQL panelinde supabase/migrations/20261201120000_guvenlik_faz1.sql dosyasını çalıştırması gerekiyor.",
+      "config"
     );
   }
 
-  const coach = row as
-    | (Record<string, unknown> & {
-        pin?: string | null;
-        pin_hash?: string | null;
-        is_active?: boolean | null;
-      })
-    | null;
+  const sonuc = (rpcData ?? {}) as {
+    ok?: boolean;
+    error?: string;
+    kod?: string;
+    coach?: Record<string, unknown> | null;
+  };
 
-  if (!coach) {
+  // Bulunamadı / pasif / hatalı şifre AYNI yanıtı verir: geçerli antrenör
+  // kodlarının dışarıdan sayılması (enumeration) engellenir.
+  if (!sonuc.ok || !sonuc.coach) {
     return hata(
-      404,
-      `"${code}" antrenör kodu bulunamadı. Kodunuz ANT-1001 biçimindedir; yönetiminizden teyit alabilirsiniz.`,
-      "not_found"
+      401,
+      "Antrenör kodu veya şifresi hatalı. Hesabınız pasifse kulüp yönetimiyle görüşün.",
+      "wrong_pin"
     );
   }
 
-  if (coach.is_active === false) {
-    return hata(
-      403,
-      "Antrenör kaydınız pasif durumda. Giriş yapabilmeniz için kulüp yöneticinizden hesabınızı aktif ettirin.",
-      "inactive"
-    );
-  }
+  const {
+    pin: _p,
+    pin_hash: _ph,
+    ...guvenliAntrenor
+  } = sonuc.coach;
 
-  const pinSonuc = await gizliPinDogrula(
-    supabase,
-    pin,
-    coach.pin_hash,
-    coach.pin
-  );
-  if (!pinSonuc.ok) {
-    if (pinSonuc.yapilandirmaEksigi) {
-      return hata(
-        500,
-        "PIN doğrulama yapılandırması eksik: bcrypt pin_hash kayıtları için `pin_matches` fonksiyonu tanımlanmalıdır.",
-        "config"
-      );
-    }
-    return hata(401, "Antrenör şifresi hatalı.", "wrong_pin");
-  }
-
-  const { pin: _p, pin_hash: _ph, ...guvenliAntrenor } = coach as Record<
-    string,
-    unknown
-  >;
-
-  const yanit = NextResponse.json({ ok: true, coach: guvenliAntrenor });
+  // Tarayıcı HttpOnly cookie ile alır. React Native'de cookie jar olmadığı için
+  // aynı değer gövdede de döner; mobil bunu `x-staff-session` başlığıyla gönderir
+  // (personeliDogrula her iki kaynağı da kabul ediyor).
+  const staffSession = staffCerezDegeriOluştur("coach", code);
+  const yanit = NextResponse.json({ ok: true, coach: guvenliAntrenor, staffSession });
   yanit.cookies.set(
     STAFF_CEREZ_ADI,
-    staffCerezDegeriOluştur("coach", code),
+    staffSession,
     cerezSecenekleri(process.env.NODE_ENV === "production")
   );
   return yanit;

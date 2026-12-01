@@ -4,14 +4,31 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 export const STAFF_CEREZ_ADI = "ikbal_staff";
 export const STAFF_OTURUM_SAAT = 12;
 
+/**
+ * Oturum imzalama anahtarı.
+ *
+ * GÜVENLİK NOTU: daha önce SESSION_SECRET yoksa anahtar SUPABASE_SERVICE_ROLE_KEY,
+ * o da yoksa NEXT_PUBLIC_SUPABASE_ANON_KEY üzerinden türetiliyordu. Anon/publishable
+ * anahtar JS paketinde herkese açık yayınlandığı için bu, herhangi bir ziyaretçinin
+ * `ikbal_staff` çerezini "admin" olarak taklit edebilmesi demekti. Bu artık kasıtlı
+ * olarak REDDEDİLİYOR: üretimde SESSION_SECRET zorunludur.
+ *
+ * Vercel'de tanımlayın: SESSION_SECRET=<en az 32 karakter rastgele değer>
+ *   openssl rand -base64 48
+ */
 function gizliSir(): string {
   const s = (process.env.SESSION_SECRET || "").replace(/['"]/g, "").trim();
   if (s.length >= 16) return s;
-  const svc = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").replace(/['"]/g, "").trim();
-  if (svc) return `ikbal-fallback:${svc}`;
-  const anon = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "").trim();
-  if (anon) return `ikbal-anon-fallback:${anon}`;
-  throw new Error("Staff oturumu için SESSION_SECRET yapılandırması eksik.");
+
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "SESSION_SECRET eksik veya 16 karakterden kısa. Personel oturumu üretilmiyor; " +
+        "Vercel proje ayarlarından SESSION_SECRET tanımlayın (openssl rand -base64 48)."
+    );
+  }
+
+  // Yalnızca yerel geliştirme: sabit, açıkça işaretli bir anahtar.
+  return "ikbal-gelistirme-anahtari-dev-only";
 }
 
 function imzala(govde: string): string {
@@ -72,7 +89,30 @@ export async function personeliDogrula(req: Request): Promise<PersonelDogrulama>
       const supabase = createServerSupabaseClient();
       const { data, error } = await supabase.auth.getUser(token);
       if (!error && data.user) {
-        return { ok: true, kaynak: "bearer", kim: data.user.email || data.user.id };
+        // ESKİ DAVRANIŞ: geçerli her Supabase kullanıcısı personel sayılıyordu.
+        // Supabase Auth'a kayıt olabilen biri bu yüzden personel olabiliyordu.
+        // Artık hesap ya STAFF_EMAILS listesinde olmalı ya da rolü açıkça işaretli.
+        const ePosta = (data.user.email || "").toLowerCase();
+        const izinliListe = (process.env.STAFF_EMAILS || "")
+          .split(",")
+          .map((e) => e.trim().toLowerCase())
+          .filter(Boolean);
+        const metaRol = String(
+          data.user.app_metadata?.rol ?? data.user.user_metadata?.rol ?? ""
+        ).toLowerCase();
+        const rolIzinli = ["admin", "yonetici", "coach", "antrenor", "staff", "personel"].includes(
+          metaRol
+        );
+
+        if (izinliListe.length > 0 ? !izinliListe.includes(ePosta) : !rolIzinli) {
+          return {
+            ok: false,
+            durum: 403,
+            hata:
+              "Bu hesap kulüp personeli olarak tanımlı değil. Yönetim: Vercel ortam değişkeni STAFF_EMAILS içine bu e-posta adresini ekleyin.",
+          };
+        }
+        return { ok: true, kaynak: "bearer", kim: ePosta || data.user.id };
       }
     } catch {
       // doğrulama başarısız

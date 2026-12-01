@@ -70,7 +70,8 @@ export function CoachesTab({
           full_name: editForm.full_name.trim(),
           coach_code:
             editForm.coach_code.trim().toUpperCase() || c.coach_code,
-          pin: editForm.pin.trim() || c.pin,
+          // pin burada YOK: istemcinin coaches.pin yazma yetkisi kaldırıldı,
+          // şifre değişimi aşağıdaki RPC ile (bcrypt hash üretilerek) yapılır.
           phone: editForm.phone.trim() || null,
           is_active: editForm.is_active,
         })
@@ -78,6 +79,30 @@ export function CoachesTab({
       if (error) {
         onFeedback("Antrenör güncellenemedi: " + error.message);
         return;
+      }
+
+      const yeniSifre = editForm.pin.trim();
+      if (yeniSifre) {
+        const { data: pinVeri, error: pinHata } = await supabase.rpc(
+          "admin_reset_coach_pin_rpc",
+          { p_coach_id: c.id, p_new_pin: yeniSifre }
+        );
+        const pinSonuc = (pinVeri ?? {}) as {
+          ok?: boolean;
+          error?: string;
+          pin?: string;
+        };
+        if (pinHata || !pinSonuc.ok) {
+          onFeedback(
+            (pinHata as { code?: string } | null)?.code === "PGRST202"
+              ? `${editForm.full_name.trim()} güncellendi, ancak şifre sıfırlama servisi yapılandırılmamış (FAZ 1 SQL'i çalıştırılmalı).`
+              : `${editForm.full_name.trim()} güncellendi, ancak şifre değiştirilemedi: ${
+                  pinSonuc.error || "bilinmeyen hata"
+                }`
+          );
+        } else {
+          onFeedback(`${editForm.full_name.trim()} için yeni şifre: ${pinSonuc.pin}`);
+        }
       }
       await onLogActivity(
         "Antrenör Düzenleme",

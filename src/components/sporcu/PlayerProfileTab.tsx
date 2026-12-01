@@ -113,70 +113,43 @@ export function PlayerProfileTab({
       });
       return;
     }
-    if (cleaned.length < 4) {
-      setPinMsg({ ok: false, text: "Yeni PIN en az 4 karakter olmalıdır." });
+    if (!/^\d{4,8}$/.test(cleaned)) {
+      setPinMsg({
+        ok: false,
+        text: "Yeni PIN 4-8 haneli rakamlardan oluşmalıdır.",
+      });
       return;
     }
 
     setPinSaving(true);
     try {
-      let yeniAkisHata: string | null = null;
-      try {
-        const { data: rpcOk, error: rpcErr } = await supabase.rpc(
-          "update_player_pin_rpc",
-          { p_player_id: player.id, p_old_pin: cleanOld, p_new_pin: cleaned }
-        );
-        if (!rpcErr && rpcOk === true) {
-          setPlayer({ ...player, player_pin: "***", pin_changed: true });
-          setEskiPin("");
-          setNewPin("");
-          setPinMsg({ ok: true, text: "PIN kodunuz başarıyla güncellendi." });
-          return;
-        }
-        if (!rpcErr && rpcOk === false) {
-          setPinMsg({ ok: false, text: "Mevcut PIN doğrulanamadı." });
-          return;
-        }
-        const kod = (rpcErr as { code?: string } | null)?.code || "";
-        const mesaj = (rpcErr as { message?: string } | null)?.message || "";
-        const fonksiyonYok =
-          kod === "PGRST202" || mesaj.includes("update_player_pin_rpc");
-        if (!fonksiyonYok) yeniAkisHata = mesaj || "PIN güncellenemedi.";
-      } catch {
-        // yedek akışa geç
-      }
-      if (yeniAkisHata) {
-        setPinMsg({ ok: false, text: yeniAkisHata });
-        return;
-      }
+      // PIN değişimi YALNIZCA sunucu tarafında: update_player_pin_rpc eski PIN'i
+      // bcrypt hash üzerinden doğrular. Tarayıcının players.player_pin kolonuna
+      // doğrudan yazdığı eski yedek akış kaldırıldı (kolon yazma yetkisi de kapalı).
+      const { data, error } = await supabase.rpc("update_player_pin_rpc", {
+        p_player_id: player.id,
+        p_old_pin: cleanOld,
+        p_new_pin: cleaned,
+      });
 
-      const dogrulama = await fetch("/api/auth/pin-login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          role: "player",
-          code: player.player_code,
-          pin: cleanOld,
-        }),
-      }).catch(() => null);
-      const veri = dogrulama ? await dogrulama.json().catch(() => null) : null;
-      if (!dogrulama?.ok || !veri?.ok) {
+      if (error) {
+        const kod = (error as { code?: string } | null)?.code || "";
         setPinMsg({
           ok: false,
-          text: veri?.error || "Mevcut PIN doğrulanamadı.",
+          text:
+            kod === "PGRST202"
+              ? "PIN değiştirme servisi yapılandırılmamış. Kulüp yönetiminin Supabase SQL panelinde supabase/migrations/20261201120000_guvenlik_faz1.sql dosyasını çalıştırması gerekiyor."
+              : "PIN güncellenemedi. Lütfen tekrar deneyin.",
         });
         return;
       }
 
-      const { error } = await supabase
-        .from("players")
-        .update({ player_pin: cleaned, pin_changed: true })
-        .eq("id", player.id);
-
-      if (error) {
-        setPinMsg({ ok: false, text: "PIN güncellenemedi: " + error.message });
+      const sonuc = (data ?? {}) as { ok?: boolean; error?: string };
+      if (!sonuc.ok) {
+        setPinMsg({ ok: false, text: sonuc.error || "Mevcut PIN doğrulanamadı." });
         return;
       }
+
       setPlayer({ ...player, player_pin: "***", pin_changed: true });
       setEskiPin("");
       setNewPin("");

@@ -401,7 +401,9 @@ export function PlayersTab({
         : null,
       parent_phone: editingPlayer.parent_phone?.trim() || null,
       player_code: editingPlayer.player_code?.trim().toUpperCase() || null,
-      player_pin: editingPlayer.player_pin?.trim() || "1234",
+      // Boş bırakılırsa PIN DEĞİŞMİYOR (eskiden "1234" varsayılanına düşüp
+      // her düzenlemede PIN'i sıfırlıyordu).
+      player_pin: editingPlayer.player_pin?.trim() || null,
       is_representative: isRep,
       license_no: cleanLicense,
       bound_device_id: editingPlayer.bound_device_id,
@@ -436,7 +438,8 @@ export function PlayersTab({
         jersey_number: updatedRecord.jersey_number,
         parent_phone: updatedRecord.parent_phone,
         player_code: updatedRecord.player_code,
-        player_pin: updatedRecord.player_pin,
+        // player_pin bilinçli olarak burada YOK: kolon yazma yetkisi istemciden
+        // alındı; PIN değişimi aşağıda admin_reset_player_pin_rpc ile yapılır.
         is_representative: isRep,
         license_no: cleanLicense,
         bound_device_id: updatedRecord.bound_device_id,
