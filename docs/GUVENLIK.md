@@ -37,7 +37,7 @@ GET /rest/v1/players?select=player_code  → 200 (açık kolonlar çalışmaya d
 |---|---|---|
 | `SESSION_SECRET` | **ZORUNLU** (≥16 karakter) | Eksikse personel oturumu üretilemez (kod artık üretimde throw ediyor). Eskiden herkese açık anon anahtardan türetiliyor, bu yüzden sahte "admin" çerezi üretilebiliyordu. `openssl rand -base64 48` |
 | `STAFF_EMAILS` | **ZORUNLU** (yönetici kullanacaksa) | Bearer ile gelen Supabase kullanıcısının personel olduğunu kanıtlaması gerekir. Virgülle ayrılmış e-posta listesi. Eskiden geçerli HER hesap personeldi. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Önerilir | Sunucu API'lerinin (talep onayı, push) RLS'i atlatması için. Asla `NEXT_PUBLIC_` ile işaretlenmez. |
+| `SUPABASE_SERVICE_ROLE_KEY` | **ZORUNLU** | `/api/requests/decide` ve `/api/send-push`, talep/onay ve duyuru işlemlerinde anon yazma yetkileri geri alındığı için service-role ile yazar. Asla `NEXT_PUBLIC_` ile işaretlenmez; istemci paketine girmemeli. |
 | `CRON_SECRET` | Kullanılmıyor | Kodda hiç okunmuyor — silinebilir. |
 
 ## 3. Deploy sonrası elle kontrol edilecekler

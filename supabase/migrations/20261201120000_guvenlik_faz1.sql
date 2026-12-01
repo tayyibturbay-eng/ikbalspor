@@ -390,6 +390,15 @@ revoke update on public.coaches from anon, authenticated;
 grant update (full_name, coach_code, phone, assigned_groups, is_active)
   on public.coaches to authenticated;
 
+-- 7d) Üyelik talepleri — okuma/yazma artık sunucuda
+--     Onay/ret/silme işlemleri /api/requests/decide rotasına taşındı
+--     (web: RequestsTab, mobil: StaffRequestsScreen). Anon artık talep
+--     durumunu değiştiremez ve talep silemez; kamu başvuru formu yalnızca
+--     INSERT yaptığı için kayıt akışı çalışmaya devam eder.
+--     GEREKSİNİM: /api/requests/decide service-role anahtarıyla çalışır;
+--     Vercel'de SUPABASE_SERVICE_ROLE_KEY tanımlı olmalıdır.
+revoke update, delete on public.membership_requests from anon, authenticated;
+
 -- NOT: INSERT yetkisine dokunulmadı — yeni sporcu/equipment kaydı ekranları
 -- çalışmaya devam eder. Yeni sporcu kaydında player_pin yazılırsa kayıt düz
 -- PIN'le açılır; ilk girişte RPC hash'i kendiliğinden üretir (bkz. madde 4).
@@ -417,8 +426,10 @@ commit;
 --      web /api/send-push'a taşınınca:
 --        revoke select, delete on public.player_push_tokens from anon;
 --
---  (2) Üyelik talebi onayı / reddi guarded bir API rotasına alınana kadar:
---        revoke update, delete on public.membership_requests from anon;
+--  (2) Üyelik talebi onayı ARTIK /api/requests/decide üzerinden (madde 7d uygulandı).
+--      Kalan iş: club_messages'e istemciden yazan ekranlar (iletişim formu,
+--      medya, envanter, bildirim sekmesi) da sunucuya taşınınca:
+--        revoke insert, delete on public.club_messages from anon;
 --
 --  (3) "Veli telefonunun son 4 hanesi = varsayılan PIN" kuralı kaldırılıp
 --      tüm sporculardan PIN değişimi istenince (parent_phone + bu kural,
