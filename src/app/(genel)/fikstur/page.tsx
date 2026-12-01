@@ -1,0 +1,232 @@
+"use client";
+
+export const dynamic = "force-dynamic";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { SayfaBasligi } from "@/components/ikbal/SayfaBasligi";
+import { Iskelet, Sira, SiraOgesi, Vitrin } from "@/components/ikbal/Motion";
+import { createClient } from "@/lib/supabase/client";
+import { subscribeClubLiveUpdates } from "@/lib/realtime-club";
+
+const supabase = createClient();
+
+interface FixtureRow {
+  id: string;
+  title?: string | null;
+  age_group?: string | null;
+  event_date?: string | null;
+  match_time?: string | null;
+  location?: string | null;
+  home_team?: string | null;
+  away_team?: string | null;
+  opponent?: string | null;
+}
+
+interface MatchScoreRow {
+  match_id: string;
+  home_goals?: number | null;
+  away_goals?: number | null;
+}
+
+function formatDateTR(raw?: string | null, timeStr?: string | null): string {
+  if (!raw) return "Tarih belirtilmedi";
+  const dateOnly = raw.slice(0, 10);
+  const parts = dateOnly.split("-");
+  const formatted =
+    parts.length === 3 ? `${parts[2]}.${parts[1]}.${parts[0]}` : dateOnly;
+  const cleanTime = (timeStr || "").slice(0, 5);
+  return cleanTime ? `${formatted} • ${cleanTime}` : formatted;
+}
+
+export default function FiksturPage() {
+  const [matches, setMatches] = useState<FixtureRow[]>([]);
+  const [scoresMap, setScoresMap] = useState<Record<string, MatchScoreRow>>({});
+  const [selectedGroup, setSelectedGroup] = useState<string>("Tümü");
+  const [loading, setLoading] = useState<boolean>(true);
+
+  const loadFixtures = useCallback(async () => {
+    try {
+      const [tasksRes, scoresRes] = await Promise.all([
+        supabase
+          .from("tasks_assignments")
+          .select("*")
+          .order("event_date", { ascending: true })
+          .limit(60),
+        supabase
+          .from("match_results")
+          .select("match_id, home_goals, away_goals"),
+      ]);
+
+      if (tasksRes.data) setMatches(tasksRes.data as FixtureRow[]);
+
+      if (scoresRes.data) {
+        const nextMap: Record<string, MatchScoreRow> = {};
+        for (const r of scoresRes.data as MatchScoreRow[]) {
+          if (r.match_id) nextMap[r.match_id] = r;
+        }
+        setScoresMap(nextMap);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadFixtures();
+    }, 0);
+    const unsubscribe = subscribeClubLiveUpdates(
+      supabase,
+      () => {
+        void loadFixtures();
+      },
+      "fikstur-page-live"
+    );
+    return () => {
+      window.clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [loadFixtures]);
+
+  const ageGroups = useMemo(() => {
+    const set = new Set<string>(["Tümü"]);
+    for (const m of matches) {
+      if (m.age_group && m.age_group.trim()) {
+        set.add(m.age_group.trim());
+      }
+    }
+    return Array.from(set);
+  }, [matches]);
+
+  const filteredMatches = useMemo(() => {
+    if (selectedGroup === "Tümü") return matches;
+    return matches.filter(
+      (m) => (m.age_group || "").trim() === selectedGroup
+    );
+  }, [matches, selectedGroup]);
+
+  return (
+    <div className="bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors tabular-nums space-y-8">
+      <SayfaBasligi
+        rozet="Çorum İkbal Spor Kulübü • Maç Takvimi & Sonuçlar"
+        baslik="Fikstür & Maçlar"
+        aciklama="Tüm yaş gruplarının yaklaşan ve tamamlanan müsabaka programlarını, saatlerini ve skorlarını tek ekranda takip edin."
+        sagIcerik={
+          <span className="k-etiket k-etiket--lacivert !bg-white/15 !text-amber-200 border border-amber-300/30">
+            {loading ? "..." : `${filteredMatches.length} Müsabaka`}
+          </span>
+        }
+      />
+
+      <Vitrin className="max-w-6xl w-full mx-auto">
+        <section className="k-artik p-5 sm:p-7 space-y-5">
+          <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-[var(--border-subtle)]">
+            {ageGroups.map((grp) => {
+              const active = selectedGroup === grp;
+              return (
+                <button
+                  key={grp}
+                  type="button"
+                  onClick={() => setSelectedGroup(grp)}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                    active
+                      ? "bg-[var(--brand-red)] text-white"
+                      : "bg-[var(--bg-subtle)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-[var(--brand-navy)]"
+                  }`}
+                >
+                  {grp}
+                </button>
+              );
+            })}
+          </div>
+
+          {loading ? (
+            <div className="space-y-3">
+              {[1, 2, 3].map((n) => (
+                <Iskelet key={n} className="h-16 w-full" radius={16} />
+              ))}
+            </div>
+          ) : filteredMatches.length === 0 ? (
+            <div className="rounded-2xl bg-[var(--bg-subtle)] border border-dashed border-[var(--border-strong)] p-8 text-center text-xs sm:text-sm font-bold text-[var(--text-secondary)]">
+              Seçili filtre için maç kaydı bulunmuyor.
+            </div>
+          ) : (
+            <div>
+              {/* Fihrist tablosu başlığı */}
+              <div
+                aria-hidden="true"
+                className="hidden sm:grid grid-cols-[2.5rem_8rem_1fr_9rem] gap-3 px-4 pb-2 border-b border-[var(--border-strong)] k-koz text-[9px] !text-[var(--text-muted)]"
+              >
+                <span>No</span>
+                <span>Tarih &amp; Saat</span>
+                <span>Karşılaşma</span>
+                <span className="text-right">Saha</span>
+              </div>
+
+              <Sira>
+                {filteredMatches.map((m, idx) => {
+                  const home = (m.home_team || "Çorum İkbal Spor").trim();
+                  const away = (
+                    m.away_team ||
+                    m.opponent ||
+                    m.title ||
+                    "Rakip Takım"
+                  ).trim();
+                  const sc = scoresMap[m.id];
+                  const hasScore =
+                    sc &&
+                    sc.home_goals !== null &&
+                    sc.home_goals !== undefined &&
+                    sc.away_goals !== null &&
+                    sc.away_goals !== undefined;
+
+                  return (
+                    <SiraOgesi key={m.id}>
+                      <div className="k-kilcik sm:grid-cols-[2.5rem_8rem_1fr_9rem] grid-cols-1">
+                        <span
+                          className="hidden sm:block k-kilcik-no text-sm"
+                          aria-hidden="true"
+                        >
+                          {String(idx + 1).padStart(2, "0")}
+                        </span>
+
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="k-koz text-[10px] !text-[var(--text-primary)]">
+                            {formatDateTR(m.event_date, m.match_time)}
+                          </div>
+                          <span className="inline-flex px-2 py-0.5 rounded-md bg-[var(--brand-red)] text-white text-[10px] font-black w-fit">
+                            {m.age_group || "Genel"}
+                          </span>
+                        </div>
+
+                        <div className="font-extrabold text-xs sm:text-sm text-[var(--text-primary)] min-w-0 flex items-center gap-1.5 flex-wrap">
+                          <span className="truncate">{home}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded-md border text-xs font-black shrink-0 k-sayi transition-colors ${
+                              hasScore
+                                ? "bg-[var(--brand-navy)] border-[var(--brand-navy)] text-white"
+                                : "bg-[var(--bg-subtle)] border-[var(--border-strong)]"
+                            }`}
+                          >
+                            {hasScore
+                              ? `${sc.home_goals} - ${sc.away_goals}`
+                              : "VS"}
+                          </span>
+                          <span className="truncate">{away}</span>
+                        </div>
+
+                        <div className="text-[11px] font-bold text-[var(--text-secondary)] sm:text-right truncate">
+                          {m.location || "—"}
+                        </div>
+                      </div>
+                    </SiraOgesi>
+                  );
+                })}
+              </Sira>
+            </div>
+          )}
+        </section>
+      </Vitrin>
+    </div>
+  );
+}

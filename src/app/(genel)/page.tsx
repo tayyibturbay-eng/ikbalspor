@@ -1,0 +1,1392 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import {
+  AnnouncementCard,
+  AnnouncementItem,
+} from "@/components/ikbal/AnnouncementCard";
+import {
+  AnaSayfaFikstur,
+  ClubMatchResult,
+} from "@/components/ikbal/AnaSayfaFikstur";
+import {
+  BolumBasligi,
+  Iskelet,
+  KayitBandi,
+  Metrik,
+  Olcek,
+  ParalaksKatman,
+  Sayac,
+  Sira,
+  SiraOgesi,
+  Vitrin,
+} from "@/components/ikbal/Motion";
+import { createClient } from "@/lib/supabase/client";
+import { subscribeAllClubTables } from "@/lib/club-sync";
+import { ANDROID_APP_CONFIG } from "@/lib/app-release-config";
+import { EASE, SPRING } from "@/lib/motion";
+
+const supabase = createClient();
+const CLUB_NAME = "Çorum İkbal Spor";
+
+const HERO_SLOGANLAR = [
+  "ALT YAPI ✦ DİSİPLİN ✦ IŞIK",
+  "MAÇ GÜNÜ SKOR & GOLCU TAHMİNİ",
+  "QR YOKLAMA ✦ AİDAT ✦ MALZEME",
+  "MİNİKLERDEN SAL'A TEK PLATFORM",
+  "ÇORUM İKBAL SPOR 2026–2027",
+] as const;
+
+const NEDEN_IKBAL = [
+  {
+    no: "01",
+    baslik: "Dijital Kulüp",
+    metin:
+      "Fikstür, skor ve golcü tahmini, QR yoklama, aidat ve malzeme ekranları — kulüp defterleri artık tek uygulamada.",
+  },
+  {
+    no: "02",
+    baslik: "Altyapı Okulu",
+    metin:
+      "Miniklerden Süper Amatör Lig'e uzanan yaş gruplarında, her sporcunun teknik ve fiziksel gelişimi bireysel olarak takip edilir.",
+  },
+  {
+    no: "03",
+    baslik: "Disiplin & Fair-Play",
+    metin:
+      "Antrenman disiplini, spor ahlakı ve takım kültürü; sahadaki başarının ön koşulu olarak ele alınır.",
+  },
+  {
+    no: "04",
+    baslik: "Aile Güveni",
+    metin:
+      "Veliler antrenman takvimini, yoklamayı ve duyuruları anlık izler; kulüp-aile iletişimi şeffaf yürür.",
+  },
+] as const;
+
+interface HomeTaskRow {
+  id: string;
+  title: string;
+  description?: string | null;
+  notes?: string | null;
+  age_group?: string | null;
+  event_date?: string | null;
+  match_time?: string | null;
+  location?: string | null;
+  opponent?: string | null;
+  opponent_name?: string | null;
+  home_team?: string | null;
+  away_team?: string | null;
+  has_shuttle?: boolean | null;
+  task_type?: string | null;
+  created_at?: string | null;
+}
+
+interface MatchResultRecord {
+  match_id: string;
+  home_goals?: number | null;
+  away_goals?: number | null;
+  is_finalized?: boolean | null;
+}
+
+interface HomeMediaPreview {
+  id: string;
+  title: string;
+  category: string;
+  imageUrl: string;
+  dateLabel: string;
+}
+
+function normalizeTeamDisplayName(rawName: string): string {
+  const cleaned = rawName
+    .replace(/\s+/g, " ")
+    .replace(/\b(skor|sonuç|ms)\s*[:\-–]?\s*\d+\s*[-–:]\s*\d+\b/gi, "")
+    .trim();
+
+  if (/çorum\s*ikbal/i.test(cleaned) || /^ikbal\s*spor$/i.test(cleaned)) {
+    return CLUB_NAME;
+  }
+  return cleaned;
+}
+
+function splitMatchSides(row: HomeTaskRow): { left: string; right: string } {
+  const rawHome = (row.home_team || "").trim();
+  const rawAway = (row.away_team || "").trim();
+
+  if (rawHome && rawAway) {
+    const left = normalizeTeamDisplayName(rawHome);
+    const right = normalizeTeamDisplayName(rawAway);
+    return {
+      left: left || CLUB_NAME,
+      right: right || "Rakip Takım",
+    };
+  }
+
+  const cleanTitle = (row.title || "")
+    .replace(/\(.*?\)/g, "")
+    .replace(/\b(skor|sonuç|ms)\s*[:\-–]?\s*\d+\s*[-–:]\s*\d+\b/gi, "")
+    .trim();
+
+  const parts = cleanTitle
+    .split(/\s*(?:\bvs\.?\b|[-–—]|\bkarşı\b|\bile\b)\s*/i)
+    .map((p) => normalizeTeamDisplayName(p))
+    .filter(Boolean);
+
+  if (parts.length >= 2) {
+    const first = parts[0];
+    const second = parts.find((p, idx) => idx > 0 && p !== first) || parts[1];
+    return {
+      left: first,
+      right: second === first ? "Rakip Takım" : second,
+    };
+  }
+
+  const opp = normalizeTeamDisplayName(
+    (row.opponent || row.opponent_name || cleanTitle || "Rakip Takım")
+      .replace(/çorum\s*ikbal\s*(spor)?/gi, "")
+      .trim()
+  );
+
+  if (
+    !opp ||
+    opp.toLocaleLowerCase("tr-TR") === CLUB_NAME.toLocaleLowerCase("tr-TR")
+  ) {
+    return { left: CLUB_NAME, right: "Rakip Takım" };
+  }
+
+  return { left: CLUB_NAME, right: opp };
+}
+
+function formatDateOnlyTR(raw?: string | null): string {
+  if (!raw) return "";
+  const dt = new Date(raw);
+  if (!Number.isNaN(dt.getTime())) {
+    const d = String(dt.getDate()).padStart(2, "0");
+    const m = String(dt.getMonth() + 1).padStart(2, "0");
+    const y = dt.getFullYear();
+    return `${d}.${m}.${y}`;
+  }
+  const dateOnly = raw.slice(0, 10);
+  const parts = dateOnly.split("-");
+  return parts.length === 3 ? `${parts[2]}.${parts[1]}.${parts[0]}` : dateOnly;
+}
+
+function parseHomeMediaItem(
+  row: AnnouncementItem & { created_at?: string | null }
+): HomeMediaPreview | null {
+  const combined = `${row.body || ""} ${row.message_text || ""}`.trim();
+  const isMedia =
+    combined.includes("[MEDYA:") ||
+    String(row.age_group || "").startsWith("Medya •");
+  if (!isMedia) return null;
+
+  const directImg = (row.image_url || "").trim();
+  const labeledImg = combined.match(
+    /(?:Görsel|Resim|Fotoğraf)\s*:\s*(https?:\/\/\S+)/i
+  )?.[1];
+  const anyUrl = combined.match(/https?:\/\/\S+/i)?.[0];
+  const imageUrl = (directImg || labeledImg || anyUrl || "")
+    .replace(/[),.;]+$/, "")
+    .trim();
+
+  if (!imageUrl) return null;
+
+  const catMatch = combined.match(/\[MEDYA:(Antrenman|Maç Günü)\]/i);
+  const category =
+    catMatch?.[1] ||
+    String(row.age_group || "")
+      .replace(/^Medya\s*•\s*/i, "")
+      .trim() ||
+    "Medya";
+
+  const dateTag = combined.match(/\[TARIH:(\d{4}-\d{2}-\d{2})\]/i)?.[1];
+  const dateLabel = formatDateOnlyTR(dateTag || row.created_at || "");
+
+  const cleanTitle =
+    combined
+      .replace(/\[MEDYA:(?:Antrenman|Maç Günü)\]/gi, "")
+      .replace(/\[TARIH:\d{4}-\d{2}-\d{2}\]/gi, "")
+      .replace(/https?:\/\/\S+/gi, "")
+      .replace(/\b(?:Görsel|Resim|Fotoğraf|Kategori|Tarih)\s*:.*$/gim, "")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)[0] || `${category} Paylaşımı`;
+
+  return {
+    id: row.id,
+    title: cleanTitle,
+    category,
+    imageUrl,
+    dateLabel,
+  };
+}
+
+function GooglePlayLogo({ className = "w-6 h-6" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      className={className}
+    >
+      <path
+        d="M3.61 1.814L13.793 12 3.61 22.186a1.75 1.75 0 0 1-.61-1.33V3.144c0-.528.234-1.003.61-1.33z"
+        fill="#38BDF8"
+      />
+      <path
+        d="M17.187 8.606L13.793 12l3.394 3.394 3.835-2.18c.78-.443.78-1.985 0-2.428l-3.835-2.18z"
+        fill="#FACC15"
+      />
+      <path
+        d="M3.61 22.186L13.793 12l3.394 3.394-11.67 6.633c-.727.413-1.454.44-1.907.159z"
+        fill="#F43F5E"
+      />
+      <path
+        d="M3.61 1.814c.453-.281 1.18-.254 1.907.159l11.67 6.633L13.793 12 3.61 1.814z"
+        fill="#34D399"
+      />
+    </svg>
+  );
+}
+
+function AppleLogo({ className = "w-6 h-6" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z" />
+    </svg>
+  );
+}
+
+export default function HomePage() {
+  const [allTasks, setAllTasks] = useState<HomeTaskRow[]>([]);
+  const [matchResultsMap, setMatchResultsMap] = useState<
+    Record<string, MatchResultRecord>
+  >({});
+  const [recentAnnouncements, setRecentAnnouncements] = useState<
+    AnnouncementItem[]
+  >([]);
+  const [recentMedia, setRecentMedia] = useState<HomeMediaPreview[]>([]);
+  const [playerCount, setPlayerCount] = useState<number>(0);
+  const [showIosGuide, setShowIosGuide] = useState<boolean>(false);
+  const [showBetaNotice, setShowBetaNotice] = useState<boolean>(false);
+  const [ozetYukleniyor, setOzetYukleniyor] = useState<boolean>(true);
+  const [heroLogoSrc, setHeroLogoSrc] = useState("/logo.png");
+  const azaltilmis = useReducedMotion();
+
+  const [regTabOpen, setRegTabOpen] = useState<boolean>(false);
+
+  const [preRegName, setPreRegName] = useState("");
+  const [preRegBirthDate, setPreRegBirthDate] = useState("");
+  const [preRegParentName, setPreRegParentName] = useState("");
+  const [preRegPhone, setPreRegPhone] = useState("");
+  const [preRegNote, setPreRegNote] = useState("");
+
+  const [kvkkOnay, setKvkkOnay] = useState(false);
+  const [acikRizaOnay, setAcikRizaOnay] = useState(false);
+  const [veliYasalOnay, setVeliYasalOnay] = useState(false);
+  const [iletisimOnay, setIletisimOnay] = useState(false);
+
+  const preRegUnder18 = useMemo(() => {
+    const bd = preRegBirthDate.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(bd)) return false;
+    const parts = bd.split("-").map((x) => parseInt(x, 10));
+    const today = new Date();
+    let age = today.getFullYear() - parts[0];
+    const mDiff = today.getMonth() + 1 - parts[1];
+    if (mDiff < 0 || (mDiff === 0 && today.getDate() < parts[2])) age--;
+    return age < 18;
+  }, [preRegBirthDate]);
+
+  const [preRegSaving, setPreRegSaving] = useState(false);
+  const [preRegFeedback, setPreRegFeedback] = useState<{
+    type: "ok" | "err";
+    text: string;
+  } | null>(null);
+
+  const loadHomeSummaryData = useCallback(async () => {
+    const [tasksRes, resultsRes, msgsRes, playersCountRes] = await Promise.all([
+      supabase
+        .from("tasks_assignments")
+        .select("*")
+        .order("event_date", { ascending: true })
+        .limit(30),
+      supabase
+        .from("match_results")
+        .select("match_id, home_goals, away_goals, is_finalized"),
+      supabase
+        .from("club_messages")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(30),
+      supabase.from("players").select("id", { count: "exact", head: true }),
+    ]);
+
+    if (tasksRes.data) setAllTasks(tasksRes.data as HomeTaskRow[]);
+
+    if (resultsRes.data) {
+      const nextMap: Record<string, MatchResultRecord> = {};
+      for (const r of resultsRes.data as MatchResultRecord[]) {
+        if (r && r.match_id) {
+          nextMap[r.match_id] = r;
+        }
+      }
+      setMatchResultsMap(nextMap);
+    }
+
+    if (msgsRes.data) {
+      const allRows = msgsRes.data as Array<
+        AnnouncementItem & { created_at?: string | null }
+      >;
+
+      const mediaList: HomeMediaPreview[] = [];
+      for (const row of allRows) {
+        const parsed = parseHomeMediaItem(row);
+        if (parsed) mediaList.push(parsed);
+      }
+      setRecentMedia(mediaList.slice(0, 6));
+
+      const publicOnly = allRows
+        .filter((m) => {
+          const rawObj = m as AnnouncementItem & { title?: string | null };
+          const txt = `${rawObj.title || ""} ${m.body || ""} ${
+            m.message_text || ""
+          }`.trim();
+          if (!txt) return false;
+          if (txt.startsWith("İletişim Mesajı")) return false;
+          if (txt.includes("[MEDYA:")) return false;
+          return true;
+        })
+        .slice(0, 4);
+      setRecentAnnouncements(publicOnly);
+    }
+    if (typeof playersCountRes.count === "number")
+      setPlayerCount(playersCountRes.count);
+  }, []);
+
+  const loadHomeSummary = useCallback(async () => {
+    try {
+      await loadHomeSummaryData();
+    } finally {
+      setOzetYukleniyor(false);
+    }
+  }, [loadHomeSummaryData]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadHomeSummary();
+    }, 0);
+
+    const unsubscribe = subscribeAllClubTables(
+      supabase,
+      () => {
+        void loadHomeSummary();
+      },
+      "web-home-live"
+    );
+
+    return () => {
+      window.clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [loadHomeSummary]);
+
+  useEffect(() => {
+    if (!showIosGuide) return;
+    const tusTuza = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowIosGuide(false);
+    };
+    window.addEventListener("keydown", tusTuza);
+    return () => window.removeEventListener("keydown", tusTuza);
+  }, [showIosGuide]);
+
+  const fixtureTasksForWidget = useMemo(
+    () =>
+      allTasks.map((t) => ({
+        ...t,
+        task_type: t.task_type || "mac",
+      })),
+    [allTasks]
+  );
+
+  const matchResultsForWidget = useMemo<ClubMatchResult[]>(() => {
+    const list: ClubMatchResult[] = [];
+    for (const row of allTasks) {
+      const rec = matchResultsMap[row.id];
+      if (
+        rec &&
+        rec.home_goals !== null &&
+        rec.home_goals !== undefined &&
+        rec.away_goals !== null &&
+        rec.away_goals !== undefined
+      ) {
+        const sides = splitMatchSides(row);
+        list.push({
+          id: row.id,
+          title: row.title,
+          home_team: row.home_team || sides.left,
+          away_team: row.away_team || sides.right,
+          home_score: Number(rec.home_goals),
+          away_score: Number(rec.away_goals),
+          match_date: row.event_date,
+          age_group: row.age_group,
+          location: row.location,
+          created_at: row.created_at,
+        });
+      }
+    }
+    return list;
+  }, [allTasks, matchResultsMap]);
+
+  async function handleQuickPreRegister(e: React.FormEvent) {
+    e.preventDefault();
+    setPreRegFeedback(null);
+
+    if (!preRegName.trim() || !preRegPhone.trim()) {
+      setPreRegFeedback({
+        type: "err",
+        text: "Lütfen sporcu ad soyad ve telefon numarasını girin.",
+      });
+      return;
+    }
+
+    if (!kvkkOnay || !acikRizaOnay || !veliYasalOnay) {
+      setPreRegFeedback({
+        type: "err",
+        text: "Başvurunun gönderilebilmesi için KVKK Aydınlatma, Açık Rıza ve Veli/Yasal Başvuru onay kutucuklarının tamamını işaretlemelisiniz.",
+      });
+      return;
+    }
+
+    setPreRegSaving(true);
+    try {
+      const res = await fetch("/api/membership-request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: preRegName.trim(),
+          birth_date: preRegBirthDate.trim() || null,
+          parent_name: preRegParentName.trim() || null,
+          parent_phone: preRegPhone.trim(),
+          notes: preRegNote.trim() || null,
+          kvkk_approved: kvkkOnay,
+          consent_approved: acikRizaOnay,
+          guardian_approved: veliYasalOnay,
+          marketing_consent: iletisimOnay,
+        }),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+      } | null;
+
+      if (!res.ok || !json?.ok) {
+        setPreRegFeedback({
+          type: "err",
+          text: json?.error || "Ön kayıt gönderilemedi. Lütfen tekrar deneyin.",
+        });
+        return;
+      }
+
+      setPreRegFeedback({
+        type: "ok",
+        text: "Başvurunuz alındı. Kulüp yönetimimiz en kısa sürede dönüş yapacaktır.",
+      });
+      setPreRegName("");
+      setPreRegBirthDate("");
+      setPreRegParentName("");
+      setPreRegPhone("");
+      setPreRegNote("");
+      setKvkkOnay(false);
+      setAcikRizaOnay(false);
+      setVeliYasalOnay(false);
+      setIletisimOnay(false);
+    } finally {
+      setPreRegSaving(false);
+    }
+  }
+
+  const isPlayStoreLive =
+    ANDROID_APP_CONFIG.isPublished && Boolean(ANDROID_APP_CONFIG.playStoreUrl);
+
+  return (
+    <div className="space-y-10">
+      {/* 1. HERO — katmanlı k-sahne kompozisyonu */}
+      <section className="k-sahne text-white rounded-3xl border-b-4 border-[var(--brand-red)] shadow-xl">
+        {/* Dekoratif ışık gözleri */}
+        <span
+          aria-hidden="true"
+          className="k-nefes pointer-events-none absolute -top-24 left-[8%] w-80 h-80 rounded-full bg-amber-300/14 blur-3xl"
+          style={
+            {
+              "--nefes-sure": "10s",
+            } as React.CSSProperties
+          }
+        />
+        <span
+          aria-hidden="true"
+          className="k-nefes pointer-events-none absolute top-1/3 -right-16 w-96 h-96 rounded-full bg-[var(--brand-red)]/30 blur-3xl"
+          style={
+            {
+              "--nefes-sure": "13s",
+              "--nefes-gecikme": "1.4s",
+            } as React.CSSProperties
+          }
+        />
+        {/* Filigran arma — yavaş sarkaç salınımı */}
+        <img
+          src={heroLogoSrc}
+          alt=""
+          aria-hidden="true"
+          onError={() => {
+            if (heroLogoSrc !== "/logo-square.png") {
+              setHeroLogoSrc("/logo-square.png");
+            }
+          }}
+          className="k-sarkac pointer-events-none absolute -bottom-16 -left-10 w-64 sm:w-80 opacity-[0.06] select-none"
+        />
+
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 pt-12 sm:pt-16 pb-16 sm:pb-20 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <div className="lg:col-span-7 space-y-6">
+            <motion.div
+              initial={azaltilmis ? false : { opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.6, ease: EASE.posta }}
+              className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-[#16365f] border border-amber-300/35 text-[11px] font-extrabold uppercase tracking-wider text-amber-200"
+            >
+              <span className="relative flex w-2 h-2">
+                <span
+                  aria-hidden="true"
+                  className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 motion-safe:animate-ping"
+                />
+                <span className="relative inline-flex w-2 h-2 rounded-full bg-emerald-400" />
+              </span>
+              Çorum İkbal Spor Kulübü • 2026–2027 Sezonu
+            </motion.div>
+
+            <h1 className="k-buyukyazi text-[clamp(2.6rem,6.8vw,5.4rem)] text-white max-w-4xl">
+              <span className="k-perde">
+                <span style={{ "--perde-gecikme": "0.05s" } as React.CSSProperties}>
+                  ALTYAPIDAN AMATÖRE
+                </span>
+              </span>
+              <span className="k-perde">
+                <span
+                  className="text-amber-300"
+                  style={{ "--perde-gecikme": "0.18s" } as React.CSSProperties}
+                >
+                  TEK YÜREK,
+                </span>
+              </span>
+              <span className="k-perde">
+                <span style={{ "--perde-gecikme": "0.31s" } as React.CSSProperties}>
+                  TEK PLATFORM
+                </span>
+              </span>
+            </h1>
+
+            <motion.p
+              initial={azaltilmis ? false : { opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.6, ease: EASE.posta, delay: 0.42 }}
+              className="text-giris text-slate-100/95 max-w-2xl"
+            >
+              Taktik kadro kurulumu, maç günü skor ve golcü tahminleri, QR
+              yoklama takibi, aidat/malzeme ekranları ve kulüp duyuruları tek
+              merkezde.
+            </motion.p>
+
+            <motion.div
+              initial={azaltilmis ? false : { opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.6, ease: EASE.posta, delay: 0.54 }}
+              className="flex flex-wrap items-stretch gap-3 pt-1"
+            >
+              <motion.div
+                whileHover={azaltilmis ? undefined : { y: -3, scale: 1.015 }}
+                whileTap={azaltilmis ? undefined : { scale: 0.98 }}
+                transition={SPRING.yumusak}
+                className="max-w-md flex-1 min-w-[260px]"
+              >
+                <Link
+                  href="/kadro-kur"
+                  className="group relative overflow-hidden flex items-center justify-between gap-3 px-5 py-4 rounded-2xl bg-[var(--brand-red)] hover:bg-[var(--brand-red-hover)] text-white border border-amber-200/30 shadow-lg transition-colors"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 -left-1/4 w-1/4 bg-gradient-to-r from-transparent via-white/25 to-transparent -translate-x-full transition-transform duration-700 ease-out group-hover:translate-x-[500%]"
+                  />
+                  <span className="text-left relative">
+                    <span className="block text-[10px] font-extrabold uppercase tracking-wider text-amber-100">
+                      Taktik &amp; Diziliş
+                    </span>
+                    <span className="block text-xs sm:text-sm font-black mt-0.5">
+                      Taktik Tahtası &amp; Kadro Kur
+                    </span>
+                  </span>
+                  <span className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center text-sm font-black shrink-0 transition-transform duration-300 group-hover:translate-x-1">
+                    →
+                  </span>
+                </Link>
+              </motion.div>
+
+              <motion.div
+                whileHover={azaltilmis ? undefined : { y: -3 }}
+                whileTap={azaltilmis ? undefined : { scale: 0.98 }}
+                transition={SPRING.yumusak}
+              >
+                <Link
+                  href="/fikstur"
+                  className="h-full inline-flex items-center gap-2 px-5 py-4 rounded-2xl border border-white/25 bg-white/8 hover:bg-white/15 text-white text-xs sm:text-sm font-black transition-colors"
+                >
+                  Fikstür &amp; Sonuçlar
+                  <span aria-hidden="true" className="text-amber-300">
+                    →
+                  </span>
+                </Link>
+              </motion.div>
+            </motion.div>
+          </div>
+
+          {/* Kulüp künye kartı — parallax cam panel */}
+          <div className="lg:col-span-5">
+            <ParalaksKatman mesafe={22}>
+              <motion.div
+                whileHover={
+                  azaltilmis
+                    ? undefined
+                    : { y: -4, scale: 1.015, filter: "brightness(1.06)" }
+                }
+                transition={SPRING.yumusak}
+                className="relative rounded-3xl bg-white/8 backdrop-blur-xl p-6 space-y-4 border border-amber-200/35 shadow-2xl overflow-hidden"
+              >
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -right-10 -bottom-10 w-36 h-36 rounded-full bg-amber-300/15 blur-2xl"
+                />
+                <div className="relative z-10 flex items-center gap-3">
+                  <img
+                    src={heroLogoSrc}
+                    alt="Çorum İkbal Spor Kulübü"
+                    decoding="sync"
+                    loading="eager"
+                    onError={() => {
+                      if (heroLogoSrc !== "/logo-square.png") {
+                        setHeroLogoSrc("/logo-square.png");
+                      }
+                    }}
+                    className="w-12 h-12 rounded-2xl bg-white p-0.5 object-contain border border-white/30 shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-sm font-black tracking-tight text-white truncate">
+                      Çorum İkbal Spor Kulübü
+                    </div>
+                    <div className="text-xs text-amber-200 font-bold truncate">
+                      Resmi Dijital Kulüp Portalı
+                    </div>
+                  </div>
+                </div>
+
+                <div className="relative z-10 grid grid-cols-2 gap-2.5 text-xs">
+                  <div className="rounded-xl bg-[#0b2545]/80 px-3 py-2.5 border border-white/15">
+                    <div className="text-[10px] text-slate-300 font-bold uppercase tracking-wider">
+                      Kategoriler
+                    </div>
+                    <div className="font-extrabold text-white mt-0.5">
+                      Minikler – SAL
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-[#0b2545]/80 px-3 py-2.5 border border-white/15">
+                    <div className="text-[10px] text-slate-300 font-bold uppercase tracking-wider">
+                      Ana Tesis
+                    </div>
+                    <div className="font-extrabold text-white mt-0.5">
+                      Nazmi Avluca
+                    </div>
+                  </div>
+                  <div className="col-span-2 rounded-xl bg-[#0b2545]/80 px-3.5 py-2.5 border border-white/15 flex items-center justify-between gap-2">
+                    <div className="text-[10px] text-slate-300 font-bold uppercase tracking-wider">
+                      Kayıtlı Sporcu Sayısı
+                    </div>
+                    {ozetYukleniyor ? (
+                      <Iskelet className="h-5 w-16" radius={6} />
+                    ) : (
+                      <Metrik className="text-sm font-black text-amber-200 k-sayi">
+                        <Sayac deger={playerCount} sonEk=" Sporcu" />
+                      </Metrik>
+                    )}
+                  </div>
+                </div>
+              </motion.div>
+            </ParalaksKatman>
+          </div>
+        </div>
+
+        {/* Scroll ipucu */}
+        <div
+          aria-hidden="true"
+          className="absolute bottom-4 left-1/2 -translate-x-1/2 flex-col items-center gap-1.5 hidden md:flex"
+        >
+          <span className="k-koz text-[9px] !text-amber-200/70">
+            AŞAĞI KAYDIR
+          </span>
+          <span className="k-bakis-cubugu text-amber-200/80 text-sm leading-none">
+            ↓
+          </span>
+        </div>
+      </section>
+
+      {/* 1b. Slogan kayıt bandı — üzerine gelince durur */}
+      <div className="py-2 overflow-hidden">
+        <KayitBandi
+          ogeler={HERO_SLOGANLAR}
+          sure={46}
+          ariaLabel="Kulüp tanıtım şeridi"
+          className="text-xs sm:text-sm font-black uppercase tracking-[0.22em] text-[var(--text-secondary)] [--kayit-bosluk:4rem]"
+        />
+      </div>
+
+      <div className="space-y-10 k-sayi">
+        {/* 2. RAKAMLARLA İKBAL — sayaçlar + scroll ölçeği */}
+        <Vitrin>
+          <Olcek className="k-artik overflow-hidden">
+            <div className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 divide-[var(--border-subtle)]">
+              <div className="p-5 sm:p-7 space-y-1.5">
+                <span className="k-koz text-[10px]">Kayıtlı Sporcu</span>
+                <div className="k-buyukyazi text-4xl sm:text-5xl text-[var(--text-primary)]">
+                  {ozetYukleniyor ? (
+                    <Iskelet className="h-10 w-20" radius={10} />
+                  ) : (
+                    <Sayac deger={playerCount} />
+                  )}
+                </div>
+              </div>
+              <div className="p-5 sm:p-7 space-y-1.5">
+                <span className="k-koz text-[10px]">Kuruluş</span>
+                <div className="k-buyukyazi text-4xl sm:text-5xl text-[var(--brand-red)]">
+                  <Sayac deger={2024} />
+                </div>
+              </div>
+              <div className="p-5 sm:p-7 space-y-1.5">
+                <span className="k-koz text-[10px]">Yaş Piramidi</span>
+                <div className="k-posta text-2xl sm:text-3xl text-[var(--text-primary)] pt-1.5">
+                  Minikler → SAL
+                </div>
+              </div>
+              <div className="p-5 sm:p-7 space-y-1.5">
+                <span className="k-koz text-[10px]">Ana Tesis</span>
+                <div className="k-posta text-2xl sm:text-3xl text-[var(--text-primary)] pt-1.5">
+                  Nazmi Avluca
+                </div>
+              </div>
+            </div>
+          </Olcek>
+        </Vitrin>
+
+        {/* 3. ÖN KAYIT */}
+        <Vitrin>
+          <motion.div
+            whileHover={azaltilmis ? undefined : { y: -3, scale: 1.008 }}
+            transition={SPRING.yumusak}
+            className="k-artik !border-l-4 !border-l-[var(--brand-red)] text-[var(--text-primary)] p-6 sm:p-7"
+          >
+            <button
+              type="button"
+              aria-expanded={regTabOpen}
+              onClick={() => setRegTabOpen((prev) => !prev)}
+              className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-left cursor-pointer"
+            >
+              <div className="space-y-1.5">
+                <span className="k-koz text-[10px] !text-[var(--brand-red)]">
+                  ÜYELİK BAŞVURUSU • SEKMELİ FORM
+                </span>
+                <div className="k-posta text-xl sm:text-2xl text-[var(--text-primary)]">
+                  Kulübümüze Ön Kayıt Yaptır
+                </div>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {regTabOpen
+                    ? "Sekme açık — başvuru bilgilerini doldurup yasal onayları işaretleyerek gönderebilirsiniz."
+                    : "Başvuru formunu açmak için kutuya tıklayın."}
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-[var(--brand-navy)] text-white text-xs font-black shrink-0 self-start sm:self-center">
+                <span className="w-2 h-2 rounded-full bg-amber-300" />
+                {regTabOpen ? "Sekmeyi Kapat" : "Form Sekmesini Aç"}
+              </span>
+            </button>
+
+            <AnimatePresence initial={false}>
+              {regTabOpen && (
+                <motion.form
+                  onSubmit={handleQuickPreRegister}
+                  initial={
+                    azaltilmis
+                      ? false
+                      : { opacity: 0, height: 0, marginTop: 0 }
+                  }
+                  animate={{ opacity: 1, height: "auto", marginTop: 16 }}
+                  exit={
+                    azaltilmis
+                      ? undefined
+                      : { opacity: 0, height: 0, marginTop: 0 }
+                  }
+                  transition={SPRING.yumusak}
+                  className="overflow-hidden space-y-3.5 pt-4 border-t border-[var(--border-subtle)]"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="k-koz text-[10px] !text-[var(--text-primary)] block mb-1">
+                        Sporcu Ad Soyad *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={preRegName}
+                        onChange={(e) => setPreRegName(e.target.value)}
+                        placeholder="Örn: Ahmet Yılmaz"
+                        className="k-alan"
+                      />
+                    </div>
+                    <div>
+                      <label className="k-koz text-[10px] !text-[var(--text-primary)] block mb-1">
+                        Veli / Yasal Temsilci Ad Soyad *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={preRegParentName}
+                        onChange={(e) => setPreRegParentName(e.target.value)}
+                        placeholder="Örn: Mehmet Yılmaz"
+                        className="k-alan"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="k-koz text-[10px] !text-[var(--text-primary)] block mb-1">
+                        Doğum Tarihi *
+                      </label>
+                      <input
+                        type="date"
+                        required
+                        value={preRegBirthDate}
+                        onChange={(e) => setPreRegBirthDate(e.target.value)}
+                        aria-label="Doğum Tarihi"
+                        className="k-alan"
+                      />
+                    </div>
+                    <div>
+                      <label className="k-koz text-[10px] !text-[var(--text-primary)] block mb-1">
+                        Telefon Numarası *
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        value={preRegPhone}
+                        onChange={(e) => setPreRegPhone(e.target.value)}
+                        placeholder="05XX XXX XX XX"
+                        className="k-alan"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="k-koz text-[10px] !text-[var(--text-primary)] block mb-1">
+                      Başvuru Notu / Spor Geçmişi
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={preRegNote}
+                      onChange={(e) => setPreRegNote(e.target.value)}
+                      placeholder="Mevki, lisans durumu veya kulübe iletmek istediğiniz notlar..."
+                      className="k-alan"
+                    />
+                  </div>
+
+                  <div className="rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-4 space-y-3">
+                    <div className="text-xs font-black text-[var(--text-primary)] uppercase tracking-wider">
+                      KVKK Aydınlatma Metni &amp; Yasal Başvuru Onayları
+                    </div>
+
+                    <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-3 text-xs text-[var(--text-secondary)] leading-relaxed space-y-1.5">
+                      <div className="font-extrabold text-[var(--text-primary)]">
+                        6698 Sayılı Kişisel Verilerin Korunması Kanunu (KVKK)
+                        Aydınlatma Metni
+                      </div>
+                      <p>
+                        Veri sorumlusu Çorum İkbal Spor Kulübü tarafından; ön kayıt
+                        başvurusu kapsamında paylaşılan sporcu ve veli/yasal
+                        temsilci kişisel verileri, 6698 sayılı Kanun&apos;un 5. ve
+                        6. maddelerine uygun olarak altyapı/takım yerleştirme,
+                        antrenman ve müsabaka organizasyonu, lisans/sağlık süreç
+                        bilgilendirmesi ve kulüp idari kayıtlarının yürütülmesi
+                        amacıyla işlenmektedir.
+                      </p>
+                      <p>
+                        İlgili kişiler, Kanun&apos;un 11. maddesi kapsamındaki
+                        başvuru haklarını kullanmak ve ayrıntılı veri işleme
+                        esaslarını incelemek için{" "}
+                        <Link
+                          href="/gizlilik-politikasi"
+                          className="font-extrabold text-[var(--brand-red)] underline"
+                        >
+                          Gizlilik Politikası
+                        </Link>{" "}
+                        sayfasına başvurabilir.
+                      </p>
+                    </div>
+
+                    <div className="space-y-2.5 text-xs">
+                      <label className="flex items-start gap-2.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          required
+                          checked={kvkkOnay}
+                          onChange={(e) => setKvkkOnay(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 accent-[#b91c1c] cursor-pointer shrink-0"
+                        />
+                        <span className="font-bold text-[var(--text-primary)] leading-snug">
+                          6698 sayılı KVKK Aydınlatma Metni&apos;ni okudum ve
+                          kişisel verilerin işlenme şartları hakkında
+                          bilgilendirildim. *
+                        </span>
+                      </label>
+
+                      <label className="flex items-start gap-2.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          required
+                          checked={acikRizaOnay}
+                          onChange={(e) => setAcikRizaOnay(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 accent-[#b91c1c] cursor-pointer shrink-0"
+                        />
+                        <span className="font-bold text-[var(--text-primary)] leading-snug">
+                          Başvuru formundaki sporcu ve veli verilerinin kulüp
+                          kayıt, altyapı değerlendirme ve organizasyon
+                          süreçlerinde işlenmesine açık rıza veriyorum. *
+                        </span>
+                      </label>
+
+                      <label className="flex items-start gap-2.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          required
+                          checked={veliYasalOnay}
+                          onChange={(e) => setVeliYasalOnay(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 accent-[#b91c1c] cursor-pointer shrink-0"
+                        />
+                        <span className="font-bold text-[var(--text-primary)] leading-snug">
+                          {preRegUnder18
+                            ? "Sporcu 18 yaşından küçük: veli/yasal vasi olarak bu başvuruyu ve kişisel veri işleme süreçlerini onaylıyorum. *"
+                            : "Başvuruyu bizzat yapıyorum (18 yaş altı sporcular için veli/yasal vasi bu formu doldurur) ve verilen bilgilerin doğruluğunu beyan ederim. *"}
+                        </span>
+                      </label>
+
+                      <label className="flex items-start gap-2.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={iletisimOnay}
+                          onChange={(e) => setIletisimOnay(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 accent-[#0b2545] cursor-pointer shrink-0"
+                        />
+                        <span className="font-semibold text-[var(--text-secondary)] leading-snug">
+                          Antrenman duyuruları, seçme/deneme davetleri ve kulüp
+                          bilgilendirmeleri için telefon/mesaj ile iletişim
+                          kurulmasını onaylıyorum. (İsteğe bağlı)
+                        </span>
+                      </label>
+                    </div>
+                  </div>
+
+                  {preRegFeedback && (
+                    <div
+                      className={`rounded-xl px-3.5 py-2.5 text-xs font-extrabold ${
+                        preRegFeedback.type === "ok"
+                          ? "bg-emerald-100 text-emerald-900 border border-emerald-300"
+                          : "bg-rose-100 text-rose-900 border border-rose-300"
+                      }`}
+                    >
+                      {preRegFeedback.text}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-end pt-0.5">
+                    <button
+                      type="submit"
+                      disabled={preRegSaving}
+                      className="k-buton k-buton--kirmizi"
+                    >
+                      {preRegSaving ? "Gönderiliyor..." : "Ön Kaydı Gönder"}
+                    </button>
+                  </div>
+                </motion.form>
+              )}
+            </AnimatePresence>
+          </motion.div>
+        </Vitrin>
+
+        {/* 4. NEDEN İKBAL? — sticky sol sütun, akan sağ sütun */}
+        <Vitrin>
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-start">
+            <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-3">
+              <span className="k-koz text-koz !text-[var(--brand-red)]">
+                NEDEN İKBAL?
+              </span>
+              <h2 className="k-posta text-baslik text-[var(--text-primary)]">
+                Sahada emek, ekranda şeffaflık
+              </h2>
+              <p className="k-govde text-giris max-w-md">
+                Kulübü sahada büyürken masada da büyüten dört ilke: teknoloji,
+                altyapı disiplini, spor ahlakı ve aile güveni.
+              </p>
+              <div className="k-cizgi mt-6" />
+              <Link
+                href="/kulubumuz"
+                className="k-altcizgi inline-flex items-center gap-2 text-xs font-black uppercase tracking-wider text-[var(--brand-ink)]"
+              >
+                Kulübümüzü Tanıyın →
+              </Link>
+            </div>
+
+            <Sira className="lg:col-span-7 space-y-3">
+              {NEDEN_IKBAL.map((madde) => (
+                <SiraOgesi key={madde.no}>
+                  <div className="k-artik k-kart p-5 sm:p-6 flex items-start gap-4 sm:gap-5">
+                    <span className="k-buyukyazi text-3xl sm:text-4xl text-[var(--border-strong)] shrink-0 select-none">
+                      {madde.no}
+                    </span>
+                    <div className="space-y-1 min-w-0">
+                      <h3 className="k-posta text-base sm:text-lg text-[var(--text-primary)]">
+                        {madde.baslik}
+                      </h3>
+                      <p className="k-govde text-xs sm:text-sm">{madde.metin}</p>
+                    </div>
+                  </div>
+                </SiraOgesi>
+              ))}
+            </Sira>
+          </section>
+        </Vitrin>
+
+        {/* 5. UYGULAMA YAYINDA */}
+        <Vitrin>
+          <section className="k-sahne text-white p-7 sm:p-10 shadow-xl border border-white/10 rounded-3xl">
+            <div className="relative z-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-8">
+              <div className="space-y-3 max-w-2xl">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#2a2414] border border-amber-300/60 text-amber-200 text-[11px] font-black uppercase tracking-wider">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-300" />
+                    {ANDROID_APP_CONFIG.badgeText}
+                  </span>
+                  <span className="text-[11px] font-bold text-slate-200">
+                    Anlık Bildirim • Fikstür • Sporcu &amp; Veli Ekranları
+                  </span>
+                </div>
+
+                <h2 className="k-posta text-2xl sm:text-[28px] text-white">
+                  {ANDROID_APP_CONFIG.title}
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-100 leading-relaxed">
+                  {ANDROID_APP_CONFIG.description}
+                </p>
+              </div>
+
+              <div className="w-full lg:w-auto grid grid-cols-1 sm:grid-cols-2 gap-3 shrink-0">
+                {isPlayStoreLive ? (
+                  <Link
+                    href={ANDROID_APP_CONFIG.playStoreUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="h-14 min-w-[220px] flex items-center gap-3.5 px-4 rounded-2xl bg-[#07162b] hover:bg-[#0d2240] border border-white/25 text-white shadow-md transition-all hover:-translate-y-0.5"
+                  >
+                    <GooglePlayLogo className="w-6 h-6 shrink-0" />
+                    <div className="text-left leading-tight min-w-0">
+                      <div className="text-[10px] uppercase tracking-wider text-slate-300 font-bold truncate">
+                        {ANDROID_APP_CONFIG.buttonSubLabel}
+                      </div>
+                      <div className="text-xs sm:text-sm font-black text-white truncate">
+                        {ANDROID_APP_CONFIG.buttonLabel}
+                      </div>
+                    </div>
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowBetaNotice((prev) => !prev)}
+                    className="h-14 min-w-[220px] flex items-center gap-3.5 px-4 rounded-2xl bg-[#07162b] hover:bg-[#0d2240] border border-white/25 text-white shadow-md cursor-pointer transition-all hover:-translate-y-0.5"
+                  >
+                    <GooglePlayLogo className="w-6 h-6 shrink-0" />
+                    <div className="text-left leading-tight min-w-0">
+                      <div className="text-[10px] uppercase tracking-wider text-amber-300 font-extrabold truncate">
+                        {ANDROID_APP_CONFIG.buttonSubLabel}
+                      </div>
+                      <div className="text-xs sm:text-sm font-black text-white truncate">
+                        {ANDROID_APP_CONFIG.buttonLabel}
+                      </div>
+                    </div>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowIosGuide(true)}
+                  className="h-14 min-w-[220px] flex items-center gap-3.5 px-4 rounded-2xl bg-[#183b66] hover:bg-[#204b80] border border-white/25 text-white shadow-md cursor-pointer transition-all hover:-translate-y-0.5"
+                >
+                  <AppleLogo className="w-6 h-6 text-white shrink-0" />
+                  <div className="text-left leading-tight min-w-0">
+                    <div className="text-[10px] uppercase tracking-wider text-amber-200 font-bold truncate">
+                      iPhone &amp; iPad
+                    </div>
+                    <div className="text-xs sm:text-sm font-black text-white truncate">
+                      iOS Ana Ekrana Ekle
+                    </div>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            <AnimatePresence>
+              {showBetaNotice && !isPlayStoreLive && (
+                <motion.div
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.2, ease: EASE.yumusak }}
+                  className="relative z-10 mt-5 rounded-2xl bg-[#07162b] border border-white/20 px-4 py-3 text-xs text-slate-100 flex items-center justify-between gap-3"
+                >
+                  <span>{ANDROID_APP_CONFIG.comingSoonNotice}</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowBetaNotice(false)}
+                    className="text-amber-300 font-extrabold shrink-0 cursor-pointer"
+                  >
+                    Tamam
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </section>
+        </Vitrin>
+
+        <AnimatePresence>
+          {showIosGuide && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.22, ease: EASE.veda }}
+              className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4"
+              onClick={() => setShowIosGuide(false)}
+            >
+              <motion.div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="ios-rehber-baslik"
+                onClick={(e) => e.stopPropagation()}
+                initial={azaltilmis ? false : { opacity: 0, y: 36, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={azaltilmis ? { duration: 0 } : SPRING.yumusak}
+                className="bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)] rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+              >
+                <div className="flex items-center justify-between">
+                  <h3
+                    id="ios-rehber-baslik"
+                    className="text-base font-black text-[var(--text-primary)]"
+                  >
+                    iPhone / iPad — Ana Ekrana Ekleme
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowIosGuide(false)}
+                    className="text-xs font-extrabold text-[var(--brand-red)] cursor-pointer"
+                  >
+                    Kapat ✕
+                  </button>
+                </div>
+                <ol className="space-y-2.5 text-xs sm:text-sm text-[var(--text-secondary)] list-decimal list-inside">
+                  <li>
+                    Bu sayfayı iPhone/iPad cihazınızda <strong>Safari</strong>{" "}
+                    tarayıcısı ile açın.
+                  </li>
+                  <li>
+                    Ekranın altındaki <strong>Paylaş (↑)</strong> simgesine
+                    dokunun.
+                  </li>
+                  <li>
+                    Açılan menüden <strong>&quot;Ana Ekrana Ekle&quot;</strong>{" "}
+                    seçeneğine basın ve <strong>Ekle</strong>&apos;yi onaylayın.
+                  </li>
+                </ol>
+                <button
+                  type="button"
+                  onClick={() => setShowIosGuide(false)}
+                  className="w-full py-2.5 rounded-xl bg-[var(--brand-navy)] text-white text-xs font-black cursor-pointer"
+                >
+                  Anlaşıldı
+                </button>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* 6. FİKSTÜR */}
+        <Vitrin>
+          <AnaSayfaFikstur
+            tasks={fixtureTasksForWidget as never}
+            results={matchResultsForWidget}
+          />
+        </Vitrin>
+
+        {/* 7. DUYURU */}
+        <Vitrin>
+          <section className="k-artik text-[var(--text-primary)] p-6 sm:p-7 space-y-6">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
+                <BolumBasligi
+                  koz="Kulüp Gündemi • Son Duyurular"
+                  baslik="Son Kulüp Duyuruları"
+                />
+                <div className="flex items-center gap-3">
+                  <span className="k-etiket k-etiket--lacivert">
+                    {ozetYukleniyor
+                      ? "..."
+                      : `${recentAnnouncements.length} Güncel`}
+                  </span>
+                  <Link
+                    href="/medya"
+                    className="k-altcizgi text-xs font-extrabold text-[var(--brand-red)]"
+                  >
+                    Medya →
+                  </Link>
+                </div>
+              </div>
+
+              {ozetYukleniyor ? (
+                <div className="space-y-3">
+                  {[1, 2, 3].map((n) => (
+                    <Iskelet key={n} className="h-16 w-full" radius={14} />
+                  ))}
+                </div>
+              ) : recentAnnouncements.length === 0 ? (
+                <div className="rounded-2xl bg-[var(--bg-subtle)] border border-dashed border-[var(--border-strong)] p-6 text-center text-xs font-bold text-[var(--text-secondary)]">
+                  Henüz genel kulüp duyurusu paylaşılmadı.
+                </div>
+              ) : (
+                <Sira className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {recentAnnouncements.map((ann) => {
+                    const sentDate = formatDateOnlyTR(
+                      (ann as { created_at?: string | null }).created_at
+                    );
+                    return (
+                      <SiraOgesi key={ann.id}>
+                        <div className="space-y-1">
+                          <AnnouncementCard announcement={ann} compact />
+                          {sentDate && (
+                            <div className="px-1 text-[11px] font-bold text-[var(--text-secondary)] k-sayi">
+                              Gönderim Tarihi: {sentDate}
+                            </div>
+                          )}
+                        </div>
+                      </SiraOgesi>
+                    );
+                  })}
+                </Sira>
+              )}
+            </div>
+
+            <div className="space-y-3 pt-3 border-t border-[var(--border-subtle)]">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="k-koz text-xs !text-[var(--brand-ink)]">
+                  Son Medya Paylaşımları
+                </h3>
+                <Link
+                  href="/medya"
+                  className="k-altcizgi text-xs font-extrabold text-[var(--brand-red)]"
+                >
+                  Tümü →
+                </Link>
+              </div>
+
+              {ozetYukleniyor ? (
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  {[1, 2, 3, 4].map((n) => (
+                    <Iskelet key={n} className="h-28 w-full" radius={14} />
+                  ))}
+                </div>
+              ) : recentMedia.length === 0 ? (
+                <div className="rounded-2xl bg-[var(--bg-subtle)] border border-dashed border-[var(--border-strong)] p-5 text-center text-xs font-bold text-[var(--text-secondary)]">
+                  Henüz medya görseli paylaşılmadı.
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  {recentMedia.slice(0, 4).map((item) => (
+                    <Link
+                      key={item.id}
+                      href="/medya"
+                      className="group rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] overflow-hidden hover:border-[var(--brand-navy)] hover:-translate-y-1 transition-all duration-300"
+                    >
+                      <img
+                        src={item.imageUrl}
+                        alt={item.title}
+                        loading="lazy"
+                        className="w-full h-28 object-cover bg-slate-900 group-hover:scale-105 transition duration-300"
+                      />
+                      <div className="p-2.5 space-y-0.5">
+                        <div className="text-[10px] font-black text-[var(--brand-red)] truncate">
+                          {item.category}
+                        </div>
+                        <div className="text-xs font-extrabold text-[var(--text-primary)] truncate">
+                          {item.title}
+                        </div>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        </Vitrin>
+
+        {/* 8. KAPANIŞ ÇAĞRISI */}
+        <Vitrin>
+          <section className="k-sahne rounded-3xl border-b-4 border-[var(--brand-red)] shadow-xl px-6 sm:px-10 py-12 sm:py-16 text-center">
+            <span
+              aria-hidden="true"
+              className="k-nefes pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[36rem] h-64 rounded-full bg-amber-300/10 blur-3xl"
+            />
+            <div className="relative z-10 space-y-4 max-w-3xl mx-auto">
+              <span className="k-koz text-[10px] !text-amber-200">
+                KAYIT DÖNEMİ AÇILDI
+              </span>
+              <h2 className="k-buyukyazi text-[clamp(2rem,6vw,4.2rem)] text-white">
+                FORMANI KAP GEL
+              </h2>
+              <p className="text-giris text-slate-100/90 max-w-xl mx-auto">
+                Miniklerden SAL&apos;a kadar her yaş grubu için ön kayıtlar
+                başladı. Adımı bugün at, İkbal ailesinin parçası ol.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                <Link href="/kayit" className="k-buton k-buton--kirmizi">
+                  Ön Kayıt Başlat →
+                </Link>
+                <Link
+                  href="/iletisim"
+                  className="k-buton k-buton--hayalet !border-white/30 !text-white hover:!bg-white/10"
+                >
+                  Bize Yazın
+                </Link>
+              </div>
+            </div>
+          </section>
+        </Vitrin>
+      </div>
+    </div>
+  );
+}

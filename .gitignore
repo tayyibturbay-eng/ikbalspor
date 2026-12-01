@@ -1,0 +1,23 @@
+node_modules/
+.next/
+.vercel/
+.env*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts
+.vercel
+
+# --- guvenlik: gizli anahtar / imza dosyalari (asla repoya girmemeli) ---
+*.jks
+*.keystore
+*.p12
+*.p8
+*.pem
+*.key
+keystore.properties
+key.properties
+google-services.json
+GoogleService-Info.plist
+.claude/settings.local.json
+.DS_Store
+Thumbs.db

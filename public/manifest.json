@@ -1,0 +1,38 @@
+{
+  "id": "/",
+  "name": "Çorum İkbalspor",
+  "short_name": "İkbalspor",
+  "description": "Çorum İkbalspor Resmi Kulüp ve Sporcu Portalı",
+  "start_url": "/",
+  "scope": "/",
+  "orientation": "portrait",
+  "display": "standalone",
+  "background_color": "#02274c",
+  "theme_color": "#02274c",
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "QR Yoklama & Sporcu Paneli",
+      "short_name": "Sporcu",
+      "url": "/sporcu"
+    },
+    {
+      "name": "Kadro Kur",
+      "short_name": "Kadro",
+      "url": "/kadro-kur"
+    }
+  ]
+}

@@ -1,0 +1,371 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import Link from "next/link";
+import { motion } from "framer-motion";
+import { TaskAssignment } from "@/types/club";
+import { resolveTeamLogoUrl } from "@/lib/team-logo-matcher";
+import { SPRING } from "@/lib/motion";
+
+export interface ClubMatchResult {
+  id: string;
+  title?: string | null;
+  home_team?: string | null;
+  away_team?: string | null;
+  home_score?: number | null;
+  away_score?: number | null;
+  match_date?: string | null;
+  age_group?: string | null;
+  location?: string | null;
+  created_at?: string | null;
+}
+
+interface AnaSayfaFiksturProps {
+  tasks: TaskAssignment[];
+  results?: ClubMatchResult[];
+}
+
+function formatShortDateTime(
+  rawDate?: string | null,
+  rawTime?: string | null
+): string {
+  if (!rawDate) return "TARİH BEKLENİYOR";
+  const clean = String(rawDate).trim().slice(0, 10);
+  const parts = clean.split("-");
+  const dateLabel =
+    parts.length === 3 && parts[0].length === 4
+      ? `${parts[2]}.${parts[1]}.${parts[0]}`
+      : clean;
+  const timeLabel = rawTime ? String(rawTime).trim().slice(0, 5) : "";
+  return timeLabel ? `${dateLabel} • ${timeLabel}` : dateLabel;
+}
+
+function parseMatchKey(rawDate?: string | null, rawTime?: string | null): string {
+  const datePart = (rawDate || "").trim().slice(0, 10);
+  const timePart = (rawTime || "00:00").trim().slice(0, 5).padStart(5, "0");
+  return `${datePart}T${timePart}`;
+}
+
+function parseSides(title?: string | null): { left: string; right: string } {
+  if (!title) return { left: "Çorum İkbal Spor", right: "Rakip Takım" };
+  const parts = title
+    .split(/\s*(?:\bvs\.?\b|[-–—])\s*/i)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (parts.length >= 2) {
+    return { left: parts[0], right: parts[1] };
+  }
+  return { left: title.trim(), right: "Çorum İkbal Spor" };
+}
+
+function makeShortCode(name: string): string {
+  const cleaned = name
+    .replace(/\b(Çorum|Spor|Kulübü|SK|FK|Gençlik|Belediye|U\d+)\b/gi, "")
+    .trim();
+  const base = cleaned || name;
+  const words = base.split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return (words[0][0] + words[1].slice(0, 2)).toUpperCase();
+  }
+  return base.slice(0, 3).toUpperCase();
+}
+
+function TeamCrest({ name }: { name: string }) {
+  const logoUrl = resolveTeamLogoUrl(name);
+  if (logoUrl) {
+    return (
+      <img
+        src={logoUrl}
+        alt={name}
+        className="w-12 h-12 sm:w-14 sm:h-14 object-contain mx-auto bg-white rounded-xl p-1 border border-[var(--border-subtle)]"
+      />
+    );
+  }
+  return (
+    <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl mx-auto bg-[var(--brand-navy)] text-white flex items-center justify-center font-black text-sm tracking-wider">
+      {makeShortCode(name)}
+    </div>
+  );
+}
+
+export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
+  const [mode, setMode] = useState<"fixtures" | "results">("fixtures");
+
+  const nowKey = useMemo(() => {
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    const dd = String(now.getDate()).padStart(2, "0");
+    const hh = String(now.getHours()).padStart(2, "0");
+    const min = String(now.getMinutes()).padStart(2, "0");
+    return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
+  }, []);
+
+  const upcomingThree = useMemo(() => {
+    return tasks
+      .filter((t) => (t.task_type || "mac") === "mac")
+      .filter((t) => !t.event_date || parseMatchKey(t.event_date, t.match_time) >= nowKey)
+      .sort((a, b) =>
+        parseMatchKey(a.event_date, a.match_time).localeCompare(
+          parseMatchKey(b.event_date, b.match_time)
+        )
+      )
+      .slice(0, 3);
+  }, [tasks, nowKey]);
+
+  const pastThree = useMemo<ClubMatchResult[]>(() => {
+    const resultById = new Map<string, ClubMatchResult>();
+    for (const r of results) {
+      if (r && r.id) resultById.set(r.id, r);
+    }
+
+    const pastTasks = tasks
+      .filter((t) => (t.task_type || "mac") === "mac")
+      .filter(
+        (t) =>
+          Boolean(t.event_date) &&
+          parseMatchKey(t.event_date, t.match_time) < nowKey
+      )
+      .sort((a, b) =>
+        parseMatchKey(b.event_date, b.match_time).localeCompare(
+          parseMatchKey(a.event_date, a.match_time)
+        )
+      )
+      .slice(0, 3)
+      .map((t) => {
+        const matched = resultById.get(t.id);
+        const sides = parseSides(t.title);
+        return {
+          id: t.id,
+          title: t.title,
+          home_team: matched?.home_team || t.home_team || sides.left,
+          away_team: matched?.away_team || t.away_team || sides.right,
+          home_score: matched?.home_score ?? 0,
+          away_score: matched?.away_score ?? 0,
+          match_date: matched?.match_date || t.event_date,
+          age_group: matched?.age_group || t.age_group,
+          location: matched?.location || t.location,
+          created_at: matched?.created_at || t.created_at,
+        };
+      });
+
+    if (pastTasks.length > 0) return pastTasks;
+
+    return [...results]
+      .sort((a, b) =>
+        String(b.match_date || b.created_at || "").localeCompare(
+          String(a.match_date || a.created_at || "")
+        )
+      )
+      .slice(0, 3);
+  }, [tasks, results, nowKey]);
+
+  return (
+    <section className="rounded-3xl bg-[var(--bg-subtle)] text-[var(--text-primary)] border border-[var(--border-subtle)] p-6 sm:p-9 space-y-6 shadow-sm tabular-nums">
+      <div className="flex flex-col items-center text-center space-y-3">
+        <div className="flex items-center gap-3 w-full max-w-md">
+          <span className="h-px flex-1 bg-[var(--border-strong)]" />
+          <h2 className="k-posta text-xl sm:text-2xl tracking-wider uppercase text-[var(--text-primary)]">
+            Fikstür &amp; Sonuçlar
+          </h2>
+          <span className="h-px flex-1 bg-[var(--border-strong)]" />
+        </div>
+
+        <div className="inline-flex rounded-full bg-[var(--bg-surface)] p-1 border border-[var(--border-subtle)] shadow-2xs">
+          <button
+            type="button"
+            onClick={() => setMode("fixtures")}
+            className={`px-5 py-1.5 rounded-full text-xs font-black transition cursor-pointer ${
+              mode === "fixtures"
+                ? "bg-[var(--brand-navy)] text-white"
+                : "text-[var(--text-primary)] hover:bg-[var(--brand-navy-soft)]"
+            }`}
+          >
+            Fikstür
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("results")}
+            className={`px-5 py-1.5 rounded-full text-xs font-black transition cursor-pointer ${
+              mode === "results"
+                ? "bg-[var(--brand-red)] text-white"
+                : "text-[var(--text-primary)] hover:bg-[var(--brand-navy-soft)]"
+            }`}
+          >
+            Sonuçlar
+          </button>
+        </div>
+      </div>
+
+      {mode === "fixtures" ? (
+        upcomingThree.length === 0 ? (
+          <div className="rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-8 text-center text-xs sm:text-sm font-bold text-[var(--text-secondary)]">
+            Önümüzdeki planlanmış maç bulunmuyor.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {upcomingThree.map((item) => {
+              const sides = parseSides(item.title);
+              const homeName = item.home_team || sides.left;
+              const awayName = item.away_team || sides.right;
+
+              return (
+                <motion.article
+                  key={item.id}
+                  whileHover={{ y: -3 }}
+                  transition={SPRING.keskin}
+                  className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-5 flex flex-col justify-between space-y-5 shadow-2xs"
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5 text-[11px] font-extrabold text-[var(--text-primary)]">
+                    <span className="truncate">
+                      {formatShortDateTime(item.event_date, item.match_time)}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-[var(--brand-navy-soft)] text-[var(--text-primary)] shrink-0">
+                      {item.age_group}
+                    </span>
+                  </div>
+
+                  <div className="space-y-2 text-center">
+                    <div className="text-[10px] font-black uppercase tracking-[0.16em] text-[var(--text-muted)]">
+                      {item.location || "Çorum Saha"}
+                    </div>
+
+                    <div className="grid grid-cols-3 items-center gap-2 pt-1">
+                      <div className="space-y-1.5 min-w-0">
+                        <TeamCrest name={homeName} />
+                        <div className="font-black text-base sm:text-lg tracking-tight text-[var(--text-primary)] truncate">
+                          {makeShortCode(homeName)}
+                        </div>
+                        <div className="text-[11px] font-bold text-[var(--text-secondary)] truncate">
+                          {homeName}
+                        </div>
+                      </div>
+
+                      <div className="font-black text-2xl sm:text-3xl text-[var(--brand-red)]">
+                        V
+                      </div>
+
+                      <div className="space-y-1.5 min-w-0">
+                        <TeamCrest name={awayName} />
+                        <div className="font-black text-base sm:text-lg tracking-tight text-[var(--text-primary)] truncate">
+                          {makeShortCode(awayName)}
+                        </div>
+                        <div className="text-[11px] font-bold text-[var(--text-secondary)] truncate">
+                          {awayName}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-[var(--text-secondary)] truncate">
+                      {item.has_shuttle
+                        ? "Kulüp Servisi Var"
+                        : "Sahada Buluşma"}
+                    </span>
+                    <Link
+                      href="/fikstur"
+                      className="px-3.5 py-2 rounded-lg bg-[var(--brand-navy)] hover:bg-[var(--brand-red)] text-white text-xs font-extrabold transition-colors shrink-0"
+                    >
+                      Fikstür Detayı
+                    </Link>
+                  </div>
+                </motion.article>
+              );
+            })}
+          </div>
+        )
+      ) : pastThree.length === 0 ? (
+        <div className="rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-8 text-center text-xs sm:text-sm font-bold text-[var(--text-secondary)]">
+          Yakın tarihli geçmiş maç bulunmuyor.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {pastThree.map((res) => {
+            const sides = parseSides(
+              res.title || `${res.home_team || ""} - ${res.away_team || ""}`
+            );
+            const homeName = res.home_team || sides.left;
+            const awayName = res.away_team || sides.right;
+
+            return (
+              <motion.article
+                key={res.id}
+                whileHover={{ y: -3 }}
+                transition={SPRING.keskin}
+                className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-5 flex flex-col justify-between space-y-5 shadow-2xs"
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5 text-[11px] font-extrabold text-[var(--text-primary)]">
+                  <span className="truncate">
+                    {formatShortDateTime(res.match_date || res.created_at, null)}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-[var(--brand-red)]/12 text-[var(--brand-red)] shrink-0">
+                    {res.age_group || "MS"}
+                  </span>
+                </div>
+
+                <div className="space-y-2 text-center">
+                  <div className="text-[10px] font-black uppercase tracking-[0.16em] text-[var(--text-muted)]">
+                    {res.location || "Geçmiş Karşılaşma"}
+                  </div>
+
+                  <div className="grid grid-cols-3 items-center gap-2 pt-1">
+                    <div className="space-y-1.5 min-w-0">
+                      <TeamCrest name={homeName} />
+                      <div className="font-black text-base sm:text-lg tracking-tight text-[var(--text-primary)] truncate">
+                        {makeShortCode(homeName)}
+                      </div>
+                      <div className="text-[11px] font-bold text-[var(--text-secondary)] truncate">
+                        {homeName}
+                      </div>
+                    </div>
+
+                    <div className="space-y-0.5">
+                      <div className="font-black text-2xl sm:text-3xl text-[var(--text-primary)] tracking-tight">
+                        {res.home_score ?? 0} : {res.away_score ?? 0}
+                      </div>
+                      <div className="text-[10px] font-black uppercase tracking-widest text-[var(--brand-red)]">
+                        MS
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5 min-w-0">
+                      <TeamCrest name={awayName} />
+                      <div className="font-black text-base sm:text-lg tracking-tight text-[var(--text-primary)] truncate">
+                        {makeShortCode(awayName)}
+                      </div>
+                      <div className="text-[11px] font-bold text-[var(--text-secondary)] truncate">
+                        {awayName}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-[var(--text-secondary)] truncate">
+                    Maç Kaydı
+                  </span>
+                  <Link
+                    href="/fikstur"
+                    className="px-3.5 py-2 rounded-lg bg-[var(--brand-red)] hover:bg-[var(--brand-navy)] text-white text-xs font-extrabold transition-colors shrink-0"
+                  >
+                    Tüm Sonuçlar
+                  </Link>
+                </div>
+              </motion.article>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="flex justify-center pt-1">
+        <Link
+          href="/fikstur"
+          className="px-6 py-2.5 rounded-xl bg-[var(--brand-navy)] hover:bg-[var(--brand-red)] text-white text-xs font-black uppercase tracking-wider transition-colors"
+        >
+          Tüm Fikstür &amp; Puan Durumu →
+        </Link>
+      </div>
+    </section>
+  );
+}
