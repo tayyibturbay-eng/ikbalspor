@@ -267,8 +267,12 @@ export function PlayersTab({
     const autoCode =
       newPlayer.player_code.trim().toUpperCase() ||
       `IKB-${Math.floor(1000 + Math.random() * 9000)}`;
+    // PIN veli telefonunun son 4 hanesinden türetilmiyor: telefon numarası
+    // okunabildiği için bu kural hesap devralmayı bedava kılıyordu.
+    // Boş bırakılırsa kriptografik rastgele 6 haneli PIN üretilir.
     const autoPin =
-      newPlayer.player_pin.trim() || defaultPinFromPhone(newPlayer.parent_phone);
+      newPlayer.player_pin.trim() ||
+      String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
     const cleanLicense = newPlayer.license_no.trim() || null;
     const cleanName = newPlayer.full_name.trim();
     const jerseyNum = newPlayer.jersey_number
@@ -317,33 +321,58 @@ export function PlayersTab({
       `${cleanName} (${ageGroup}) eklendi. ID: ${autoCode} | Şifre: ${autoPin} | 20 Puan`
     );
 
-    const { error } = await supabase.from("players").insert({
-      full_name: cleanName,
-      birth_date: optimisticRow.birth_date,
-      age_group: ageGroup,
-      secondary_age_group: secondGroup,
-      representative_group: "Tümü",
-      position: optimisticRow.position,
-      jersey_number: jerseyNum,
-      parent_phone: optimisticRow.parent_phone,
-      player_code: autoCode,
-      player_pin: autoPin,
-      license_no: cleanLicense,
-      skill_points: 20,
-      stat_pac: 20,
-      stat_sho: 20,
-      stat_pas: 20,
-      stat_dri: 20,
-      stat_def: 20,
-      stat_phy: 20,
-      pin_changed: false,
-    });
+    // PIN burada yazılmıyor: FAZ 1.1 ile kimlik bilgileri players tablosundan
+    // ayrıldı. Satır açıldıktan sonra admin_reset_player_pin_rpc ile tanımlanır.
+    const { data: eklenen, error } = await supabase
+      .from("players")
+      .insert({
+        full_name: cleanName,
+        birth_date: optimisticRow.birth_date,
+        age_group: ageGroup,
+        secondary_age_group: secondGroup,
+        representative_group: "Tümü",
+        position: optimisticRow.position,
+        jersey_number: jerseyNum,
+        parent_phone: optimisticRow.parent_phone,
+        player_code: autoCode,
+        license_no: cleanLicense,
+        skill_points: 20,
+        stat_pac: 20,
+        stat_sho: 20,
+        stat_pas: 20,
+        stat_dri: 20,
+        stat_def: 20,
+        stat_phy: 20,
+      })
+      .select("id")
+      .single();
 
     setAddingPlayer(false);
 
-    if (error) {
+    if (error || !eklenen?.id) {
       setPlayers(snapshot);
-      onFeedback("Oyuncu eklenemedi, geri alındı: " + error.message);
+      onFeedback(
+        "Oyuncu eklenemedi, geri alındı: " +
+          ((error as { message?: string } | null)?.message || "bilinmeyen hata")
+      );
+      return;
+    }
+
+    const { data: pinVeri, error: pinHata } = await supabase.rpc(
+      "admin_reset_player_pin_rpc",
+      { p_player_id: eklenen.id, p_new_pin: autoPin }
+    );
+    const pinSonuc = (pinVeri ?? {}) as { ok?: boolean; error?: string };
+    if (pinHata || !pinSonuc.ok) {
+      const pinKod = (pinHata as { code?: string } | null)?.code || "";
+      const pinMesaji =
+        pinKod === "PGRST202"
+          ? "PIN servisi yapılandırılmamış (FAZ 1.1 SQL çalıştırılmalı)."
+          : pinSonuc.error || "sunucuya ulaşılamadı.";
+      onFeedback(
+        `${cleanName} eklendi (ID: ${autoCode}) ancak PIN tanımlanamadı: ${pinMesaji}`
+      );
+      await onRefreshPlayers();
       return;
     }
 
@@ -853,7 +882,7 @@ export function PlayersTab({
                           </td>
                           {role === "admin" && (
                             <td className="p-3 font-mono text-xs font-semibold text-[var(--text-secondary)] whitespace-nowrap">
-                              {p.player_code} / {p.player_pin || "1234"}
+                              {p.player_code}
                             </td>
                           )}
                           {canManageCategories && (

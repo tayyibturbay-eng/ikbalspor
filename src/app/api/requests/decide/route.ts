@@ -121,27 +121,49 @@ export async function POST(req: Request) {
 
   const pin = rastgelePin();
 
-  const { error: eklemeHata } = await supabase.from("players").insert({
-    full_name: talep.full_name,
-    birth_date: talep.birth_date || null,
-    age_group: yasGrubu,
-    position: secilenMevki,
-    parent_phone: talep.parent_phone || null,
-    player_code: sporcuKodu,
-    player_pin: pin,
-    skill_points: 20,
-    stat_pac: 20,
-    stat_sho: 20,
-    stat_pas: 20,
-    stat_dri: 20,
-    stat_def: 20,
-    stat_phy: 20,
-    pin_changed: false,
-  });
+  // FAZ 1.1: PIN kolonları players tablosundan ayrıldı (public.player_credentials).
+  // Sporcu satırı açıldıktan sonra PIN, bcrypt hash üreten service-role RPC ile yazılır.
+  const { data: yeniSporcu, error: eklemeHata } = await supabase
+    .from("players")
+    .insert({
+      full_name: talep.full_name,
+      birth_date: talep.birth_date || null,
+      age_group: yasGrubu,
+      position: secilenMevki,
+      parent_phone: talep.parent_phone || null,
+      player_code: sporcuKodu,
+      skill_points: 20,
+      stat_pac: 20,
+      stat_sho: 20,
+      stat_pas: 20,
+      stat_dri: 20,
+      stat_def: 20,
+      stat_phy: 20,
+    })
+    .select("id")
+    .single();
 
-  if (eklemeHata) {
+  if (eklemeHata || !yeniSporcu?.id) {
     return NextResponse.json(
-      { ok: false, error: "Sporcu kaydı açılamadı: " + eklemeHata.message },
+      { ok: false, error: "Sporcu kaydı açılamadı: " + (eklemeHata?.message || "bilinmeyen hata") },
+      { status: 502 }
+    );
+  }
+
+  const { data: pinVeri, error: pinHata } = await supabase.rpc("set_player_pin_rpc", {
+    p_player_id: yeniSporcu.id,
+    p_new_pin: pin,
+  });
+  const pinSonuc = (pinVeri ?? {}) as { ok?: boolean; error?: string };
+  if (pinHata || !pinSonuc.ok) {
+    // Sporcu açıldı ama PIN tanımlanamadı: giriş yapılamaz, yönetim sıfırlamalı.
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          `Sporcu kaydı açıldı (ID: ${sporcuKodu}) ancak PIN tanımlanamadı: ` +
+          (pinSonuc.error || "set_player_pin_rpc çağrılamadı. FAZ 1.1 SQL çalıştırıldı mı?"),
+      },
       { status: 502 }
     );
   }
