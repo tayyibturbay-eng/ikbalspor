@@ -71,15 +71,17 @@ do $$
 declare r record; n integer := 0;
 begin
   raise notice 'FAZ2 — MEVCUT RLS POLİTİKALARI';
+  -- DÜZELTME (canlıda 42703 verdi): pg_policy tablosunda `tablename` DİYE bir
+  -- sütun yok; politikanın tabloya bağlı olduğu polrelid'den çözülür.
   for r in
-    select polname, tablename, polcmd,
-           pg_get_expr(polqual, polrelid) as using_expr,
-           pg_get_expr(polwithcheck, polrelid) as check_expr
-      from pg_policy
-     where polrelid in (
-       select c.oid from pg_class c join pg_namespace ns on ns.oid=c.relnamespace
-        where ns.nspname='public' and c.relkind in ('r','p'))
-     order by tablename, polname
+    select cls.relname as tablename, pol.polname, pol.polcmd,
+           pg_get_expr(pol.polqual, pol.polrelid) as using_expr,
+           pg_get_expr(pol.polwithcheck, pol.polrelid) as check_expr
+      from pg_policy pol
+      join pg_class cls on cls.oid = pol.polrelid
+      join pg_namespace ns on ns.oid = cls.relnamespace
+     where ns.nspname = 'public'
+     order by cls.relname, pol.polname
   loop
     n := n + 1;
     raise notice '  % [%] cmd=% | using=% | check=%',

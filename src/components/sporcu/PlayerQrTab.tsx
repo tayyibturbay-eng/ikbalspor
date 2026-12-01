@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import { Player, PrayerAttendance, PrayerSession } from "@/types/club";
 import { QRCodeSVG } from "qrcode.react";
+import { OTURUM_YOK_MESAJI, sporcuIstem } from "@/lib/player-api";
 
 const supabase = createClient();
 
@@ -162,21 +163,25 @@ export function PlayerQrTab({
       text: `Harika! "${sess.title}" yoklamanız başarıyla alındı.`,
     });
 
-    const { data: inserted, error } = await supabase
-      .from("prayer_attendance")
-      .insert([{ session_id: sess.id, player_id: player.id }])
-      .select()
-      .single();
+    // FAZ 2: kimlik gövdeden değil sunucunun verdiği imzalı oturumdan alınır.
+    // Eskiden buraya player_id yazılıyordu; yayındaki anahtarla herhangi biri
+    // başka bir sporcunun adına yoklama yazabiliyordu.
+    const sonuc = await sporcuIstem("yoklama", { sessionId: sess.id });
 
-    if (error) {
+    if (!sonuc.ok) {
       setAttendances(snapshot);
       setQrStatus({
         ok: false,
-        text: "Yoklama kaydedilemedi, geri alındı: " + error.message,
+        text:
+          sonuc.durum === 401
+            ? OTURUM_YOK_MESAJI
+            : "Yoklama kaydedilemedi, geri alındı: " +
+              (sonuc.error || "bilinmeyen hata"),
       });
       return;
     }
 
+    const inserted = sonuc.attendance as PrayerAttendance | undefined;
     if (inserted) {
       setAttendances((prev) =>
         prev.map((a) => (a.id === tempId ? (inserted as PrayerAttendance) : a))
@@ -201,21 +206,29 @@ export function PlayerQrTab({
 
     setAttendances((prev) => [...prev, optimisticAtt]);
 
-    const { data: inserted, error } = await supabase
-      .from("prayer_attendance")
-      .insert([{ session_id: sessionId, player_id: targetPlayerId }])
-      .select()
-      .single();
+    // Takım arkadaşı işaretleme bugünkü ürün davranışıdır (sporcu panelinde
+    // "arkadaşımı işaretle"). Korundu; ancak uç artık yalnızca AKTİF bir yoklama
+    // oturumuna yazıma izin veriyor ve işlem imzalı sporcu oturumuyla yapılıyor.
+    // Ürün kararı: bunun yalnızca antrenör yetkisi olması istenirse
+    // /api/player/record içindeki "takim-yoklama" personeliDogrula'ya bağlanır.
+    const sonuc = await sporcuIstem("takim-yoklama", {
+      sessionId,
+      playerId: targetPlayerId,
+    });
 
-    if (error) {
+    if (!sonuc.ok) {
       setAttendances(snapshot);
       setQrStatus({
         ok: false,
-        text: "Oyuncu yoklaması kaydedilemedi: " + error.message,
+        text:
+          sonuc.durum === 401
+            ? OTURUM_YOK_MESAJI
+            : "Oyuncu yoklaması kaydedilemedi: " + (sonuc.error || "bilinmeyen hata"),
       });
       return;
     }
 
+    const inserted = sonuc.attendance as PrayerAttendance | undefined;
     if (inserted) {
       setAttendances((prev) =>
         prev.map((a) => (a.id === tempId ? (inserted as PrayerAttendance) : a))

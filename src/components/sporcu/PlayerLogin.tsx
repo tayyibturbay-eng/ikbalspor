@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { Player } from "@/types/club";
 import { EASE } from "@/lib/motion";
+import { oyuncuOturumuKaydet } from "@/lib/player-api";
 
 export function getOrCreateWebDeviceId(): string {
   if (typeof window === "undefined") return "web-ssr";
@@ -55,7 +56,12 @@ export function PlayerLogin({ onLoginSuccess }: PlayerLoginProps) {
         }),
       });
 
-      let data: { ok?: boolean; error?: string; player?: Player } | null = null;
+      let data: {
+        ok?: boolean;
+        error?: string;
+        player?: Player;
+        playerSession?: string;
+      } | null = null;
       try {
         data = await res.json();
       } catch {
@@ -75,6 +81,9 @@ export function PlayerLogin({ onLoginSuccess }: PlayerLoginProps) {
 
       const p = data.player;
       localStorage.setItem("ikbal_logged_player_id", p.id);
+      // FAZ 2: yazma işlemleri bu imzalı oturumla gidiyor (kimlik sunucuda
+      // çözülüyor). Eski oturumu temizlemek için null durumunda da çağrılır.
+      oyuncuOturumuKaydet(data.playerSession || null);
       window.dispatchEvent(new Event("ikbal-auth-changed"));
       await onLoginSuccess(p);
     } catch {

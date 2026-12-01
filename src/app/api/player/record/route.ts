@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { sporcuyuDogrula } from "@/lib/player-session";
+import { personeliDogrula } from "@/lib/staff-session";
 import { istemciIp, metinTemizle, sinirla, sinirYaniti } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -18,10 +19,9 @@ export const dynamic = "force-dynamic";
  * adına yoklama ve tahmin yazabiliyordu. Burada kimlik GÖVDEDEN değil, girişte
  * verilen imzalı token'dan (x-player-session / ikbal_player çerezi) alınır.
  *
- * Kapsam dışı (bilerek): ödül talebi (reward_claimed + skill_points). Puanı
- * bugün istemci hesaplıyor (MatchPredictionCard.tsx:428 resolvePredictionPoints
- * + scorePredictionAgainstResult). Kural sunucuya port edilmeden bu uç açılırsa
- * puan enflasyonu devam eder; FAZ 2B SIRA 1'de port listesi var.
+ * Ödül talebi de burada işlenir; puanı istemci DEĞİL sunucu hesaplar
+ * (claim_prediction_reward_rpc — kural portu:
+ *  supabase/migrations/20261201190000_puanlama_sunucu_tarafi.sql).
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -31,8 +31,18 @@ function reddet(durum: number, error: string, kod?: string) {
 }
 
 export async function POST(req: Request) {
+  const govde = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  const islem = metinTemizle(govde?.islem, 24).toLowerCase();
+  if (!islem) {
+    return reddet(400, "'islem' zorunlu (yoklama | takim-yoklama | tahmin | odul-talep).");
+  }
+
+  // "takim-yoklama"yı hem antrenör paneli (mobil StaffQrScreen) hem sporcu
+  // paneli kullanıyor; bu işlemde personel oturumu da kabul edilir.
+  const personel = islem === "takim-yoklama" ? await personeliDogrula(req) : null;
   const yetki = await sporcuyuDogrula(req);
-  if (!yetki.ok) {
+
+  if (!yetki.ok && !(personel && personel.ok)) {
     return reddet(
       yetki.durum,
       yetki.durum === 401
@@ -42,14 +52,15 @@ export async function POST(req: Request) {
     );
   }
 
-  const limit = sinirla(`sporcu:${istemciIp(req)}:${yetki.playerId}`, 60, 10 * 60 * 1000);
+  // Personel oturumuyla gelen isteklerde sporcu kimliği yoktur; hedef zaten
+  // gövdeden gelir ve aşağıda ayrıca doğrulanır.
+  const sporcuKimligi = yetki.ok ? yetki.playerId : null;
+  const hesapAnahtari = sporcuKimligi || `personel:${istemciIp(req)}`;
+
+  const limit = sinirla(`sporcu:${istemciIp(req)}:${hesapAnahtari}`, 60, 10 * 60 * 1000);
   if (!limit.izinli) {
     return sinirYaniti(limit, "Çok fazla işlem denemesi. Lütfen biraz bekleyin.");
   }
-
-  const govde = (await req.json().catch(() => null)) as Record<string, unknown> | null;
-  const islem = metinTemizle(govde?.islem, 24).toLowerCase();
-  if (!islem) return reddet(400, "'islem' zorunlu (yoklama | takim-yoklama | tahmin).");
 
   let supabase: ReturnType<typeof createServerSupabaseClient>;
   try {
@@ -69,9 +80,12 @@ export async function POST(req: Request) {
     // (sporcu panelinde "arkadaşımı işaretle" var) — bu yüzden izin veriliyor,
     // ama OTURUMUN AKTİF olması zorunlu: böylece geçmiş/ölü bir oturuma
     // toplu yoklama yazılamaz.
+    if (islem === "yoklama" && !sporcuKimligi) {
+      return reddet(403, "Kendi yoklamanız için sporcu oturumu gerekir.", "player_only");
+    }
     const hedef =
       islem === "yoklama"
-        ? yetki.playerId
+        ? (sporcuKimligi as string)
         : (() => {
             const t = String(govde?.playerId ?? "");
             return UUID.test(t) ? t : "";
@@ -122,6 +136,9 @@ export async function POST(req: Request) {
 
   // -----------------------------------------------------------------
   if (islem === "tahmin") {
+    if (!sporcuKimligi) {
+      return reddet(403, "Tahmin göndermek için sporcu oturumu gerekir.", "player_only");
+    }
     const matchTitle = metinTemizle(govde?.matchTitle, 120);
     const yasGrubu = metinTemizle(govde?.ageGroup, 40) || "Genel";
     const ilkKoyucu = metinTemizle(govde?.firstScorer, 80) || null;
@@ -142,7 +159,7 @@ export async function POST(req: Request) {
     const { data: satir, error } = await supabase
       .from("match_predictions")
       .insert({
-        player_id: yetki.playerId,
+        player_id: sporcuKimligi as string,
         age_group: yasGrubu,
         match_title: matchTitle,
         home_score: ev,
@@ -164,6 +181,60 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json({ ok: true, prediction: satir });
+  }
+
+  // -----------------------------------------------------------------
+  // Ödül talebi: puanı SUNUCU hesaplar (claim_prediction_reward_rpc).
+  // Eskiden tarayıcı hem puanı hesaplıyor hem de players.skill_points'i
+  // "oku + ekle" ile güncelliyordu (MatchPredictionCard.tsx:565-663):
+  // istemci puanı seçebiliyor, eşzamanlı iki işlem birbirinin puanını
+  // silebiliyordu. Artık satır kilitli + atomik toplama + sahip doğrulaması.
+  if (islem === "odul-talep") {
+    if (!sporcuKimligi) {
+      return reddet(403, "Ödül talebi için sporcu oturumu gerekir.", "player_only");
+    }
+    const predictionId = String(govde?.predictionId ?? "");
+    if (!UUID.test(predictionId)) return reddet(400, "Geçerli bir 'predictionId' gönderin.");
+
+    const { data, error } = await supabase.rpc("claim_prediction_reward_rpc", {
+      p_prediction_id: predictionId,
+      p_player_id: sporcuKimligi,
+    });
+
+    if (error) {
+      const kod = (error as { code?: string }).code;
+      console.error("player/record: ödül RPC'si çağrılamadı", { kod });
+      if (kod === "PGRST202") {
+        return reddet(
+          503,
+          "Puanlama servisi tanımlı değil. Kulüp yönetimi supabase/migrations/20261201190000_puanlama_sunucu_tarafi.sql dosyasını çalıştırmalı.",
+          "rpc_missing"
+        );
+      }
+      return reddet(502, "Ödül aktarılamadı.", "rpc_failed");
+    }
+
+    const sonuc = (data ?? {}) as {
+      ok?: boolean;
+      kod?: string;
+      error?: string;
+      awarded_points?: number;
+      detail?: unknown;
+    };
+
+    if (!sonuc.ok) {
+      const durum =
+        sonuc.kod === "not_owner" ? 403
+        : sonuc.kod === "already_claimed" || sonuc.kod === "not_declared" ? 409
+        : 400;
+      return reddet(durum, sonuc.error || "Ödül aktarılamadı.", sonuc.kod);
+    }
+
+    return NextResponse.json({
+      ok: true,
+      awardedPoints: Number(sonuc.awarded_points ?? 0),
+      detail: sonuc.detail ?? null,
+    });
   }
 
   return reddet(400, `Bilinmeyen işlem: ${islem}`);

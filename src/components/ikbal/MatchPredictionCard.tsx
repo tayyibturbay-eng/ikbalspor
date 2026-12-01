@@ -12,6 +12,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeClubLiveUpdates } from "@/lib/realtime-club";
 import { EASE } from "@/lib/motion";
+import { OTURUM_YOK_MESAJI, sporcuIstem } from "@/lib/player-api";
 
 const supabase = createClient();
 
@@ -536,27 +537,42 @@ export function MatchPredictionCard({
       text: `"${selectedMatch.title}" için ${hNum}-${aNum} skor tahmininiz kaydedildi. Puanlar maç sonucu açıklandığında hesaplanacaktır.`,
     });
 
-    const { error } = await supabase.from("match_predictions").insert({
-      player_id: optimisticPred.player_id,
-      age_group: optimisticPred.age_group,
-      match_title: optimisticPred.match_title,
-      home_score: hNum,
-      away_score: aNum,
-      first_scorer_name: cleanScorer,
-      scorer_multiplier: multVal,
-      awarded_points: 0,
-      reward_claimed: false,
-      created_at: createdAt,
+    // FAZ 2: tahmin artık sunucuya yazılır; player_id gövdede DEĞİL imzalı
+    // oturumda. Eskiden player_id localStorage'dan geliyordu (bu bileşenin
+    // 18-28 satırları), yani yayındaki anahtarla herkes istediği sporcunun
+    // adına tahmin gönderebiliyordu.
+    const sonuc = await sporcuIstem("tahmin", {
+      matchTitle: optimisticPred.match_title,
+      ageGroup: optimisticPred.age_group,
+      homeScore: hNum,
+      awayScore: aNum,
+      firstScorer: cleanScorer,
+      scorerMultiplier: multVal,
     });
     setSaving(false);
 
-    if (error) {
+    if (!sonuc.ok) {
       setPredictions(snapshot);
       setFeedback({
         ok: false,
-        text: "Tahmin kaydedilemedi, geri alındı: " + error.message,
+        text:
+          sonuc.durum === 401
+            ? OTURUM_YOK_MESAJI
+            : "Tahmin kaydedilemedi, geri alındı: " + (sonuc.error || "bilinmeyen hata"),
       });
       return;
+    }
+
+    const kayit = sonuc.prediction as { id?: string; created_at?: string } | undefined;
+    const yeniId = kayit?.id;
+    if (yeniId) {
+      setPredictions((prev) =>
+        prev.map((x) =>
+          x.id === tempId
+            ? { ...x, id: yeniId, created_at: kayit?.created_at || x.created_at }
+            : x
+        )
+      );
     }
 
     await loadData();
@@ -594,80 +610,53 @@ export function MatchPredictionCard({
       )
     );
 
-    const { data: claimRows, error: updPredErr } = await supabase
-      .from("match_predictions")
-      .update({ reward_claimed: true, awarded_points: rewardPts })
-      .eq("id", pred.id)
-      .eq("reward_claimed", false)
-      .select("id");
+    // FAZ 2: puanı SUNUCU hesaplar ve atomik yazar
+    // (claim_prediction_reward_rpc — 20261201190000_puanlama_sunucu_tarafi.sql).
+    // Kaldırılan üç kusur:
+    //   1) puanı tarayıcı hesaplıyordu → saldırgan istediği puanı gönderebilirdi
+    //   2) skill_points "oku + ekle" ile yazılıyordu → eşzamanlı iki işlemde
+    //      puan kayboluyordu (lost update); artık SQL tarafında tek atomik ifade
+    //   3) satır sahibinin kim olduğu hiç kontrol edilmiyordu
+    const sonuc = await sporcuIstem("odul-talep", { predictionId: pred.id });
 
-    if (updPredErr) {
+    if (!sonuc.ok) {
       setPredictions(snapshot);
       setClaimingId(null);
       setFeedback({
         ok: false,
-        text: "Ödül güncellenemedi, geri alındı: " + updPredErr.message,
+        text:
+          sonuc.durum === 401
+            ? OTURUM_YOK_MESAJI
+            : sonuc.kod === "already_claimed"
+            ? "Bu ödül zaten aktarılmış."
+            : sonuc.kod === "not_declared"
+            ? "Maç sonucu açıklanmadan puan aktarımı yapılamaz."
+            : sonuc.kod === "not_owner"
+            ? "Bu tahmin sizin adınıza kayıtlı değil."
+            : "Ödül aktarılamadı: " + (sonuc.error || "bilinmeyen hata"),
       });
-      return;
-    }
-
-    if (!claimRows || claimRows.length === 0) {
-      setClaimingId(null);
-      setFeedback({ ok: false, text: "Bu ödül zaten aktarılmış." });
       await loadData();
       return;
     }
 
-    if (pred.player_id && pred.player_id !== "guest") {
-      try {
-        const localKey = `ikbal_player_card_${pred.player_id}`;
-        const rawLocal = localStorage.getItem(localKey);
-        const parsedLocal = rawLocal
-          ? (JSON.parse(rawLocal) as { skill_points?: number })
-          : {};
-        const nextLocalPts = Number(parsedLocal.skill_points ?? 0) + rewardPts;
-        localStorage.setItem(
-          localKey,
-          JSON.stringify({ ...parsedLocal, skill_points: nextLocalPts })
-        );
-      } catch {
-        // yoksay
-      }
+    const aktarilan = Number(sonuc.awardedPoints ?? 0);
 
-      const { data: pRow } = await supabase
-        .from("players")
-        .select("skill_points")
-        .eq("id", pred.player_id)
-        .maybeSingle();
-
-      const currentPts = Number(
-        (pRow as { skill_points?: number | null } | null)?.skill_points ?? 0
-      );
-      const { error: ptsErr } = await supabase
-        .from("players")
-        .update({ skill_points: currentPts + rewardPts })
-        .eq("id", pred.player_id);
-
-      if (ptsErr) {
-        await supabase
-          .from("match_predictions")
-          .update({ reward_claimed: false })
-          .eq("id", pred.id);
-        setPredictions(snapshot);
-        setClaimingId(null);
-        setFeedback({
-          ok: false,
-          text: "Puanlar karta işlenemedi, geri alındı: " + ptsErr.message,
-        });
-        return;
-      }
-    }
+    setPredictions((prev) =>
+      prev.map((x) =>
+        x.id === pred.id
+          ? { ...x, awarded_points: aktarilan, reward_claimed: true }
+          : x
+      )
+    );
 
     setClaimingId(null);
-    onRewardClaimed?.(rewardPts);
+    if (aktarilan > 0) onRewardClaimed?.(aktarilan);
     setFeedback({
       ok: true,
-      text: `+${rewardPts} puan oyuncu kartınıza aktarıldı!`,
+      text:
+        aktarilan > 0
+          ? `+${aktarilan} puan oyuncu kartınıza aktarıldı!`
+          : "Talebiniz kaydedildi; bu tahminden puan kazanılmamış.",
     });
     await loadData();
   }
