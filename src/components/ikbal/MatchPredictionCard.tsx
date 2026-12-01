@@ -624,6 +624,9 @@ export function MatchPredictionCard({
       setClaimingId(null);
       setFeedback({
         ok: false,
+        // UYARI: buraya kendi önekinizi ("Ödül aktarılamadı: " + ...) eklemeyin —
+        // uç zaten kullanıcıya dönülecek mesajı koda göre üretiyor; çift etiket
+        // ekranlarda "Ödül aktarılamadı: Ödül aktarılamadı." olarak göründü.
         text:
           sonuc.durum === 401
             ? OTURUM_YOK_MESAJI
@@ -633,7 +636,11 @@ export function MatchPredictionCard({
             ? "Maç sonucu açıklanmadan puan aktarımı yapılamaz."
             : sonuc.kod === "not_owner"
             ? "Bu tahmin sizin adınıza kayıtlı değil."
-            : "Ödül aktarılamadı: " + (sonuc.error || "bilinmeyen hata"),
+            : sonuc.kod === "incomplete_result"
+            ? "Maç sonucu eksik kaydedilmiş; yönetim skorları tamamlamalı."
+            : sonuc.kod === "player_missing"
+            ? "Sporcu kaydı bulunamadı; yönetimle görüşün."
+            : (sonuc.error as string) || "Ödül aktarılamadı.",
       });
       await loadData();
       return;

@@ -124,11 +124,12 @@ export async function POST(req: Request) {
       .single();
 
     if (error) {
+      const sqlstate = (error as { code?: string }).code || "bilinmeyen";
       console.error("player/record: yoklama yazılamadı", {
-        kod: (error as { code?: string }).code,
+        sqlstate,
         mesaj: (error as { message?: string }).message?.slice(0, 200),
       });
-      return reddet(502, "Yoklama kaydedilemedi.", "write_failed");
+      return reddet(502, `Yoklama kaydedilemedi (veritabanı hatası ${sqlstate}).`, `write_failed:${sqlstate}`);
     }
 
     return NextResponse.json({ ok: true, kirlandi: true, attendance: satir });
@@ -173,11 +174,12 @@ export async function POST(req: Request) {
       .single();
 
     if (error) {
+      const sqlstate = (error as { code?: string }).code || "bilinmeyen";
       console.error("player/record: tahmin yazılamadı", {
-        kod: (error as { code?: string }).code,
+        sqlstate,
         mesaj: (error as { message?: string }).message?.slice(0, 200),
       });
-      return reddet(502, "Tahmin kaydedilemedi.", "write_failed");
+      return reddet(502, `Tahmin kaydedilemedi (veritabanı hatası ${sqlstate}).`, `write_failed:${sqlstate}`);
     }
 
     return NextResponse.json({ ok: true, prediction: satir });
@@ -202,16 +204,34 @@ export async function POST(req: Request) {
     });
 
     if (error) {
-      const kod = (error as { code?: string }).code;
-      console.error("player/record: ödül RPC'si çağrılamadı", { kod });
-      if (kod === "PGRST202") {
+      // Bu blok ilk halinde sebebi YUTUYORDU (generic "Ödül aktarılamadı."),
+      // bu yüzden canlıdaki 502'nin gerçek SQLSTATE'ı görünmedi. Artık hem
+      // sunucu günlüğüne tam hata yazılıyor hem de ekranda SQLSTATE görünüyor.
+      const hata = error as { code?: string; message?: string; details?: string; hint?: string };
+      const sqlstate = hata.code || "bilinmeyen";
+      console.error("player/record: ödül RPC'si başarısız", {
+        sqlstate,
+        mesaj: hata.message?.slice(0, 300),
+        detay: hata.details?.slice(0, 200),
+        ip: istemciIp(req),
+        islem: "odul-talep",
+      });
+
+      if (sqlstate === "PGRST202") {
         return reddet(
           503,
-          "Puanlama servisi tanımlı değil. Kulüp yönetimi supabase/migrations/20261201190000_puanlama_sunucu_tarafi.sql dosyasını çalıştırmalı.",
+          "Puanlama servisi tanımlı değil. Kulüp yönetimi supabase/migrations/20261201200000_puanlama_rpc_saglamlastirma.sql dosyasını çalıştırmalı.",
           "rpc_missing"
         );
       }
-      return reddet(502, "Ödül aktarılamadı.", "rpc_failed");
+
+      // P0001 = fonksiyonun BAŞINA gelen, bizim yazdığımız Türkçe mesaj;
+      // diğer SQLSTATE'lar şema bilgisi taşıyabildiği için yalnız kod gösterilir.
+      const mesaj =
+        sqlstate === "P0001"
+          ? hata.message || "Ödül aktarılamadı."
+          : `Ödül aktarılamadı (veritabanı hatası ${sqlstate}). Kulüp yönetimi sunucu günlüğünde "ödül RPC" satırını aramalı.`;
+      return reddet(502, mesaj, `rpc_failed:${sqlstate}`);
     }
 
     const sonuc = (data ?? {}) as {

@@ -29,6 +29,13 @@
 --
 --  Türkçe küçük harf: istemci toLocaleLowerCase("tr-TR") kullanıyor; Postgres
 --  lower() 'I'/'İ' ayrımını aynı yapmaz. tr_lower() yardımcıyla eşitlenir.
+--
+--  DÜZELTME NOTU (canlı): bu dosyadaki fonksiyonlar
+--  20261201200000_puanlama_rpc_saglamlastirma.sql ile DEĞİŞTİRİLDİ —
+--  (a) claim içindeki (res->'actual_scorers')::text[] cast'ı ve (b)
+--  goal_events şekli 502 üretti; calc'ın 6. parametresi artık text[] değil
+--  jsonb. Bu dosya tarihçe olarak duruyor; YENİDEN ÇALIŞTIRMAYIN.
+--  Aşağıdaki 3. doğrulama yorumu da hatalıydı (beklenen 6 değil 5).
 -- =====================================================================
 
 begin;
@@ -275,7 +282,7 @@ commit;
 --    select public.calc_prediction_points_rpc(2,1, 2,1, 'Ahmet', array['Ahmet','Mehmet'], 3);
 --    -- 0 puan: 0+0+0+0
 --    select public.calc_prediction_points_rpc(0,3, 5,0, 'Ali', array['Veli'], 3);
---    -- çarpan 5 gelirse 1 sayılır: 3+1+1+1 = 6
+--    -- çarpan 5 gelirse 1 sayılır; golcü listesi boş => 3+1+1+0 = 5 (6 değil)
 --    select public.calc_prediction_points_rpc(1,0, 1,0, null, array[]::text[], 5);
 --    -- gerçek bir tahmin için (id'yi kendiniz koyun):
 --    select public.resolve_prediction_result_rpc('<prediction-uuid>');

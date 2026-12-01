@@ -152,6 +152,22 @@ gerçekten ihtiyaç duyduğu kolonlar) verilir. **Dikkat:** FAZ 1'de ölçülen
 5. **Vercel `env ls` önizlemesi yanıltıcı** (şifreli formu basıyor) ve
    `client.ts`'deki sabit yedek URL, bozuk `NEXT_PUBLIC_*` değerini tarayıcıda
    maskeliyor. Sunucu rotaları ölür, site "çalışıyor" görünür.
+6. **Jenerik 502 de hata yutmaktır.** Ödül talebi `claim_prediction_reward_rpc`
+   içinde patlıyor, uç sadece "Ödül aktarılamadı." dönüyordu; SQLSTATE olmadan
+   hata ayırt edilemedi. Kural: RPC/Postgres hatasında `kod` alanına SQLSTATE
+   yaz (`rpc_failed:42846` gibi) ve tam mesajı sunucu günlüğüne bırak. Yalnızca
+   kendi `raise` mesajlarımız (P0001) kullanıcıya aynen gösterilir — diğer
+   mesajlar şema adı taşıyabilir.
+7. **Çalıştırılmış migration yeniden yazılmaz.** Üzerine düzeltme dosyası
+   konur (`20261201200000_...`) ve eski dosyanın başına "YENİDEN ÇALIŞTIRMAYIN"
+   notu bırakılır. İmza değişiyorsa eski imza `drop function if exists` ile
+   temizlenir; aksi halde iki overload birlikte kalır.
+8. **Postgres tip tuzakları (bu projede yaşayanlar):** `jsonb::text[]` her
+   sürümde yok (42846) — JSONB uçtan uca taş; `uuid = text` yok (42883) —
+   şema sabit değilse `::text` ile karşılaştır; `jsonb ->> 'k'` skaler
+   elemanda patlar (22420) — önce `jsonb_typeof`. Her SQL'den önce:
+   `select table_name,column_name,data_type,udt_name from information_schema.columns
+      where table_schema='public' and table_name in (...)` (bkz. `docs/tani_odul_502.sql`).
 
 ---
 
@@ -168,3 +184,6 @@ gerçekten ihtiyaç duyduğu kolonlar) verilir. **Dikkat:** FAZ 1'de ölçülen
 | 7 | `/api/requests/decide` kimliksiz | 401 |
 | 8 | `/api/send-push` kimliksiz | 401 |
 | 9 | AAB: sporcu + antrenör girişi, duyuru gönderme, talep onayı | uçtan uca çalışır |
+| 10 | Sonuçlanmış tahminde "Ödülü Al" | `skill_points` sunucuda artar, `reward_claimed=true`, ekranda aktarılan puan |
+| 11 | Aynı tahminde ikinci kez "Ödülü Al" | 409 `already_claimed`, puan DEĞİŞMEZ |
+| 12 | SQL düzeltmesinden sonra `docs/tani_odul_502.sql` | "resolve HATA" satırı YOK; `resolve OK` |
