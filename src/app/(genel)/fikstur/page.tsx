@@ -7,6 +7,7 @@ import { SayfaBasligi } from "@/components/ikbal/SayfaBasligi";
 import { Iskelet, Vitrin } from "@/components/ikbal/Motion";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeClubLiveUpdates } from "@/lib/realtime-club";
+import { resolveTeamLogoUrl } from "@/lib/team-logo-matcher";
 
 const supabase = createClient();
 
@@ -56,6 +57,73 @@ function normalizeGroupLabel(raw?: string | null): string {
   if (/SÜPER\s+AMATÖR/.test(cleaned)) return "SÜPER AMATÖR LİGİ";
   if (/1\s*\.\s*AMATÖR/.test(cleaned)) return "1. AMATÖR KÜME";
   return cleaned;
+}
+
+function parseMatchSides(row: FixtureRow): { home: string; away: string } {
+  const explicitHome = (row.home_team || "").trim();
+  const explicitAway = (row.away_team || "").trim();
+  if (explicitHome && explicitAway) {
+    return { home: explicitHome, away: explicitAway };
+  }
+
+  const rawTitle = (row.title || row.opponent || "").trim();
+  if (rawTitle) {
+    const parts = rawTitle
+      .split(/\s*(?:\bvs\.?\b|[-–—])\s*/i)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.length >= 2) {
+      return {
+        home: explicitHome || parts[0],
+        away: explicitAway || parts[1],
+      };
+    }
+  }
+
+  return {
+    home: explicitHome || "Çorum İkbal Spor",
+    away: explicitAway || rawTitle || "Rakip Takım",
+  };
+}
+
+function makeTeamCode(name: string): string {
+  const cleaned = name
+    .replace(/\b(Çorum|Spor|Kulübü|SK|FK|Gençlik|Belediye|Bld\.?|U\d+)\b/gi, "")
+    .trim();
+  const base = cleaned || name;
+  const words = base.split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return (words[0][0] + words[1].slice(0, 2)).toUpperCase();
+  }
+  return base.slice(0, 3).toUpperCase();
+}
+
+function TeamLogoBadge({
+  teamName,
+  logoUrl,
+}: {
+  teamName: string;
+  logoUrl: string | null;
+}) {
+  if (logoUrl) {
+    return (
+      <img
+        src={logoUrl}
+        alt={teamName}
+        loading="lazy"
+        className="w-7 h-7 rounded-lg object-contain bg-white border border-[var(--border-subtle)] p-0.5 shrink-0"
+      />
+    );
+  }
+  return (
+    <span
+      aria-label={teamName}
+      title={teamName}
+      className="w-7 h-7 rounded-lg bg-[var(--brand-navy-soft)] border border-[var(--border-subtle)] text-[var(--brand-ink)] text-[10px] font-black inline-flex items-center justify-center shrink-0"
+    >
+      {makeTeamCode(teamName)}
+    </span>
+  );
 }
 
 export default function FiksturPage() {
@@ -124,6 +192,16 @@ export default function FiksturPage() {
     );
   }, [matches, selectedGroup]);
 
+  const logoCache = useMemo(() => {
+    const map = new Map<string, string | null>();
+    for (const m of filteredMatches) {
+      const { home, away } = parseMatchSides(m);
+      if (!map.has(home)) map.set(home, resolveTeamLogoUrl(home));
+      if (!map.has(away)) map.set(away, resolveTeamLogoUrl(away));
+    }
+    return map;
+  }, [filteredMatches]);
+
   return (
     <div className="bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors tabular-nums space-y-8">
       <SayfaBasligi
@@ -177,19 +255,13 @@ export default function FiksturPage() {
               >
                 <span>No</span>
                 <span>Tarih &amp; Saat</span>
-                <span>Karşılaşma</span>
+                <span className="text-center">Karşılaşma</span>
                 <span className="text-right">Saha</span>
               </div>
 
               <div className="divide-y divide-[var(--border-subtle)]">
                 {filteredMatches.map((m, idx) => {
-                  const home = (m.home_team || "Çorum İkbal Spor").trim();
-                  const away = (
-                    m.away_team ||
-                    m.opponent ||
-                    m.title ||
-                    "Rakip Takım"
-                  ).trim();
+                  const { home, away } = parseMatchSides(m);
                   const sc = scoresMap[m.id];
 
                   const homeGoals =
@@ -212,11 +284,13 @@ export default function FiksturPage() {
                     : (m.score || "").trim() || "VS";
 
                   const hasScore = scoreLabel !== "VS";
+                  const homeLogo = logoCache.get(home) ?? null;
+                  const awayLogo = logoCache.get(away) ?? null;
 
                   return (
                     <div
                       key={m.id}
-                      className="k-kilcik sm:grid-cols-[2.5rem_8rem_1fr_9rem] grid-cols-1"
+                      className="k-kilcik sm:grid-cols-[2.5rem_8rem_1fr_9rem] grid-cols-1 items-center"
                     >
                       <span
                         className="hidden sm:block k-kilcik-no text-sm"
@@ -234,10 +308,14 @@ export default function FiksturPage() {
                         </span>
                       </div>
 
-                      <div className="font-extrabold text-xs sm:text-sm text-[var(--text-primary)] min-w-0 flex items-center gap-1.5 flex-wrap">
-                        <span className="truncate">{home}</span>
+                      <div className="font-extrabold text-xs sm:text-sm text-[var(--text-primary)] min-w-0 grid grid-cols-[minmax(0,1fr)_4.5rem_minmax(0,1fr)] items-center gap-2">
+                        <div className="flex items-center justify-end gap-2 min-w-0 text-right">
+                          <span className="truncate">{home}</span>
+                          <TeamLogoBadge teamName={home} logoUrl={homeLogo} />
+                        </div>
+
                         <span
-                          className={`px-2 py-0.5 rounded-md border text-xs font-black shrink-0 k-sayi transition-colors ${
+                          className={`mx-auto w-16 py-0.5 rounded-md border text-xs font-black text-center shrink-0 k-sayi transition-colors ${
                             hasScore
                               ? "bg-[var(--brand-navy)] border-[var(--brand-navy)] text-white"
                               : "bg-[var(--bg-subtle)] border-[var(--border-strong)]"
@@ -245,7 +323,11 @@ export default function FiksturPage() {
                         >
                           {scoreLabel}
                         </span>
-                        <span className="truncate">{away}</span>
+
+                        <div className="flex items-center justify-start gap-2 min-w-0 text-left">
+                          <TeamLogoBadge teamName={away} logoUrl={awayLogo} />
+                          <span className="truncate">{away}</span>
+                        </div>
                       </div>
 
                       <div className="text-[11px] font-bold text-[var(--text-secondary)] sm:text-right truncate">
