@@ -138,6 +138,7 @@ export function TasksTab({
 
   const [corumfitUrl, setCorumfitUrl] = useState(DEFAULT_FIXTURE_URL);
   const [corumfitHtml, setCorumfitHtml] = useState("");
+  const [onlyIkbal, setOnlyIkbal] = useState(true);
   const [syncingCorumfit, setSyncingCorumfit] = useState(false);
   const [savingTask, setSavingTask] = useState(false);
   const [deletedIds, setDeletedIds] = useState<string[]>([]);
@@ -216,6 +217,8 @@ export function TasksTab({
         body: JSON.stringify({
           url: corumfitUrl.trim() || DEFAULT_FIXTURE_URL,
           html: corumfitHtml.trim() ? corumfitHtml : undefined,
+          allLeagues: true,
+          onlyIkbal,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -228,20 +231,16 @@ export function TasksTab({
         return;
       }
 
-      await onLogActivity(
-        "Corumfit Maç Senkronizasyonu",
-        data.message ||
-          `${data.insertedCount ?? 0} yeni maç eklendi, ${
-            data.updated ?? 0
-          } skor güncellendi.`
-      );
+      const mesaj =
+        typeof data.message === "string" && data.message.trim()
+          ? data.message
+          : `Corumfit tarandı: ${data.found ?? 0} maç bulundu, ${
+              data.insertedCount ?? 0
+            } yeni maç eklendi, ${data.updated ?? 0} skor güncellendi.`;
+
+      await onLogActivity("Corumfit Maç Senkronizasyonu", mesaj);
       await onRefreshTasks();
-      onFeedback(
-        data.message ||
-          `Corumfit tarandı: ${data.found ?? 0} maç bulundu, ${
-            data.insertedCount ?? 0
-          } yeni maç eklendi, ${data.updated ?? 0} skor güncellendi.`
-      );
+      onFeedback(mesaj);
     } catch (err) {
       onFeedback(
         `Senkronizasyon hatası: ${
@@ -336,9 +335,20 @@ export function TasksTab({
         message: msg,
         targets: players,
       });
-      onFeedback(
-        `Maç ve harita bağlantısı kaydedildi, tüm oyunculara bildirim gönderildi (${pushRes.sentCount} telefon).`
-      );
+      if (pushRes.error) {
+        onFeedback(
+          `Maç kaydedildi; ancak bildirim gönderilemedi: ${pushRes.error}`
+        );
+      } else {
+        const sayim = [`${pushRes.sentCount}/${pushRes.total} cihaz`];
+        if (pushRes.failed > 0) sayim.push(`${pushRes.failed} başarısız`);
+        if (pushRes.rejected > 0) sayim.push(`${pushRes.rejected} reddedildi`);
+        onFeedback(
+          `Maç ve harita bağlantısı kaydedildi; oyunculara bildirim: ${sayim.join(" · ")}.${
+            pushRes.uyari ? ` Uyarı: ${pushRes.uyari}` : ""
+          }`
+        );
+      }
       setNewTask({
         title: "",
         task_type: "mac",
@@ -501,9 +511,18 @@ export function TasksTab({
       message: msg,
       targets: players,
     });
-    onFeedback(
-      `Hatırlatma bildirimi tüm oyunculara gönderildi (${pushRes.sentCount} telefon).`
-    );
+    if (pushRes.error) {
+      onFeedback(`Hatırlatma kaydedildi; ancak bildirim gönderilemedi: ${pushRes.error}`);
+    } else {
+      const sayim = [`${pushRes.sentCount}/${pushRes.total} cihaz`];
+      if (pushRes.failed > 0) sayim.push(`${pushRes.failed} başarısız`);
+      if (pushRes.rejected > 0) sayim.push(`${pushRes.rejected} reddedildi`);
+      onFeedback(
+        `Hatırlatma bildirimi tüm oyunculara gönderildi: ${sayim.join(" · ")}.${
+          pushRes.uyari ? ` Uyarı: ${pushRes.uyari}` : ""
+        }`
+      );
+    }
   }
 
   return (
@@ -518,11 +537,20 @@ export function TasksTab({
             <p className="text-xs text-[var(--text-secondary)]">
               Sitedeki <strong>tüm ligleri</strong> (Süper Amatör, 1. Amatör,
               U19–U14) ve <strong>her iki yarıyı</strong> (çift ayaklı fikstür:
-              ilk yarı + rövanş haftaları) hafta hafta tarar; yalnız İkbal Spor
-              maçlarını çift kayıt yapmadan ekler, sonuçlananların skorunu
-              günceller. Çekilen maçlar için <strong>anlık bildirim
-              gitmez</strong> — hatırlatmalar otomatiktir: maç haftasının ilk
-              günü 18:00&apos;de hafta özeti, maçtan 1 gün önce 18:00&apos;de
+              ilk yarı + rövanş haftaları) hafta hafta tarar;{" "}
+              {onlyIkbal ? (
+                <>
+                  yalnız <strong>İkbal Spor</strong> maçlarını
+                </>
+              ) : (
+                <>
+                  ligdeki <strong>tüm takımların</strong> maçlarını
+                </>
+              )}{" "}
+              çift kayıt yapmadan ekler, sonuçlananların skorunu günceller.
+              Çekilen maçlar için <strong>anlık bildirim gitmez</strong> —
+              hatırlatmalar otomatiktir: maç haftasının ilk günü
+              18:00&apos;de hafta özeti, maçtan 1 gün önce 18:00&apos;de
               &quot;Yarın Maç Var&quot; bildirimi.
             </p>
           </div>
@@ -533,7 +561,11 @@ export function TasksTab({
             onClick={handleSyncCorumfit}
             className="k-buton k-buton--lacivert shrink-0"
           >
-            {syncingCorumfit ? "Taranıyor..." : "İkbal Spor Maçlarını Çek"}
+            {syncingCorumfit
+              ? "Taranıyor..."
+              : onlyIkbal
+              ? "İkbal Spor Maçlarını Çek"
+              : "Tüm Lig Maçlarını Çek"}
           </motion.button>
         </div>
 
@@ -544,6 +576,17 @@ export function TasksTab({
           placeholder={DEFAULT_FIXTURE_URL}
           className="k-alan text-xs sm:text-sm"
         />
+
+        <label className="inline-flex items-center gap-2 text-xs font-bold text-[var(--text-primary)] cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={onlyIkbal}
+            onChange={(e) => setOnlyIkbal(e.target.checked)}
+            className="accent-[var(--brand-navy)]"
+          />
+          Yalnızca Çorum İkbal Spor maçlarını ekle (işareti kaldırırsan tüm lig
+          maçları eklenir)
+        </label>
 
         <details className="text-xs text-[var(--text-secondary)]">
           <summary className="cursor-pointer font-extrabold text-[var(--brand-ink)]">

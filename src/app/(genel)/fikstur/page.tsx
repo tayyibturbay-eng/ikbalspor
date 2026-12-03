@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { SayfaBasligi } from "@/components/ikbal/SayfaBasligi";
-import { Iskelet, Sira, SiraOgesi, Vitrin } from "@/components/ikbal/Motion";
+import { Iskelet, Vitrin } from "@/components/ikbal/Motion";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeClubLiveUpdates } from "@/lib/realtime-club";
 
@@ -20,6 +20,9 @@ interface FixtureRow {
   home_team?: string | null;
   away_team?: string | null;
   opponent?: string | null;
+  home_goals?: number | null;
+  away_goals?: number | null;
+  score?: string | null;
 }
 
 interface MatchScoreRow {
@@ -38,26 +41,46 @@ function formatDateTR(raw?: string | null, timeStr?: string | null): string {
   return cleanTime ? `${formatted} • ${cleanTime}` : formatted;
 }
 
+function normalizeGroupLabel(raw?: string | null): string {
+  const cleaned = (raw || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLocaleUpperCase("tr-TR");
+  if (!cleaned) return "GENEL";
+  if (/\bU14\b/.test(cleaned)) return "U14 LİGİ";
+  if (/\bU15\b/.test(cleaned)) return "U15 LİGİ";
+  if (/\bU17\b/.test(cleaned)) return "U17 LİGİ";
+  if (/\bU19\b/.test(cleaned)) return "U19 LİGİ";
+  if (/\bU13\b/.test(cleaned)) return "U13 LİGİ";
+  if (/\bU11\b/.test(cleaned)) return "U11 LİGİ";
+  if (/SÜPER\s+AMATÖR/.test(cleaned)) return "SÜPER AMATÖR LİGİ";
+  if (/1\s*\.\s*AMATÖR/.test(cleaned)) return "1. AMATÖR KÜME";
+  return cleaned;
+}
+
 export default function FiksturPage() {
   const [matches, setMatches] = useState<FixtureRow[]>([]);
   const [scoresMap, setScoresMap] = useState<Record<string, MatchScoreRow>>({});
   const [selectedGroup, setSelectedGroup] = useState<string>("Tümü");
   const [loading, setLoading] = useState<boolean>(true);
 
-  const loadFixtures = useCallback(async () => {
+  const loadFixtures = useCallback(async (isInitial = false) => {
+    if (isInitial) setLoading(true);
     try {
       const [tasksRes, scoresRes] = await Promise.all([
         supabase
           .from("tasks_assignments")
           .select("*")
           .order("event_date", { ascending: true })
-          .limit(60),
+          .limit(120),
         supabase
           .from("match_results")
           .select("match_id, home_goals, away_goals"),
       ]);
 
-      if (tasksRes.data) setMatches(tasksRes.data as FixtureRow[]);
+      if (tasksRes.data) {
+        setMatches(tasksRes.data as FixtureRow[]);
+      }
 
       if (scoresRes.data) {
         const nextMap: Record<string, MatchScoreRow> = {};
@@ -72,18 +95,15 @@ export default function FiksturPage() {
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadFixtures();
-    }, 0);
+    void loadFixtures(true);
     const unsubscribe = subscribeClubLiveUpdates(
       supabase,
       () => {
-        void loadFixtures();
+        void loadFixtures(false);
       },
       "fikstur-page-live"
     );
     return () => {
-      window.clearTimeout(timer);
       unsubscribe();
     };
   }, [loadFixtures]);
@@ -91,9 +111,8 @@ export default function FiksturPage() {
   const ageGroups = useMemo(() => {
     const set = new Set<string>(["Tümü"]);
     for (const m of matches) {
-      if (m.age_group && m.age_group.trim()) {
-        set.add(m.age_group.trim());
-      }
+      const label = normalizeGroupLabel(m.age_group);
+      if (label) set.add(label);
     }
     return Array.from(set);
   }, [matches]);
@@ -101,7 +120,7 @@ export default function FiksturPage() {
   const filteredMatches = useMemo(() => {
     if (selectedGroup === "Tümü") return matches;
     return matches.filter(
-      (m) => (m.age_group || "").trim() === selectedGroup
+      (m) => normalizeGroupLabel(m.age_group) === selectedGroup
     );
   }, [matches, selectedGroup]);
 
@@ -128,7 +147,7 @@ export default function FiksturPage() {
                   key={grp}
                   type="button"
                   onClick={() => setSelectedGroup(grp)}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
                     active
                       ? "bg-[var(--brand-red)] text-white"
                       : "bg-[var(--bg-subtle)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-[var(--brand-navy)]"
@@ -152,7 +171,6 @@ export default function FiksturPage() {
             </div>
           ) : (
             <div>
-              {/* Fihrist tablosu başlığı */}
               <div
                 aria-hidden="true"
                 className="hidden sm:grid grid-cols-[2.5rem_8rem_1fr_9rem] gap-3 px-4 pb-2 border-b border-[var(--border-strong)] k-koz text-[9px] !text-[var(--text-muted)]"
@@ -163,7 +181,7 @@ export default function FiksturPage() {
                 <span className="text-right">Saha</span>
               </div>
 
-              <Sira>
+              <div className="divide-y divide-[var(--border-subtle)]">
                 {filteredMatches.map((m, idx) => {
                   const home = (m.home_team || "Çorum İkbal Spor").trim();
                   const away = (
@@ -173,56 +191,70 @@ export default function FiksturPage() {
                     "Rakip Takım"
                   ).trim();
                   const sc = scoresMap[m.id];
-                  const hasScore =
-                    sc &&
-                    sc.home_goals !== null &&
-                    sc.home_goals !== undefined &&
-                    sc.away_goals !== null &&
-                    sc.away_goals !== undefined;
+
+                  const homeGoals =
+                    sc?.home_goals !== null && sc?.home_goals !== undefined
+                      ? sc.home_goals
+                      : m.home_goals;
+                  const awayGoals =
+                    sc?.away_goals !== null && sc?.away_goals !== undefined
+                      ? sc.away_goals
+                      : m.away_goals;
+
+                  const hasNumericScore =
+                    homeGoals !== null &&
+                    homeGoals !== undefined &&
+                    awayGoals !== null &&
+                    awayGoals !== undefined;
+
+                  const scoreLabel = hasNumericScore
+                    ? `${homeGoals} - ${awayGoals}`
+                    : (m.score || "").trim() || "VS";
+
+                  const hasScore = scoreLabel !== "VS";
 
                   return (
-                    <SiraOgesi key={m.id}>
-                      <div className="k-kilcik sm:grid-cols-[2.5rem_8rem_1fr_9rem] grid-cols-1">
-                        <span
-                          className="hidden sm:block k-kilcik-no text-sm"
-                          aria-hidden="true"
-                        >
-                          {String(idx + 1).padStart(2, "0")}
+                    <div
+                      key={m.id}
+                      className="k-kilcik sm:grid-cols-[2.5rem_8rem_1fr_9rem] grid-cols-1"
+                    >
+                      <span
+                        className="hidden sm:block k-kilcik-no text-sm"
+                        aria-hidden="true"
+                      >
+                        {String(idx + 1).padStart(2, "0")}
+                      </span>
+
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="k-koz text-[10px] !text-[var(--text-primary)]">
+                          {formatDateTR(m.event_date, m.match_time)}
+                        </div>
+                        <span className="inline-flex px-2 py-0.5 rounded-md bg-[var(--brand-red)] text-white text-[10px] font-black w-fit">
+                          {normalizeGroupLabel(m.age_group)}
                         </span>
-
-                        <div className="space-y-0.5 min-w-0">
-                          <div className="k-koz text-[10px] !text-[var(--text-primary)]">
-                            {formatDateTR(m.event_date, m.match_time)}
-                          </div>
-                          <span className="inline-flex px-2 py-0.5 rounded-md bg-[var(--brand-red)] text-white text-[10px] font-black w-fit">
-                            {m.age_group || "Genel"}
-                          </span>
-                        </div>
-
-                        <div className="font-extrabold text-xs sm:text-sm text-[var(--text-primary)] min-w-0 flex items-center gap-1.5 flex-wrap">
-                          <span className="truncate">{home}</span>
-                          <span
-                            className={`px-2 py-0.5 rounded-md border text-xs font-black shrink-0 k-sayi transition-colors ${
-                              hasScore
-                                ? "bg-[var(--brand-navy)] border-[var(--brand-navy)] text-white"
-                                : "bg-[var(--bg-subtle)] border-[var(--border-strong)]"
-                            }`}
-                          >
-                            {hasScore
-                              ? `${sc.home_goals} - ${sc.away_goals}`
-                              : "VS"}
-                          </span>
-                          <span className="truncate">{away}</span>
-                        </div>
-
-                        <div className="text-[11px] font-bold text-[var(--text-secondary)] sm:text-right truncate">
-                          {m.location || "—"}
-                        </div>
                       </div>
-                    </SiraOgesi>
+
+                      <div className="font-extrabold text-xs sm:text-sm text-[var(--text-primary)] min-w-0 flex items-center gap-1.5 flex-wrap">
+                        <span className="truncate">{home}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-md border text-xs font-black shrink-0 k-sayi transition-colors ${
+                            hasScore
+                              ? "bg-[var(--brand-navy)] border-[var(--brand-navy)] text-white"
+                              : "bg-[var(--bg-subtle)] border-[var(--border-strong)]"
+                          }`}
+                        >
+                          {scoreLabel}
+                        </span>
+                        <span className="truncate">{away}</span>
+                      </div>
+
+                      <div className="text-[11px] font-bold text-[var(--text-secondary)] sm:text-right truncate">
+                        {m.location || "—"}
+                      </div>
+                    </div>
                   );
                 })}
-              </Sira>
+              </div>
             </div>
           )}
         </section>

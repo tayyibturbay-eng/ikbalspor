@@ -20,8 +20,14 @@ export interface ClubMatchResult {
   created_at?: string | null;
 }
 
+type ExtendedTaskAssignment = TaskAssignment & {
+  home_goals?: number | null;
+  away_goals?: number | null;
+  score?: string | null;
+};
+
 interface AnaSayfaFiksturProps {
-  tasks: TaskAssignment[];
+  tasks: ExtendedTaskAssignment[];
   results?: ClubMatchResult[];
 }
 
@@ -44,6 +50,20 @@ function parseMatchKey(rawDate?: string | null, rawTime?: string | null): string
   const datePart = (rawDate || "").trim().slice(0, 10);
   const timePart = (rawTime || "00:00").trim().slice(0, 5).padStart(5, "0");
   return `${datePart}T${timePart}`;
+}
+
+function isMatchTask(taskType?: string | null): boolean {
+  const norm = (taskType || "mac").trim().toLocaleLowerCase("tr-TR");
+  return norm === "mac" || norm === "maç" || norm === "match";
+}
+
+function parseScoreFromString(
+  raw?: string | null
+): { home: number; away: number } | null {
+  if (!raw) return null;
+  const m = raw.trim().match(/(\d{1,2})\s*[-:x–]\s*(\d{1,2})/);
+  if (!m) return null;
+  return { home: Number(m[1]), away: Number(m[2]) };
 }
 
 function parseSides(title?: string | null): { left: string; right: string } {
@@ -101,17 +121,35 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
     return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
   }, []);
 
+  const matchTasks = useMemo(
+    () => tasks.filter((t) => isMatchTask(t.task_type)),
+    [tasks]
+  );
+
   const upcomingThree = useMemo(() => {
-    return tasks
-      .filter((t) => (t.task_type || "mac") === "mac")
-      .filter((t) => !t.event_date || parseMatchKey(t.event_date, t.match_time) >= nowKey)
+    const upcoming = matchTasks
+      .filter(
+        (t) =>
+          !t.event_date || parseMatchKey(t.event_date, t.match_time) >= nowKey
+      )
       .sort((a, b) =>
         parseMatchKey(a.event_date, a.match_time).localeCompare(
           parseMatchKey(b.event_date, b.match_time)
         )
       )
       .slice(0, 3);
-  }, [tasks, nowKey]);
+
+    if (upcoming.length > 0) return upcoming;
+
+    // Yaklaşan maç yoksa en güncel maçları göstererek ana sayfanın boş kalmasını önle
+    return [...matchTasks]
+      .sort((a, b) =>
+        parseMatchKey(b.event_date, b.match_time).localeCompare(
+          parseMatchKey(a.event_date, a.match_time)
+        )
+      )
+      .slice(0, 3);
+  }, [matchTasks, nowKey]);
 
   const pastThree = useMemo<ClubMatchResult[]>(() => {
     const resultById = new Map<string, ClubMatchResult>();
@@ -119,13 +157,19 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
       if (r && r.id) resultById.set(r.id, r);
     }
 
-    const pastTasks = tasks
-      .filter((t) => (t.task_type || "mac") === "mac")
-      .filter(
-        (t) =>
+    const fromTasks = [...matchTasks]
+      .filter((t) => {
+        const parsedStr = parseScoreFromString(t.score);
+        const hasTaskScore =
+          (t.home_goals !== null && t.home_goals !== undefined) ||
+          (t.away_goals !== null && t.away_goals !== undefined) ||
+          parsedStr !== null ||
+          Boolean(resultById.get(t.id));
+        const isPast =
           Boolean(t.event_date) &&
-          parseMatchKey(t.event_date, t.match_time) < nowKey
-      )
+          parseMatchKey(t.event_date, t.match_time) < nowKey;
+        return hasTaskScore || isPast;
+      })
       .sort((a, b) =>
         parseMatchKey(b.event_date, b.match_time).localeCompare(
           parseMatchKey(a.event_date, a.match_time)
@@ -134,14 +178,26 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
       .slice(0, 3)
       .map((t) => {
         const matched = resultById.get(t.id);
+        const parsedStr = parseScoreFromString(t.score);
         const sides = parseSides(t.title);
+        const homeVal =
+          matched?.home_score ??
+          (t.home_goals !== null && t.home_goals !== undefined
+            ? t.home_goals
+            : parsedStr?.home ?? 0);
+        const awayVal =
+          matched?.away_score ??
+          (t.away_goals !== null && t.away_goals !== undefined
+            ? t.away_goals
+            : parsedStr?.away ?? 0);
+
         return {
           id: t.id,
           title: t.title,
           home_team: matched?.home_team || t.home_team || sides.left,
           away_team: matched?.away_team || t.away_team || sides.right,
-          home_score: matched?.home_score ?? 0,
-          away_score: matched?.away_score ?? 0,
+          home_score: homeVal,
+          away_score: awayVal,
           match_date: matched?.match_date || t.event_date,
           age_group: matched?.age_group || t.age_group,
           location: matched?.location || t.location,
@@ -149,7 +205,7 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
         };
       });
 
-    if (pastTasks.length > 0) return pastTasks;
+    if (fromTasks.length > 0) return fromTasks;
 
     return [...results]
       .sort((a, b) =>
@@ -158,7 +214,7 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
         )
       )
       .slice(0, 3);
-  }, [tasks, results, nowKey]);
+  }, [matchTasks, results, nowKey]);
 
   return (
     <section className="rounded-3xl bg-[var(--bg-subtle)] text-[var(--text-primary)] border border-[var(--border-subtle)] p-6 sm:p-9 space-y-6 shadow-sm tabular-nums">
