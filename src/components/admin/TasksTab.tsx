@@ -19,6 +19,27 @@ import { EASE, SPRING } from "@/lib/motion";
 const supabase = createClient();
 const DEFAULT_FIXTURE_URL = "https://corumfit.org/index.asp?id=fikstur";
 
+type ExtendedPushResult = Awaited<ReturnType<typeof sendPushViaApi>> & {
+  total?: number;
+  failed?: number;
+  rejected?: number;
+  uyari?: string;
+};
+
+function formatPushSummary(pushRes: ExtendedPushResult): string {
+  const totalPart =
+    typeof pushRes.total === "number" ? `/${pushRes.total} cihaz` : " cihaz";
+  const parts = [`${pushRes.sentCount}${totalPart}`];
+  if (typeof pushRes.failed === "number" && pushRes.failed > 0) {
+    parts.push(`${pushRes.failed} başarısız`);
+  }
+  if (typeof pushRes.rejected === "number" && pushRes.rejected > 0) {
+    parts.push(`${pushRes.rejected} reddedildi`);
+  }
+  const warningText = pushRes.uyari ? ` Uyarı: ${pushRes.uyari}` : "";
+  return `${parts.join(" · ")}.${warningText}`;
+}
+
 function formatDisplayDate(raw?: string | null): string {
   if (!raw) return "";
   const clean = String(raw).trim().slice(0, 10);
@@ -321,11 +342,11 @@ export function TasksTab({
         created_at: new Date().toISOString(),
       });
 
-      const pushRes = await sendPushViaApi(
+      const pushRes = (await sendPushViaApi(
         ["Tümü"],
         `Yeni Maç / Etkinlik: ${computedTitle}`,
         `${formattedDate} ${newTask.match_time} • ${newTask.age_group} • ${finalLocation}`
-      );
+      )) as ExtendedPushResult;
 
       await onLogActivity(
         "Maç Ekleme",
@@ -340,13 +361,8 @@ export function TasksTab({
           `Maç kaydedildi; ancak bildirim gönderilemedi: ${pushRes.error}`
         );
       } else {
-        const sayim = [`${pushRes.sentCount}/${pushRes.total} cihaz`];
-        if (pushRes.failed > 0) sayim.push(`${pushRes.failed} başarısız`);
-        if (pushRes.rejected > 0) sayim.push(`${pushRes.rejected} reddedildi`);
         onFeedback(
-          `Maç ve harita bağlantısı kaydedildi; oyunculara bildirim: ${sayim.join(" · ")}.${
-            pushRes.uyari ? ` Uyarı: ${pushRes.uyari}` : ""
-          }`
+          `Maç ve harita bağlantısı kaydedildi; oyunculara bildirim: ${formatPushSummary(pushRes)}`
         );
       }
       setNewTask({
@@ -488,11 +504,11 @@ export function TasksTab({
       sender_name: "Maç Hatırlatma",
       created_at: new Date().toISOString(),
     });
-    const pushRes = await sendPushViaApi(
+    const pushRes = (await sendPushViaApi(
       ["Tümü"],
       `YARIN MAÇ VAR: ${t.title}`,
       `${formattedDate} ${t.match_time || "14:00"} • ${t.age_group} • ${t.location}`
-    );
+    )) as ExtendedPushResult;
     await onLogActivity(
       "Maç Hatırlatma",
       `${t.title} (${t.age_group}) için tüm oyunculara hatırlatma gönderildi.`
@@ -514,13 +530,8 @@ export function TasksTab({
     if (pushRes.error) {
       onFeedback(`Hatırlatma kaydedildi; ancak bildirim gönderilemedi: ${pushRes.error}`);
     } else {
-      const sayim = [`${pushRes.sentCount}/${pushRes.total} cihaz`];
-      if (pushRes.failed > 0) sayim.push(`${pushRes.failed} başarısız`);
-      if (pushRes.rejected > 0) sayim.push(`${pushRes.rejected} reddedildi`);
       onFeedback(
-        `Hatırlatma bildirimi tüm oyunculara gönderildi: ${sayim.join(" · ")}.${
-          pushRes.uyari ? ` Uyarı: ${pushRes.uyari}` : ""
-        }`
+        `Hatırlatma bildirimi tüm oyunculara gönderildi: ${formatPushSummary(pushRes)}`
       );
     }
   }
