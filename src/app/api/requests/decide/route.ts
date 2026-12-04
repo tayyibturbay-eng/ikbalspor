@@ -1,53 +1,127 @@
 import { NextResponse } from "next/server";
-import { randomInt } from "crypto";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { sporcuyuDogrula } from "@/lib/player-session";
 import { personeliDogrula } from "@/lib/staff-session";
 import { istemciIp, metinTemizle, sinirla, sinirYaniti } from "@/lib/rate-limit";
-import { calcAgeGroupFromBirthDate } from "@/lib/club-utils";
-import { MEMBERSHIP_STATUS, isPendingStatus } from "@/lib/membership-status";
+import {
+  BELIRTILMEMIS_YAS_GRUBU,
+  hedefeKapali,
+  yasGrubuNormaliz,
+} from "@/lib/yas-grubu";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/**
- * Üyelik talebi onaylama / ret / silme.
- *
- * Neden sunucu tarafı: bu işlemler eskiden tarayıcıdan ve mobil uygulamadan
- * yayındaki (publishable/anon) anahtarla yapılıyordu — yani anahtarı olan
- * herhangi biri kendi talebini onaylayıp sporcu kaydı açabilir, kayıtları
- * silebilirdi. Ayrıca sporcu PIN'i veli telefonunun son 4 hanesi üretiliyordu
- * ve o telefon numarası da okunabildiği için PIN tahmini bedavaydı.
- *
- * Artık: yalnızca doğrulanmış personel (çerez / x-staff-session / Bearer),
- * PIN sunucuda kriptografik rastgelelikte üretilir ve yalnızca yanıtta bir kez görünür.
- */
+const TOKEN = /^Expo(nent)?PushToken\[[A-Za-z0-9._+/-]{6,128}\]$/;
+const SAL_GRUP = "Çorum Süper Amatör Ligi";
 
-function rastgeleSporcuKodu(): string {
-  return `IKB-${randomInt(1000, 10000)}`;
+function reddet(durum: number, error: string, kod?: string) {
+  return NextResponse.json(
+    { ok: false, error, ...(kod ? { kod } : {}) },
+    { status: durum }
+  );
 }
 
-function rastgelePin(): string {
-  return String(randomInt(100000, 1000000));
+function maskela(token: string) {
+  return `${token.slice(0, 18)}…(${token.length})`;
+}
+
+function sqlstateHata(error: unknown) {
+  const e = (error || {}) as {
+    code?: string;
+    message?: string;
+    details?: string;
+  };
+  return {
+    kod: e.code || "bilinmeyen",
+    mesaj: (e.message || "").slice(0, 200),
+    detay: (e.details || "").slice(0, 160),
+  };
+}
+
+function normalizeGrupGuvenli(hamGrup?: string | null): string {
+  const raw = typeof hamGrup === "string" ? hamGrup.trim() : "";
+  if (!raw) return BELIRTILMEMIS_YAS_GRUBU;
+
+  const u = raw.toLocaleUpperCase("tr-TR").replace(/\s+/g, " ").trim();
+  if (
+    u === "SAL" ||
+    u.includes("SÜPER AMATÖR") ||
+    u.includes("SUPER AMATOR")
+  ) {
+    return SAL_GRUP;
+  }
+  if (
+    u.includes("MİNİK") ||
+    u.includes("MINIK") ||
+    u === "U11" ||
+    u === "U-11"
+  ) {
+    return "Minikler";
+  }
+  const uMatch = /^U[-\s]?(\d{2})$/.exec(u);
+  if (uMatch) {
+    return `U${uMatch[1]}`;
+  }
+
+  const norm = yasGrubuNormaliz(raw);
+  return norm || BELIRTILMEMIS_YAS_GRUBU;
 }
 
 export async function POST(req: Request) {
-  const yetki = await personeliDogrula(req);
-  if (!yetki.ok) {
-    return NextResponse.json({ ok: false, error: yetki.hata }, { status: yetki.durum });
+  const govde = (await req.json().catch(() => null)) as Record<
+    string,
+    unknown
+  > | null;
+  const islem = metinTemizle(govde?.islem, 16).toLowerCase();
+  const token = String(govde?.expoPushToken ?? "").trim();
+
+  const kayitIstegi = ["kayit", "kaydet", "register", "upsert"].includes(islem);
+  const silmeIstegi = ["sil", "kayit-sil", "unregister", "delete"].includes(
+    islem
+  );
+  const durumIstegi = ["durum", "durum-sorgula", "status"].includes(islem);
+
+  if (!kayitIstegi && !silmeIstegi && !durumIstegi) {
+    return reddet(400, "'islem' zorunlu: kayit | sil | durum.");
+  }
+  if (!durumIstegi && !TOKEN.test(token)) {
+    return reddet(400, "Geçerli bir Expo push anahtarı gönderin.", "bad_token");
   }
 
-  const limit = sinirla(`requests:${istemciIp(req)}`, 40, 10 * 60 * 1000);
-  if (!limit.izinli) {
-    return sinirYaniti(limit, "Çok fazla talep işlemi denemesi. Lütfen bekleyip tekrar deneyin.");
+  const ipLimit = sinirla(`push-ip:${istemciIp(req)}`, 30, 10 * 60 * 1000);
+  if (!ipLimit.izinli) {
+    return sinirYaniti(
+      ipLimit,
+      "Bildirim kaydı için çok fazla deneme. Biraz bekleyin."
+    );
   }
 
-  const govde = (await req.json().catch(() => null)) as Record<string, unknown> | null;
-  const istekId = metinTemizle(govde?.requestId, 64);
-  const islem = metinTemizle(govde?.islem, 12).toLowerCase();
-  if (!istekId || !["onayla", "ret", "sil"].includes(islem)) {
-    return NextResponse.json(
-      { ok: false, error: "geçerli bir 'requestId' ve 'islem' (onayla|ret|sil) gönderin." },
-      { status: 400 }
+  const oyuncu = await sporcuyuDogrula(req);
+  const personel = await personeliDogrula(req);
+
+  if (!oyuncu.ok && !personel.ok) {
+    return reddet(
+      401,
+      "Bildirim kaydı için sporcu veya kulüp personeli olarak giriş yapmalısınız.",
+      "session_missing"
+    );
+  }
+
+  const hesap = oyuncu.ok
+    ? `sporcu:${oyuncu.playerId}`
+    : personel.ok
+    ? `personel:${personel.kim}`
+    : "anonim";
+  const hesapLimit = sinirla(
+    `push-hesap:${istemciIp(req)}:${hesap}`,
+    20,
+    10 * 60 * 1000
+  );
+  if (!hesapLimit.izinli) {
+    return sinirYaniti(
+      hesapLimit,
+      "Bu hesapla çok fazla bildirim kaydı denemesi yapıldı."
     );
   }
 
@@ -55,153 +129,284 @@ export async function POST(req: Request) {
   try {
     supabase = createServerSupabaseClient();
   } catch (e) {
-    // Yapılandırma bozuksa boş gövdeli 500 yerine anlaşılır 503.
-    console.error("requests/decide: sunucu istemcisi kurulamadı", e instanceof Error ? e.message : e);
-    return NextResponse.json(
-      {
-        ok: false,
-        kod: "config",
-        error:
-          "Sunucu Supabase yapılandırması eksik/bozuk. Vercel ortam değişkenleri " +
-          "(NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY) düz metin olarak " +
-          "tanımlanıp yeniden deploy edilmeli.",
-      },
-      { status: 503 }
+    console.error(
+      "push/register: sunucu istemcisi kurulamadı",
+      e instanceof Error ? e.message : e
     );
+    return reddet(503, "Sunucu yapılandırması eksik.", "config");
   }
 
-  const { data: talep, error: talepHata } = await supabase
-    .from("membership_requests")
-    .select("*")
-    .eq("id", istekId)
-    .maybeSingle();
-
-  if (talepHata) {
-    return NextResponse.json({ ok: false, error: "Talep okunamadı." }, { status: 502 });
-  }
-  if (!talep) {
-    return NextResponse.json({ ok: false, error: "Talep bulunamadı." }, { status: 404 });
-  }
-
-  if (islem === "sil") {
-    const { error } = await supabase.from("membership_requests").delete().eq("id", istekId);
-    if (error) {
-      return NextResponse.json({ ok: false, error: "Talep silinemedi." }, { status: 502 });
+  // =====================================================================
+  // SİLME
+  // =====================================================================
+  if (silmeIstegi) {
+    const silinen: string[] = [];
+    try {
+      if (oyuncu.ok) {
+        const { error } = await supabase
+          .from("player_push_tokens")
+          .delete()
+          .eq("expo_push_token", token)
+          .eq("player_id", oyuncu.playerId);
+        if (error) {
+          const h = sqlstateHata(error);
+          console.error("push/register: sporcu kaydi silinemedi", {
+            ...h,
+            token: maskela(token),
+          });
+          return reddet(
+            502,
+            `Bildirim kaydı silinemedi (veritabanı hatası ${h.kod}).`,
+            `write_failed:${h.kod}`
+          );
+        }
+        silinen.push("player_push_tokens");
+      }
+      if (personel.ok) {
+        const { error } = await supabase
+          .from("admin_push_tokens")
+          .delete()
+          .eq("expo_push_token", token);
+        if (error) {
+          const h = sqlstateHata(error);
+          console.error("push/register: personel kaydi silinemedi", {
+            ...h,
+            token: maskela(token),
+          });
+          return reddet(
+            502,
+            `Bildirim kaydı silinemedi (veritabanı hatası ${h.kod}).`,
+            `write_failed:${h.kod}`
+          );
+        }
+        silinen.push("admin_push_tokens");
+      }
+    } catch (e) {
+      console.error(
+        "push/register: silme beklenmedik hata",
+        e instanceof Error ? e.message : e
+      );
+      return reddet(502, "Bildirim kaydı silinemedi.", "unexpected");
     }
-    return NextResponse.json({ ok: true, islem: "sil" });
+    return NextResponse.json({
+      ok: true,
+      islem: "sil",
+      tablolar: silinen,
+      token: maskela(token),
+    });
   }
 
-  if (islem === "ret") {
-    const { error } = await supabase
-      .from("membership_requests")
-      .update({ status: MEMBERSHIP_STATUS.REJECTED })
-      .eq("id", istekId);
-    if (error) {
-      return NextResponse.json({ ok: false, error: "Talep reddedilemedi." }, { status: 502 });
+  // =====================================================================
+  // DURUM
+  // =====================================================================
+  if (durumIstegi) {
+    const sonuc: Record<string, unknown> = { ok: true, islem: "durum" };
+
+    if (oyuncu.ok) {
+      const { data: satir, error } = await supabase
+        .from("player_push_tokens")
+        .select("age_group")
+        .eq("expo_push_token", token)
+        .eq("player_id", oyuncu.playerId)
+        .maybeSingle();
+
+      if (error) {
+        const h = sqlstateHata(error);
+        console.error("push/register: durum okunamadi", {
+          ...h,
+          token: maskela(token),
+        });
+        return reddet(
+          502,
+          `Bildirim durumu okunamadı (veritabanı hatası ${h.kod}).`,
+          `read_failed:${h.kod}`
+        );
+      }
+
+      const grubu = (satir as { age_group?: string } | null)?.age_group || null;
+      let hedefSayisi: number | null = null;
+      if (grubu && !hedefeKapali(grubu)) {
+        const { count } = await supabase
+          .from("player_push_tokens")
+          .select("expo_push_token", { count: "exact", head: true })
+          .eq("age_group", grubu);
+        hedefSayisi = count ?? 0;
+      }
+
+      const kapaliMi = grubu ? hedefeKapali(grubu) : true;
+
+      sonuc.sporcu = {
+        kayitli: Boolean(satir),
+        yasGrubu: grubu,
+        hedefliDuyuruyaKapali: kapaliMi,
+        ayniGrupCihaz: hedefSayisi,
+        aciklama: !satir
+          ? "Bu cihaz senin adına kayıtlı değil. Uygulama içinde bir kez çıkış-giriş yap."
+          : kapaliMi
+          ? `Yaş grubun veritabanında tanımlı değil (${grubu}); yalnız kulüp geneli duyuruları alırsın. Yönetim profili güncellemeli.`
+          : `Kayıtlısın. "${grubu}" grubuna gönderilen duyurular sana ulaşır.`,
+      };
     }
-    return NextResponse.json({ ok: true, islem: "ret" });
-  }
 
-  // onayla
-  if (!isPendingStatus(talep.status as string | null)) {
-    return NextResponse.json(
-      { ok: false, error: "Bu talep zaten sonuçlanmış." },
-      { status: 409 }
-    );
-  }
-
-  const secilenMevki = metinTemizle(govde?.mevki, 40) || (talep.position as string) || "Orta Saha";
-  const yasGrubu = talep.birth_date
-    ? calcAgeGroupFromBirthDate(String(talep.birth_date))
-    : (talep.age_group as string);
-
-  // Kod çakışma ihtimaline karşı birkaç deneme
-  let sporcuKodu = "";
-  for (let deneme = 0; deneme < 8; deneme += 1) {
-    const aday = rastgeleSporcuKodu();
-    const { data: varMi } = await supabase
-      .from("players")
-      .select("id")
-      .eq("player_code", aday)
-      .maybeSingle();
-    if (!varMi) {
-      sporcuKodu = aday;
-      break;
+    if (personel.ok) {
+      const { data: satir, error } = await supabase
+        .from("admin_push_tokens")
+        .select("expo_push_token")
+        .eq("expo_push_token", token)
+        .maybeSingle();
+      if (error) {
+        const h = sqlstateHata(error);
+        console.error("push/register: personel durum okunamadi", {
+          ...h,
+          token: maskela(token),
+        });
+        return reddet(
+          502,
+          `Bildirim durumu okunamadı (veritabanı hatası ${h.kod}).`,
+          `read_failed:${h.kod}`
+        );
+      }
+      sonuc.personel = {
+        kayitli: Boolean(satir),
+        aciklama: satir
+          ? "Personel bildirimi için kayıtlısın."
+          : "Personel kaydı yok. Antrenör/yönetici olarak tekrar giriş yap.",
+      };
     }
+
+    sonuc.token = maskela(token);
+    return NextResponse.json(sonuc);
   }
-  if (!sporcuKodu) {
-    return NextResponse.json(
-      { ok: false, error: "Sporcu kodu üretilemedi. Lütfen tekrar deneyin." },
-      { status: 500 }
+
+  // =====================================================================
+  // KAYIT
+  // =====================================================================
+  const tablolar: string[] = [];
+  const uyarilar: string[] = [];
+
+  try {
+    if (oyuncu.ok) {
+      const { data: sporcu, error: sporcuHata } = await supabase
+        .from("players")
+        .select("id, age_group, secondary_age_group")
+        .eq("id", oyuncu.playerId)
+        .maybeSingle();
+
+      if (sporcuHata) {
+        const h = sqlstateHata(sporcuHata);
+        console.error("push/register: sporcu okunamadi", { ...h });
+        return reddet(
+          502,
+          `Sporcu kaydı okunamadı (veritabanı hatası ${h.kod}).`,
+          `read_failed:${h.kod}`
+        );
+      }
+      if (!sporcu) {
+        return reddet(
+          403,
+          "Sporcu kaydınız bulunamadı; bildirim kaydı açılamadı.",
+          "player_missing"
+        );
+      }
+
+      const sporcuSatiri = sporcu as {
+        age_group?: string | null;
+        secondary_age_group?: string | null;
+      };
+      const hamGrup = sporcuSatiri.age_group;
+      const grup = normalizeGrupGuvenli(hamGrup);
+      const ikincilGrup = sporcuSatiri.secondary_age_group
+        ? normalizeGrupGuvenli(sporcuSatiri.secondary_age_group)
+        : null;
+
+      if (grup === BELIRTILMEMIS_YAS_GRUBU) {
+        uyarilar.push(
+          hamGrup
+            ? `Yaş grubun "${hamGrup}" kayıtlı ama kulüp listesiyle eşleşmiyor; hedefli duyuruları alamazsın.`
+            : "Profilinde yaş grubu boş; yalnız kulüp geneli duyuruları alırsın."
+        );
+      }
+
+      const { error: temizlik } = await supabase
+        .from("player_push_tokens")
+        .delete()
+        .eq("expo_push_token", token)
+        .neq("player_id", oyuncu.playerId);
+      if (temizlik) {
+        const h = sqlstateHata(temizlik);
+        console.error("push/register: eski kayitlar temizlenemedi", {
+          ...h,
+          token: maskela(token),
+        });
+        uyarilar.push("Cihazdaki eski sporcu kayıtları temizlenemedi.");
+      }
+
+      const { error } = await supabase
+        .from("player_push_tokens")
+        .upsert(
+          {
+            expo_push_token: token,
+            player_id: oyuncu.playerId,
+            age_group: grup,
+          },
+          { onConflict: "expo_push_token" }
+        );
+
+      if (error) {
+        const h = sqlstateHata(error);
+        console.error("push/register: sporcu kaydi yazilamadi", {
+          ...h,
+          token: maskela(token),
+        });
+        return reddet(
+          502,
+          `Bildirim kaydedilemedi (veritabanı hatası ${h.kod}).`,
+          `write_failed:${h.kod}`
+        );
+      }
+      tablolar.push("player_push_tokens");
+      uyarilar.unshift(
+        ikincilGrup && ikincilGrup !== BELIRTILMEMIS_YAS_GRUBU && ikincilGrup !== grup
+          ? `Yaş grubu kaydı: ${grup} (ikincil kategori: ${ikincilGrup}).`
+          : `Yaş grubu kaydı: ${grup}.`
+      );
+    }
+
+    if (personel.ok) {
+      const { error } = await supabase
+        .from("admin_push_tokens")
+        .upsert(
+          { expo_push_token: token, updated_at: new Date().toISOString() },
+          { onConflict: "expo_push_token" }
+        );
+
+      if (error) {
+        const h = sqlstateHata(error);
+        console.error("push/register: personel kaydi yazilamadi", {
+          ...h,
+          token: maskela(token),
+        });
+        return reddet(
+          502,
+          `Bildirim kaydedilemedi (veritabanı hatası ${h.kod}).`,
+          `write_failed:${h.kod}`
+        );
+      }
+      tablolar.push("admin_push_tokens");
+    }
+  } catch (e) {
+    console.error(
+      "push/register: beklenmedik hata",
+      e instanceof Error ? e.message : e
     );
+    return reddet(502, "Bildirim kaydı tamamlanamadı.", "unexpected");
   }
 
-  const pin = rastgelePin();
-
-  // FAZ 1.1: PIN kolonları players tablosundan ayrıldı (public.player_credentials).
-  // Sporcu satırı açıldıktan sonra PIN, bcrypt hash üreten service-role RPC ile yazılır.
-  const { data: yeniSporcu, error: eklemeHata } = await supabase
-    .from("players")
-    .insert({
-      full_name: talep.full_name,
-      birth_date: talep.birth_date || null,
-      age_group: yasGrubu,
-      position: secilenMevki,
-      parent_phone: talep.parent_phone || null,
-      player_code: sporcuKodu,
-      skill_points: 20,
-      stat_pac: 20,
-      stat_sho: 20,
-      stat_pas: 20,
-      stat_dri: 20,
-      stat_def: 20,
-      stat_phy: 20,
-    })
-    .select("id")
-    .single();
-
-  if (eklemeHata || !yeniSporcu?.id) {
-    return NextResponse.json(
-      { ok: false, error: "Sporcu kaydı açılamadı: " + (eklemeHata?.message || "bilinmeyen hata") },
-      { status: 502 }
-    );
-  }
-
-  const { data: pinVeri, error: pinHata } = await supabase.rpc("set_player_pin_rpc", {
-    p_player_id: yeniSporcu.id,
-    p_new_pin: pin,
+  return NextResponse.json({
+    ok: true,
+    islem: "kayit",
+    tablolar,
+    uyarilar,
+    token: maskela(token),
   });
-  const pinSonuc = (pinVeri ?? {}) as { ok?: boolean; error?: string };
-  if (pinHata || !pinSonuc.ok) {
-    // Sporcu açıldı ama PIN tanımlanamadı: giriş yapılamaz, yönetim sıfırlamalı.
-    return NextResponse.json(
-      {
-        ok: false,
-        error:
-          `Sporcu kaydı açıldı (ID: ${sporcuKodu}) ancak PIN tanımlanamadı: ` +
-          (pinSonuc.error || "set_player_pin_rpc çağrılamadı. FAZ 1.1 SQL çalıştırıldı mı?"),
-      },
-      { status: 502 }
-    );
-  }
-
-  const { error: durumHata } = await supabase
-    .from("membership_requests")
-    .update({ status: MEMBERSHIP_STATUS.APPROVED, position: secilenMevki })
-    .eq("id", istekId);
-
-  if (durumHata) {
-    return NextResponse.json(
-      {
-        ok: true,
-        izlenmesiGerekir: "Sporcu kaydı oluştu ancak talep durumu güncellenemedi.",
-        sporcuKodu,
-        pin,
-      },
-      { status: 200 }
-    );
-  }
-
-  // PIN yalnızca burada, işlemi yapan personele bir kez döner.
-  return NextResponse.json({ ok: true, islem: "onayla", sporcuKodu, pin });
 }

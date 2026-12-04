@@ -34,7 +34,7 @@ export async function POST(req: Request) {
   const govde = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   const islem = metinTemizle(govde?.islem, 24).toLowerCase();
   if (!islem) {
-    return reddet(400, "'islem' zorunlu (yoklama | takim-yoklama | tahmin | odul-talep).");
+    return reddet(400, "'islem' zorunlu (yoklama | takim-yoklama | tahmin | odul-talep | kart).");
   }
 
   // "takim-yoklama"yı hem antrenör paneli (mobil StaffQrScreen) hem sporcu
@@ -254,6 +254,88 @@ export async function POST(req: Request) {
       ok: true,
       awardedPoints: Number(sonuc.awarded_points ?? 0),
       detail: sonuc.detail ?? null,
+    });
+  }
+
+  // -----------------------------------------------------------------
+  // Kart yetenek artırımı (+1): web panelindeki "Puan Harca" akışının FAZ 2B'ye
+  // taşınmış HALİ. Web tarafı (PlayerCardSection.tsx:461-500) bu yazmayı hâlâ
+  // publishable anahtarla, istemciden yaptığı SKORLA doğrudan players'a
+  // yazıyordu. Burada üç şey sunucuya geçti:
+  //   1) hedef satır daima token sahibidir (gövde player_id taşımaz),
+  //   2) artış miktarı sabittir (+1) ve üst sınır 99 — istemci skor seçemez,
+  //   3) skill_points düşümü + "puan kalmadı" kontrolü burada yapılır.
+  if (islem === "kart") {
+    if (!sporcuKimligi) {
+      return reddet(403, "Kart güncellemek için sporcu oturumu gerekir.", "player_only");
+    }
+    const KART_STATLERI: Record<string, { varsayilan: number }> = {
+      pace: { varsayilan: 20 },
+      shooting: { varsayilan: 20 },
+      passing: { varsayilan: 20 },
+      dribbling: { varsayilan: 40 }, // web ile aynı taban (PlayerCardSection.tsx:210)
+      defending: { varsayilan: 20 },
+      physical: { varsayilan: 20 },
+    };
+    const alan = metinTemizle(govde?.alan, 20).toLowerCase();
+    if (!Object.prototype.hasOwnProperty.call(KART_STATLERI, alan)) {
+      return reddet(400, "Geçersiz 'alan' (pace | shooting | passing | dribbling | defending | physical).", "bad_field");
+    }
+
+    const { data: mevcut, error: okumaHata } = await supabase
+      .from("players")
+      .select(`id, skill_points, ${alan}`)
+      .eq("id", sporcuKimligi)
+      .maybeSingle();
+
+    if (okumaHata) {
+      const sqlstate = (okumaHata as { code?: string }).code || "bilinmeyen";
+      console.error("player/record: kart okunamadı", {
+        sqlstate,
+        mesaj: (okumaHata as { message?: string }).message?.slice(0, 200),
+      });
+      return reddet(502, `Kart okunamadı (veritabanı hatası ${sqlstate}).`, `read_failed:${sqlstate}`);
+    }
+    if (!mevcut) return reddet(404, "Sporcu kaydı bulunamadı.");
+
+    // Dinamik kolon adıyla select yapıldığı için supabase-js'nin tip çözümleyicisi
+    // statik tip üretemiyor (ParserError); okuma zaten runtime'da sözlük döner.
+    const satir = mevcut as unknown as Record<string, unknown>;
+    const kalanPuan = Number.isFinite(Number(satir.skill_points))
+      ? Math.max(0, Math.trunc(Number(satir.skill_points)))
+      : 0;
+    if (kalanPuan <= 0) {
+      return reddet(409, "Harcamak için yeterli puanınız bulunmuyor (Kalan Puan: 0).", "no_points");
+    }
+    const mevcutDeger = Number.isFinite(Number(satir[alan]))
+      ? Math.trunc(Number(satir[alan]))
+      : KART_STATLERI[alan].varsayilan;
+    if (mevcutDeger >= 99) {
+      return reddet(409, "Bu özellik zaten en üst seviyede (99).", "stat_maxed");
+    }
+
+    const { data: guncel, error } = await supabase
+      .from("players")
+      .update({ [alan]: mevcutDeger + 1, skill_points: kalanPuan - 1 })
+      .eq("id", sporcuKimligi)
+      .select(`id, skill_points, ${alan}`)
+      .single();
+
+    if (error) {
+      const sqlstate = (error as { code?: string }).code || "bilinmeyen";
+      console.error("player/record: kart yazılamadı", {
+        sqlstate,
+        mesaj: (error as { message?: string }).message?.slice(0, 200),
+      });
+      return reddet(502, `Kart güncellenemedi (veritabanı hatası ${sqlstate}).`, `write_failed:${sqlstate}`);
+    }
+
+    const g = (guncel ?? {}) as unknown as Record<string, unknown>;
+    return NextResponse.json({
+      ok: true,
+      alan,
+      deger: Number(g[alan] ?? mevcutDeger + 1),
+      kalanPuan: Number(g.skill_points ?? kalanPuan - 1),
     });
   }
 

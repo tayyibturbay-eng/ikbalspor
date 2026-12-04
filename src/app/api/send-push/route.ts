@@ -16,11 +16,19 @@ export async function POST(req: Request) {
     );
   }
 
-  const limit = sinirla(`push:${istemciIp(req)}`, 12, 10 * 60 * 1000);
+  const limit = sinirla(`push:${istemciIp(req)}`, 40, 10 * 60 * 1000);
   if (!limit.izinli) {
     return sinirYaniti(
       limit,
       "Çok kısa sürede fazla bildirim gönderimi. Lütfen bekleyip tekrar deneyin."
+    );
+  }
+
+  const kimlikLimit = sinirla(`push-kim:${yetki.kim}`, 20, 10 * 60 * 1000);
+  if (!kimlikLimit.izinli) {
+    return sinirYaniti(
+      kimlikLimit,
+      "Bu hesapla çok kısa sürede fazla bildirim gönderildi. Lütfen bekleyip tekrar deneyin."
     );
   }
 
@@ -44,12 +52,13 @@ export async function POST(req: Request) {
     );
   }
 
-  const ageGroups = Array.isArray(govde.ageGroups)
+  const parsedGroups = Array.isArray(govde.ageGroups)
     ? govde.ageGroups
         .map((g) => metinTemizle(g, 40))
         .filter(Boolean)
         .slice(0, 16)
     : [];
+  const ageGroups = parsedGroups.length > 0 ? parsedGroups : ["Tümü"];
 
   let supabase;
   try {
@@ -61,20 +70,18 @@ export async function POST(req: Request) {
     );
   }
 
-  // Mobil uygulama duyuruyu hem kulüp panosuna yazdırıp hem push göndermek
-  // istiyor. Panoya satırı da burada (sunucu) yazıyoruz: istemcinin
-  // club_messages tablosuna doğrudan yazmasına gerek kalmıyor.
   if (govde.announce === true) {
     const gonderen = metinTemizle(govde.senderName, 60) || yetki.kim;
-    const gruplar = ageGroups.length > 0 ? ageGroups : ["Tümü"];
-    const satirlar = gruplar.map((g) => ({
+    const satirlar = ageGroups.map((g) => ({
       sender_name: gonderen,
       age_group: g,
       body,
       message_text: body,
       created_at: new Date().toISOString(),
     }));
-    const { error: panoHata } = await supabase.from("club_messages").insert(satirlar);
+    const { error: panoHata } = await supabase
+      .from("club_messages")
+      .insert(satirlar);
     if (panoHata) {
       return NextResponse.json(
         { ok: false, error: "Duyuru panoya kaydedilemedi." },
@@ -83,6 +90,7 @@ export async function POST(req: Request) {
     }
   }
 
+  const ttlHam = Number(govde.ttlSeconds);
   const sonuc = await kulupPushGonder({
     supabase,
     ageGroups,
@@ -91,12 +99,31 @@ export async function POST(req: Request) {
     imageUrl: typeof govde.imageUrl === "string" ? govde.imageUrl : undefined,
     iconUrl: typeof govde.iconUrl === "string" ? govde.iconUrl : undefined,
     soundKey: typeof govde.sound === "string" ? govde.sound : undefined,
+    ttlSaniye: Number.isFinite(ttlHam) && ttlHam > 0 ? ttlHam : undefined,
   });
+
+  if (sonuc.error) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: sonuc.error,
+        sentCount: sonuc.sentCount,
+        total: sonuc.total,
+        removedInvalid: sonuc.removedInvalid,
+        failed: sonuc.failed,
+        rejected: sonuc.rejected,
+      },
+      { status: 502 }
+    );
+  }
 
   return NextResponse.json({
     ok: true,
     sentCount: sonuc.sentCount,
     total: sonuc.total,
     removedInvalid: sonuc.removedInvalid,
+    failed: sonuc.failed,
+    rejected: sonuc.rejected,
+    ...(sonuc.uyari ? { uyari: sonuc.uyari } : {}),
   });
 }

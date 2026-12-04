@@ -13,6 +13,7 @@ export default function KayitPage() {
   const [kvkkApproved, setKvkkApproved] = useState(false);
   const [consentApproved, setConsentApproved] = useState(false);
   const [guardianApproved, setGuardianApproved] = useState(false);
+  const [commConsent, setCommConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "ok" | "err";
@@ -33,6 +34,13 @@ export default function KayitPage() {
 
     setSubmitting(true);
     try {
+      const mergedNotes = [
+        notes.trim(),
+        commConsent ? "İletişim izni: Onaylandı" : null,
+      ]
+        .filter(Boolean)
+        .join(" | ");
+
       const res = await fetch("/api/membership-request", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -41,7 +49,7 @@ export default function KayitPage() {
           birth_date: birthDate.trim() || null,
           parent_name: parentName.trim() || null,
           parent_phone: parentPhone.trim(),
-          notes: notes.trim() || null,
+          notes: mergedNotes || null,
           kvkk_approved: kvkkApproved,
           consent_approved: consentApproved,
           guardian_approved: guardianApproved,
@@ -72,6 +80,7 @@ export default function KayitPage() {
       setKvkkApproved(false);
       setConsentApproved(false);
       setGuardianApproved(false);
+      setCommConsent(false);
     } finally {
       setSubmitting(false);
     }
@@ -85,16 +94,17 @@ export default function KayitPage() {
         aciklama="Altyapı ve yaş grubu başvurularını veli/yasal temsilci bilgileriyle birlikte kulüp yönetimine iletin."
       />
 
-      <section className="k-artik p-6 sm:p-8 max-w-3xl mx-auto">
+      <section className="k-artik p-6 sm:p-8 max-w-4xl mx-auto">
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="k-koz text-[10px] block mb-1">
-                Sporcu Ad Soyad *
+                SPORCU AD SOYAD *
               </label>
               <input
                 type="text"
                 required
+                placeholder="Örn: Ahmet Yılmaz"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 className="k-alan"
@@ -102,7 +112,23 @@ export default function KayitPage() {
             </div>
             <div>
               <label className="k-koz text-[10px] block mb-1">
-                Doğum Tarihi *
+                VELİ / YASAL TEMSİLCİ AD SOYAD *
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="Örn: Mehmet Yılmaz"
+                value={parentName}
+                onChange={(e) => setParentName(e.target.value)}
+                className="k-alan"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="k-koz text-[10px] block mb-1">
+                DOĞUM TARİHİ *
               </label>
               <input
                 type="date"
@@ -112,28 +138,14 @@ export default function KayitPage() {
                 className="k-alan"
               />
             </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="k-koz text-[10px] block mb-1">
-                Veli / Yasal Temsilci *
-              </label>
-              <input
-                type="text"
-                required
-                value={parentName}
-                onChange={(e) => setParentName(e.target.value)}
-                className="k-alan"
-              />
-            </div>
-            <div>
-              <label className="k-koz text-[10px] block mb-1">
-                Telefon Numarası *
+                TELEFON NUMARASI *
               </label>
               <input
                 type="tel"
                 required
+                placeholder="05XX XXX XX XX"
                 value={parentPhone}
                 onChange={(e) => setParentPhone(e.target.value)}
                 className="k-alan"
@@ -143,57 +155,87 @@ export default function KayitPage() {
 
           <div>
             <label className="k-koz text-[10px] block mb-1">
-              Mevki / Notlar
+              BAŞVURU NOTU / SPOR GEÇMİŞİ
             </label>
             <textarea
               rows={3}
+              placeholder="Mevki, lisans durumu veya kulübe iletmek istediğiniz notlar..."
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               className="k-alan"
             />
           </div>
 
-          <div className="space-y-2 text-xs rounded-2xl bg-[var(--bg-subtle)] p-4 border border-[var(--border-subtle)]">
-            <label className="flex items-start gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={kvkkApproved}
-                onChange={(e) => setKvkkApproved(e.target.checked)}
-                className="mt-0.5"
-              />
-              <span>
+          <div className="space-y-3 rounded-2xl bg-[var(--bg-subtle)] p-4 border border-[var(--border-subtle)]">
+            <div className="k-koz text-[10px]">
+              KVKK AYDINLATMA METNİ &amp; YASAL BAŞVURU ONAYLARI
+            </div>
+
+            <div className="rounded-xl bg-[var(--bg-surface)] p-3.5 border border-[var(--border-subtle)] text-[11px] leading-relaxed text-[var(--text-secondary)] space-y-1">
+              <div className="font-extrabold text-[var(--text-primary)]">
+                6698 Sayılı Kişisel Verilerin Korunması Kanunu (KVKK) Aydınlatma Metni
+              </div>
+              <p>
+                Veri sorumlusu Çorum İkbal Spor Kulübü tarafından; ön kayıt başvurusu kapsamında paylaşılan sporcu ve veli/yasal temsilci verileri, 6698 sayılı Kanun&apos;un 5. ve 6. maddelerine uygun olarak altyapı/takım yerleştirme, antrenman ve müsabaka organizasyonu, lisans/sağlık süreç bilgilendirmesi ve kulüp idari kayıtlarının yürütülmesi amacıyla işlenmektedir. İlgili kişiler, Kanun&apos;un 11. maddesi kapsamındaki başvuru haklarını kullanmak ve ayrıntılı veri işleme esaslarını incelemek için{" "}
                 <Link
                   href="/gizlilik-politikasi"
                   className="underline font-extrabold text-[var(--brand-red)]"
                 >
-                  KVKK Aydınlatma Metni
-                </Link>
-                &apos;ni okudum ve kabul ediyorum. *
-              </span>
-            </label>
-            <label className="flex items-start gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={consentApproved}
-                onChange={(e) => setConsentApproved(e.target.checked)}
-                className="mt-0.5"
-              />
-              <span>
-                Kişisel verilerimin kulüp kayıt süreçlerinde işlenmesine açık
-                rıza veriyorum. *
-              </span>
-            </label>
-            <label className="flex items-start gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={guardianApproved}
-                onChange={(e) => setGuardianApproved(e.target.checked)}
-                className="mt-0.5"
-              />
-              <span>
-                Verilen bilgilerin doğruluğunu ve başvuru yetkimi beyan ederim. *
-              </span>
-            </label>
+                  Gizlilik Politikası
+                </Link>{" "}
+                sayfasına başvurabilir.
+              </p>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={kvkkApproved}
+                  onChange={(e) => setKvkkApproved(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  6698 sayılı KVKK Aydınlatma Metni&apos;ni okudum ve kişisel verilerin işlenme şartları hakkında bilgilendirildim. *
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={consentApproved}
+                  onChange={(e) => setConsentApproved(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  Başvuru formundaki sporcu ve veli verilerinin kulüp kayıt, altyapı değerlendirme ve organizasyon süreçlerinde işlenmesine açık rıza veriyorum. *
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={guardianApproved}
+                  onChange={(e) => setGuardianApproved(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  Başvuruyu bizzat yapıyorum (18 yaş altı sporcular için veli/yasal vasi bu formu doldurur) ve verilen bilgilerin doğruluğunu beyan ederim. *
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={commConsent}
+                  onChange={(e) => setCommConsent(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  Antrenman duyuruları, seçme/deneme davetleri ve kulüp bilgilendirmeleri için telefon/mesaj ile iletişim kurulmasını onaylıyorum. (İsteğe bağlı)
+                </span>
+              </label>
+            </div>
           </div>
 
           {feedback && (
@@ -208,13 +250,15 @@ export default function KayitPage() {
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="k-buton k-buton--kirmizi"
-          >
-            {submitting ? "Gönderiliyor..." : "Başvuruyu Tamamla"}
-          </button>
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={submitting}
+              className="k-buton k-buton--kirmizi"
+            >
+              {submitting ? "Gönderiliyor..." : "Ön Kaydı Gönder"}
+            </button>
+          </div>
         </form>
       </section>
     </div>

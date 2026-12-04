@@ -142,6 +142,8 @@ export function TasksTab({
   const { onay } = useOnay();
   const azaltilmis = useReducedMotion();
 
+  const [addTaskTabOpen, setAddTaskTabOpen] = useState(false);
+
   const [homeTeam, setHomeTeam] = useState("Çorum İkbal Spor");
   const [awayTeam, setAwayTeam] = useState("");
   const [newTask, setNewTask] = useState({
@@ -279,8 +281,10 @@ export function TasksTab({
 
     const computedTitle =
       newTask.task_type === "mac"
-        ? `${homeTeam.trim()} - ${awayTeam.trim()}`
-            .replace(/^\s*-\s*|\s*-\s*$/g, "")
+        ? `${homeTeam.trim()} - ${awayTeam.trim()}`.replace(
+            /^\s*-\s*|\s*-\s*$/g,
+            ""
+          )
         : newTask.title.trim();
     if (!computedTitle) {
       onFeedback("Lütfen maç takımlarını veya etkinlik başlığını girin.");
@@ -528,7 +532,9 @@ export function TasksTab({
       targets: players,
     });
     if (pushRes.error) {
-      onFeedback(`Hatırlatma kaydedildi; ancak bildirim gönderilemedi: ${pushRes.error}`);
+      onFeedback(
+        `Hatırlatma kaydedildi; ancak bildirim gönderilemedi: ${pushRes.error}`
+      );
     } else {
       onFeedback(
         `Hatırlatma bildirimi tüm oyunculara gönderildi: ${formatPushSummary(pushRes)}`
@@ -614,187 +620,234 @@ export function TasksTab({
         </details>
       </div>
 
-      <form onSubmit={addTask} className="k-artik p-5 sm:p-6 space-y-4">
-        <div className="space-y-0.5">
-          <span className="k-koz text-[10px] block">TAKVİM KAYDI</span>
-          <h2 className="k-posta text-lg sm:text-xl text-[var(--text-primary)]">
-            Yeni Maç / Etkinlik Ekle
-          </h2>
-        </div>
+      <div className="k-artik !border-l-4 !border-l-[var(--brand-red)] p-5 sm:p-6">
+        <button
+          type="button"
+          aria-expanded={addTaskTabOpen}
+          onClick={() => setAddTaskTabOpen((prev) => !prev)}
+          className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left cursor-pointer"
+        >
+          <div className="space-y-0.5">
+            <span className="k-koz text-[10px] !text-[var(--brand-red)] block">
+              TAKVİM KAYDI • SEKMELİ FORM
+            </span>
+            <h2 className="k-posta text-lg sm:text-xl text-[var(--text-primary)]">
+              Yeni Maç / Etkinlik Ekle
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)]">
+              {addTaskTabOpen
+                ? "Sekme açık — maç veya etkinlik bilgilerini girip kaydedebilirsiniz."
+                : "Yeni maç veya etkinlik ekleme formunu açmak için kutuya tıklayın."}
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-[var(--brand-navy)] text-white text-xs font-black shrink-0 self-start sm:self-center">
+            <span className="w-2 h-2 rounded-full bg-amber-300" />
+            {addTaskTabOpen ? "Sekmeyi Kapat" : "Form Sekmesini Aç"}
+          </span>
+        </button>
 
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
-          {newTask.task_type === "mac" ? (
-            <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div className="space-y-1">
-                <input
-                  required
-                  placeholder="Ev Sahibi Takım"
-                  value={homeTeam}
-                  onChange={(e) => setHomeTeam(e.target.value)}
+        <AnimatePresence initial={false}>
+          {addTaskTabOpen && (
+            <motion.form
+              onSubmit={addTask}
+              initial={
+                azaltilmis ? false : { opacity: 0, height: 0, marginTop: 0 }
+              }
+              animate={{ opacity: 1, height: "auto", marginTop: 16 }}
+              exit={
+                azaltilmis
+                  ? undefined
+                  : { opacity: 0, height: 0, marginTop: 0 }
+              }
+              transition={SPRING.yumusak}
+              className="overflow-hidden space-y-4 pt-4 border-t border-[var(--border-subtle)]"
+            >
+              <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+                {newTask.task_type === "mac" ? (
+                  <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <input
+                        required
+                        placeholder="Ev Sahibi Takım"
+                        value={homeTeam}
+                        onChange={(e) => setHomeTeam(e.target.value)}
+                        className="k-alan font-bold"
+                      />
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--brand-ink)] cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={homeTeam.trim() === "Çorum İkbal Spor"}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setHomeTeam("Çorum İkbal Spor");
+                              if (awayTeam.trim() === "Çorum İkbal Spor")
+                                setAwayTeam("");
+                            } else if (homeTeam.trim() === "Çorum İkbal Spor") {
+                              setHomeTeam("");
+                            }
+                          }}
+                          className="accent-[var(--brand-navy)]"
+                        />
+                        Çorum İkbal Spor
+                      </label>
+                    </div>
+                    <div className="space-y-1">
+                      <input
+                        required
+                        placeholder="Deplasman Takım"
+                        value={awayTeam}
+                        onChange={(e) => setAwayTeam(e.target.value)}
+                        className="k-alan font-bold"
+                      />
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--brand-red)] cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={awayTeam.trim() === "Çorum İkbal Spor"}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setAwayTeam("Çorum İkbal Spor");
+                              if (homeTeam.trim() === "Çorum İkbal Spor")
+                                setHomeTeam("");
+                            } else if (awayTeam.trim() === "Çorum İkbal Spor") {
+                              setAwayTeam("");
+                            }
+                          }}
+                          className="accent-[var(--brand-red)]"
+                        />
+                        Çorum İkbal Spor
+                      </label>
+                    </div>
+                  </div>
+                ) : (
+                  <input
+                    required
+                    placeholder="Etkinlik Başlığı"
+                    value={newTask.title}
+                    onChange={(e) =>
+                      setNewTask({ ...newTask, title: e.target.value })
+                    }
+                    className="k-alan font-bold md:col-span-2"
+                  />
+                )}
+                <select
+                  value={newTask.task_type}
+                  onChange={(e) =>
+                    setNewTask({ ...newTask, task_type: e.target.value })
+                  }
                   className="k-alan font-bold"
-                />
-                <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--brand-ink)] cursor-pointer select-none">
+                >
+                  <option value="mac">Maç</option>
+                  <option value="etkinlik">Etkinlik</option>
+                </select>
+                <select
+                  value={newTask.age_group}
+                  onChange={(e) =>
+                    setNewTask({ ...newTask, age_group: e.target.value })
+                  }
+                  className="k-alan font-bold"
+                >
+                  {AGE_GROUPS.map((g) => (
+                    <option key={g}>{g}</option>
+                  ))}
+                </select>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="date"
+                    required
+                    value={newTask.event_date}
+                    onChange={(e) =>
+                      setNewTask({ ...newTask, event_date: e.target.value })
+                    }
+                    className="k-alan !px-2 text-xs font-bold"
+                  />
+                  <input
+                    type="time"
+                    required
+                    value={newTask.match_time}
+                    onChange={(e) =>
+                      setNewTask({ ...newTask, match_time: e.target.value })
+                    }
+                    className="k-alan !px-2 text-xs font-bold text-center"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-center">
+                <select
+                  value={newTask.field_choice}
+                  onChange={(e) =>
+                    setNewTask({ ...newTask, field_choice: e.target.value })
+                  }
+                  className="k-alan font-bold"
+                >
+                  {MATCH_FIELDS.map((f) => (
+                    <option key={f}>{f}</option>
+                  ))}
+                </select>
+
+                {newTask.field_choice === "Diğer" && (
+                  <input
+                    required
+                    placeholder="Konum / saha adını veya adresini yazın..."
+                    value={newTask.custom_location}
+                    onChange={(e) =>
+                      setNewTask({
+                        ...newTask,
+                        custom_location: e.target.value,
+                      })
+                    }
+                    className="k-alan font-semibold"
+                  />
+                )}
+
+                <label className="flex items-center gap-2 text-xs sm:text-sm font-bold text-[var(--text-primary)] bg-[var(--bg-subtle)] p-2.5 rounded-xl border border-[var(--border-subtle)] cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={homeTeam.trim() === "Çorum İkbal Spor"}
-                    onChange={(e) => {
-                      if (e.target.checked) {
-                        setHomeTeam("Çorum İkbal Spor");
-                        if (awayTeam.trim() === "Çorum İkbal Spor") setAwayTeam("");
-                      } else if (homeTeam.trim() === "Çorum İkbal Spor") {
-                        setHomeTeam("");
-                      }
-                    }}
+                    checked={newTask.has_shuttle}
+                    onChange={(e) =>
+                      setNewTask({
+                        ...newTask,
+                        has_shuttle: e.target.checked,
+                      })
+                    }
                     className="accent-[var(--brand-navy)]"
                   />
-                  Çorum İkbal Spor
+                  {newTask.has_shuttle
+                    ? "Servis Var (2 saat önce Nazmi Avluca'da)"
+                    : "Servis Yok (1 saat önce maç sahasında)"}
                 </label>
               </div>
-              <div className="space-y-1">
-                <input
-                  required
-                  placeholder="Deplasman Takım"
-                  value={awayTeam}
-                  onChange={(e) => setAwayTeam(e.target.value)}
-                  className="k-alan font-bold"
-                />
-                <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--brand-red)] cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={awayTeam.trim() === "Çorum İkbal Spor"}
-                    onChange={(e) => {
-                      if (e.target.checked) {
-                        setAwayTeam("Çorum İkbal Spor");
-                        if (homeTeam.trim() === "Çorum İkbal Spor") setHomeTeam("");
-                      } else if (awayTeam.trim() === "Çorum İkbal Spor") {
-                        setAwayTeam("");
-                      }
-                    }}
-                    className="accent-[var(--brand-red)]"
-                  />
-                  Çorum İkbal Spor
-                </label>
+
+              <div className="text-xs text-[var(--text-secondary)] flex items-center gap-2">
+                <span>Otomatik Harita Bağlantısı:</span>
+                <a
+                  href={buildMapsUrl(
+                    newTask.field_choice === "Diğer"
+                      ? newTask.custom_location || "Çorum"
+                      : newTask.field_choice
+                  )}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="k-altcizgi text-[var(--brand-ink)] font-extrabold"
+                >
+                  Google Maps&apos;te Önizle →
+                </a>
               </div>
-            </div>
-          ) : (
-            <input
-              required
-              placeholder="Etkinlik Başlığı"
-              value={newTask.title}
-              onChange={(e) => setNewTask({ ...newTask, title: e.target.value })}
-              className="k-alan font-bold md:col-span-2"
-            />
+
+              <motion.button
+                whileTap={{ scale: 0.98 }}
+                type="submit"
+                disabled={savingTask}
+                className="k-buton k-buton--kirmizi !px-6 !py-3"
+              >
+                {savingTask
+                  ? "Kaydediliyor..."
+                  : "Maçı / Etkinliği Kaydet & Tüm Oyunculara Bildirim Gönder"}
+              </motion.button>
+            </motion.form>
           )}
-          <select
-            value={newTask.task_type}
-            onChange={(e) =>
-              setNewTask({ ...newTask, task_type: e.target.value })
-            }
-            className="k-alan font-bold"
-          >
-            <option value="mac">Maç</option>
-            <option value="etkinlik">Etkinlik</option>
-          </select>
-          <select
-            value={newTask.age_group}
-            onChange={(e) =>
-              setNewTask({ ...newTask, age_group: e.target.value })
-            }
-            className="k-alan font-bold"
-          >
-            {AGE_GROUPS.map((g) => (
-              <option key={g}>{g}</option>
-            ))}
-          </select>
-          <div className="grid grid-cols-2 gap-2">
-            <input
-              type="date"
-              required
-              value={newTask.event_date}
-              onChange={(e) =>
-                setNewTask({ ...newTask, event_date: e.target.value })
-              }
-              className="k-alan !px-2 text-xs font-bold"
-            />
-            <input
-              type="time"
-              required
-              value={newTask.match_time}
-              onChange={(e) =>
-                setNewTask({ ...newTask, match_time: e.target.value })
-              }
-              className="k-alan !px-2 text-xs font-bold text-center"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-center">
-          <select
-            value={newTask.field_choice}
-            onChange={(e) =>
-              setNewTask({ ...newTask, field_choice: e.target.value })
-            }
-            className="k-alan font-bold"
-          >
-            {MATCH_FIELDS.map((f) => (
-              <option key={f}>{f}</option>
-            ))}
-          </select>
-
-          {newTask.field_choice === "Diğer" && (
-            <input
-              required
-              placeholder="Konum / saha adını veya adresini yazın..."
-              value={newTask.custom_location}
-              onChange={(e) =>
-                setNewTask({ ...newTask, custom_location: e.target.value })
-              }
-              className="k-alan font-semibold"
-            />
-          )}
-
-          <label className="flex items-center gap-2 text-xs sm:text-sm font-bold text-[var(--text-primary)] bg-[var(--bg-subtle)] p-2.5 rounded-xl border border-[var(--border-subtle)] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={newTask.has_shuttle}
-              onChange={(e) =>
-                setNewTask({ ...newTask, has_shuttle: e.target.checked })
-              }
-              className="accent-[var(--brand-navy)]"
-            />
-            {newTask.has_shuttle
-              ? "Servis Var (2 saat önce Nazmi Avluca'da)"
-              : "Servis Yok (1 saat önce maç sahasında)"}
-          </label>
-        </div>
-
-        <div className="text-xs text-[var(--text-secondary)] flex items-center gap-2">
-          <span>Otomatik Harita Bağlantısı:</span>
-          <a
-            href={buildMapsUrl(
-              newTask.field_choice === "Diğer"
-                ? newTask.custom_location || "Çorum"
-                : newTask.field_choice
-            )}
-            target="_blank"
-            rel="noreferrer"
-            className="k-altcizgi text-[var(--brand-ink)] font-extrabold"
-          >
-            Google Maps&apos;te Önizle →
-          </a>
-        </div>
-
-        <motion.button
-          whileTap={{ scale: 0.98 }}
-          type="submit"
-          disabled={savingTask}
-          className="k-buton k-buton--kirmizi !px-6 !py-3"
-        >
-          {savingTask
-            ? "Kaydediliyor..."
-            : "Maçı / Etkinliği Kaydet & Tüm Oyunculara Bildirim Gönder"}
-        </motion.button>
-      </form>
+        </AnimatePresence>
+      </div>
 
       <AnimatePresence>
         {matchWaPreview && (

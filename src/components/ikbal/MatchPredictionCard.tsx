@@ -11,6 +11,7 @@ import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeClubLiveUpdates } from "@/lib/realtime-club";
+import { isDateInCurrentWeek } from "@/lib/club-utils";
 import { EASE } from "@/lib/motion";
 import { OTURUM_YOK_MESAJI, sporcuIstem } from "@/lib/player-api";
 
@@ -117,14 +118,6 @@ function getMatchStartDate(match: MatchTaskRow): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
-function isWithin24Hours(match: MatchTaskRow, nowMs: number): boolean {
-  if (!nowMs) return true;
-  const start = getMatchStartDate(match);
-  if (!start) return true;
-  const diffMs = nowMs - start.getTime();
-  return diffMs <= 24 * 60 * 60 * 1000;
-}
-
 function isMatchStarted(match: MatchTaskRow, nowMs: number): boolean {
   if (!nowMs) return false;
   const start = getMatchStartDate(match);
@@ -224,7 +217,7 @@ export function MatchPredictionCard({
           "id, title, age_group, task_type, event_date, match_time, location, created_at"
         )
         .order("event_date", { ascending: true })
-        .limit(60),
+        .limit(120),
       supabase
         .from("match_predictions")
         .select("*")
@@ -270,10 +263,6 @@ export function MatchPredictionCard({
     setResultsByMatchTitle(resMap);
     setPredictions((pRes.data as PredictionRecord[] | null) || []);
     setPlayers((plRes.data as SquadPlayerRow[] | null) || []);
-    setSelectedMatchId((prev) => {
-      if (prev && matchRows.some((x) => x.id === prev)) return prev;
-      return matchRows[0]?.id || "";
-    });
   }, []);
 
   useEffect(() => {
@@ -300,22 +289,25 @@ export function MatchPredictionCard({
     };
   }, [loadData]);
 
-  const activeMatches = useMemo(
-    () => matches.filter((m) => isWithin24Hours(m, nowMs)),
-    [matches, nowMs]
-  );
+  // Pazartesi 00:00 - Pazar 23:59:59 hafta penceresi; her Pazartesi 00:00'da otomatik yenilenir.
+  const weeklyMatches = useMemo(() => {
+    if (!nowMs) return [];
+    return matches.filter((m) => isDateInCurrentWeek(m.event_date, nowMs));
+  }, [matches, nowMs]);
 
-  const pastMatches = useMemo(
-    () => matches.filter((m) => !isWithin24Hours(m, nowMs)),
-    [matches, nowMs]
-  );
+  useEffect(() => {
+    setSelectedMatchId((prev) => {
+      if (prev && weeklyMatches.some((x) => x.id === prev)) return prev;
+      return weeklyMatches[0]?.id || "";
+    });
+  }, [weeklyMatches]);
 
   const selectedMatch = useMemo(
     () =>
-      activeMatches.find((m) => m.id === selectedMatchId) ||
-      activeMatches[0] ||
+      weeklyMatches.find((m) => m.id === selectedMatchId) ||
+      weeklyMatches[0] ||
       null,
-    [activeMatches, selectedMatchId]
+    [weeklyMatches, selectedMatchId]
   );
 
   const lockedByTime = useMemo(
@@ -494,7 +486,7 @@ export function MatchPredictionCard({
     if (!selectedMatch) {
       setFeedback({
         ok: false,
-        text: "Tahmin yapılacak aktif bir maç bulunamadı.",
+        text: "Bu hafta tahmin yapılacak maç bulunmuyor.",
       });
       return;
     }
@@ -537,10 +529,6 @@ export function MatchPredictionCard({
       text: `"${selectedMatch.title}" için ${hNum}-${aNum} skor tahmininiz kaydedildi. Puanlar maç sonucu açıklandığında hesaplanacaktır.`,
     });
 
-    // FAZ 2: tahmin artık sunucuya yazılır; player_id gövdede DEĞİL imzalı
-    // oturumda. Eskiden player_id localStorage'dan geliyordu (bu bileşenin
-    // 18-28 satırları), yani yayındaki anahtarla herkes istediği sporcunun
-    // adına tahmin gönderebiliyordu.
     const sonuc = await sporcuIstem("tahmin", {
       matchTitle: optimisticPred.match_title,
       ageGroup: optimisticPred.age_group,
@@ -558,7 +546,8 @@ export function MatchPredictionCard({
         text:
           sonuc.durum === 401
             ? OTURUM_YOK_MESAJI
-            : "Tahmin kaydedilemedi, geri alındı: " + (sonuc.error || "bilinmeyen hata"),
+            : "Tahmin kaydedilemedi, geri alındı: " +
+              (sonuc.error || "bilinmeyen hata"),
       });
       return;
     }
@@ -610,13 +599,6 @@ export function MatchPredictionCard({
       )
     );
 
-    // FAZ 2: puanı SUNUCU hesaplar ve atomik yazar
-    // (claim_prediction_reward_rpc — 20261201190000_puanlama_sunucu_tarafi.sql).
-    // Kaldırılan üç kusur:
-    //   1) puanı tarayıcı hesaplıyordu → saldırgan istediği puanı gönderebilirdi
-    //   2) skill_points "oku + ekle" ile yazılıyordu → eşzamanlı iki işlemde
-    //      puan kayboluyordu (lost update); artık SQL tarafında tek atomik ifade
-    //   3) satır sahibinin kim olduğu hiç kontrol edilmiyordu
     const sonuc = await sporcuIstem("odul-talep", { predictionId: pred.id });
 
     if (!sonuc.ok) {
@@ -624,9 +606,6 @@ export function MatchPredictionCard({
       setClaimingId(null);
       setFeedback({
         ok: false,
-        // UYARI: buraya kendi önekinizi ("Ödül aktarılamadı: " + ...) eklemeyin —
-        // uç zaten kullanıcıya dönülecek mesajı koda göre üretiyor; çift etiket
-        // ekranlarda "Ödül aktarılamadı: Ödül aktarılamadı." olarak göründü.
         text:
           sonuc.durum === 401
             ? OTURUM_YOK_MESAJI
@@ -673,19 +652,19 @@ export function MatchPredictionCard({
       <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
         <div className="space-y-0.5 min-w-0 flex-1">
           <span className="k-koz text-[10px] text-[var(--brand-red)] block">
-            Çorum İkbal Spor Kulübü • Tüm Yaş Grupları Açık
+            Çorum İkbal Spor Kulübü • Haftalık Tahmin (Pzt–Paz)
           </span>
           <h2 className="k-posta text-lg sm:text-2xl text-[var(--text-primary)] break-words">
             Maç Skor &amp; Golcü Tahmini
           </h2>
           <p className="text-xs text-[var(--text-secondary)]">
-            Sonuç +3p • Tek takım golü +1p (iki takım skoru +2p) • Golcü 1x/2x/3x
-            (çok ve son haftalarda gol atan 1x). Puanlar maç sonucu açıklanınca
-            verilir.
+            Yalnızca bu haftanın (Pazartesi–Pazar) maçları listelenir; her
+            Pazartesi 00:00&apos;da otomatik yenilenir. Sonuç +3p • Tek takım
+            golü +1p (iki takım skoru +2p) • Golcü 1x/2x/3x.
           </p>
         </div>
         <span className="k-etiket k-etiket--lacivert shrink-0">
-          Aktif: {activeMatches.length} • Geçmiş: {pastMatches.length}
+          Bu Hafta: {weeklyMatches.length} Maç
         </span>
       </div>
 
@@ -699,7 +678,7 @@ export function MatchPredictionCard({
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 min-w-0">
           <div className="col-span-2 min-w-0">
             <label className="k-koz text-[10px] block mb-1.5">
-              Maç Seçimi (Tüm Yaş Grupları)
+              Haftanın Maçları (Pazartesi – Pazar)
             </label>
             <select
               value={selectedMatch?.id || ""}
@@ -709,10 +688,10 @@ export function MatchPredictionCard({
               }}
               className="k-alan font-bold min-h-[42px]"
             >
-              {activeMatches.length === 0 ? (
-                <option value="">Şu an 24 saat içinde aktif maç yok</option>
+              {weeklyMatches.length === 0 ? (
+                <option value="">Bu hafta (Pzt–Paz) tahmin yapılacak maç yok</option>
               ) : (
-                activeMatches.map((m) => (
+                weeklyMatches.map((m) => (
                   <option key={m.id} value={m.id}>
                     [{m.age_group || "Genel"}] {m.title}
                     {m.event_date ? ` • ${formatMatchDateShort(m.event_date)}` : ""}

@@ -68,6 +68,8 @@ export function TrainingsTab({
   const azaltilmis = useReducedMotion();
   const defaultCoachId = role === "coach" && activeCoach ? activeCoach.id : "";
 
+  const [trainingTabOpen, setTrainingTabOpen] = useState(false);
+
   const [trainingForm, setTrainingForm] = useState({
     id: "",
     title: "",
@@ -288,22 +290,41 @@ export function TrainingsTab({
         created_at: new Date().toISOString(),
       });
 
-      const selectedGroupsOnly = trainingForm.age_groups.filter(
-        (g) => g && g !== "Tümü"
-      );
+      const pushGroups = trainingForm.age_groups.includes("Tümü")
+        ? ["Tümü"]
+        : trainingForm.age_groups.filter((g) => g);
       const pushRes =
-        selectedGroupsOnly.length > 0
+        pushGroups.length > 0
           ? await sendPushViaApi(
-              selectedGroupsOnly,
+              pushGroups,
               "Antrenman Programı Güncellendi",
               `${groupLabel} • ${whenText}`
             )
-          : { sentCount: 0, error: undefined };
+          : null;
 
       setLastWaBroadcast({ message: fullMsg, targetPlayers });
-      onFeedback(
-        `Antrenman kaydedildi ve yalnızca seçili gruba (${groupLabel}) bildirim gönderildi (${pushRes.sentCount} telefon).`
-      );
+      if (!pushRes) {
+        onFeedback(
+          "Antrenman kaydedildi; grup seçilmediği (yalnız bireysel oyuncu çağrıldığı) için push bildirimi gönderilmedi."
+        );
+      } else if (pushRes.error) {
+        onFeedback(
+          `Antrenman kaydedildi; ancak bildirim gönderilemedi: ${pushRes.error}`
+        );
+      } else {
+        const sayim = [`${pushRes.sentCount}/${pushRes.total} cihaz`];
+        if (pushRes.failed > 0) sayim.push(`${pushRes.failed} başarısız`);
+        if (pushRes.rejected > 0) sayim.push(`${pushRes.rejected} reddedildi`);
+        onFeedback(
+          `Antrenman kaydedildi ve ${
+            pushGroups.includes("Tümü")
+              ? "tüm gruplara"
+              : `seçili gruba (${groupLabel})`
+          } bildirim: ${sayim.join(" · ")}.${
+            pushRes.uyari ? ` Uyarı: ${pushRes.uyari}` : ""
+          }`
+        );
+      }
       setTrainingForm({
         id: "",
         title: "",
@@ -328,6 +349,7 @@ export function TrainingsTab({
     const matchedFacility = FACILITY_OPTIONS.find(
       (f) => f.location === tr.location || f.label === tr.location
     );
+    setTrainingTabOpen(true);
     setTrainingForm({
       id: tr.id,
       title: tr.title,
@@ -372,23 +394,39 @@ export function TrainingsTab({
 
   return (
     <div className="space-y-6 text-[var(--text-primary)] tabular-nums">
-      <form
-        onSubmit={saveTraining}
-        className="k-artik p-5 sm:p-6 space-y-4"
-      >
-        <div className="flex flex-wrap justify-between items-center gap-2">
-          <div className="space-y-0.5">
-            <span className="k-koz text-[10px] block">İDMAN PLANLAMA</span>
-            <h2 className="k-posta text-lg sm:text-xl text-[var(--text-primary)]">
-              {trainingForm.id
-                ? "Antrenman Düzenle"
-                : "Toplu / Ekstra Antrenman Ekle"}
-            </h2>
-          </div>
+      <div className="k-artik !border-l-4 !border-l-[var(--brand-red)] p-5 sm:p-6">
+        <div className="flex flex-wrap justify-between items-center gap-3">
+          <button
+            type="button"
+            aria-expanded={trainingTabOpen}
+            onClick={() => setTrainingTabOpen((prev) => !prev)}
+            className="flex-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left cursor-pointer"
+          >
+            <div className="space-y-0.5">
+              <span className="k-koz text-[10px] !text-[var(--brand-red)] block">
+                İDMAN PLANLAMA • SEKMELİ FORM
+              </span>
+              <h2 className="k-posta text-lg sm:text-xl text-[var(--text-primary)]">
+                {trainingForm.id
+                  ? "Antrenman Düzenle"
+                  : "Toplu / Ekstra Antrenman Ekle"}
+              </h2>
+              <p className="text-xs text-[var(--text-secondary)]">
+                {trainingTabOpen
+                  ? "Sekme açık — antrenman grubu, gün/saat ve saha bilgilerini düzenleyebilirsiniz."
+                  : "Antrenman ekleme formunu açmak için kutuya tıklayın."}
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-[var(--brand-navy)] text-white text-xs font-black shrink-0 self-start sm:self-center">
+              <span className="w-2 h-2 rounded-full bg-amber-300" />
+              {trainingTabOpen ? "Sekmeyi Kapat" : "Form Sekmesini Aç"}
+            </span>
+          </button>
+
           {trainingForm.id && (
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
                 setTrainingForm({
                   id: "",
                   title: "",
@@ -402,241 +440,273 @@ export function TrainingsTab({
                   coach_id: defaultCoachId,
                   extra_player_ids: [],
                   notes: "",
-                })
-              }
-              className="k-buton k-buton--hayalet !py-1.5 !px-3 !text-xs"
+                });
+                setTrainingTabOpen(false);
+              }}
+              className="k-buton k-buton--hayalet !py-1.5 !px-3 !text-xs shrink-0"
             >
               Düzenlemeyi İptal Et
             </button>
           )}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-          <select
-            value={trainingForm.training_type}
-            onChange={(e) =>
-              setTrainingForm({
-                ...trainingForm,
-                training_type: e.target.value as "duzenli" | "ekstra",
-              })
-            }
-            className="k-alan font-bold"
-          >
-            <option value="duzenli">Düzenli Haftalık Antrenman</option>
-            <option value="ekstra">Ekstra Antrenman / Özel Çalışma</option>
-          </select>
-          <input
-            placeholder="Başlık (Örn: Minikler Taktik İdman)"
-            value={trainingForm.title}
-            onChange={(e) =>
-              setTrainingForm({ ...trainingForm, title: e.target.value })
-            }
-            className="k-alan font-semibold"
-          />
-          <select
-            value={trainingForm.coach_id}
-            onChange={(e) =>
-              setTrainingForm({ ...trainingForm, coach_id: e.target.value })
-            }
-            className="k-alan font-bold"
-          >
-            <option value="">-- Çalıştıracak Antrenörü Seç --</option>
-            {coaches
-              .filter((c) => c.is_active)
-              .map((c) => (
-                <option key={c.id} value={c.id}>
-                  Antrenör: {c.full_name}
-                </option>
-              ))}
-          </select>
-          <select
-            value={trainingForm.location}
-            onChange={(e) =>
-              setTrainingForm({
-                ...trainingForm,
-                location: e.target.value,
-              })
-            }
-            aria-label="Antrenman Adresini Seçin"
-            className="k-alan font-bold"
-          >
-            {FACILITY_OPTIONS.map((fac) => (
-              <option key={fac.label} value={fac.location}>
-                Adres: {fac.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="text-xs text-[var(--text-secondary)] flex items-center gap-2">
-          <span>Konum Haritası:</span>
-          <a
-            href={buildMapsUrl(trainingForm.location)}
-            target="_blank"
-            rel="noreferrer"
-            className="k-altcizgi text-[var(--brand-ink)] font-extrabold"
-          >
-            Google Maps&apos;te Aç →
-          </a>
-        </div>
-
-        <div className="space-y-1.5">
-          <span className="k-koz text-[10px] block">HEDEF YAŞ GRUPLARI</span>
-          <div className="flex flex-wrap gap-1.5">
-            {AGE_GROUPS.map((g) => {
-              const checked = trainingForm.age_groups.includes(g);
-              return (
-                <motion.button
-                  whileTap={{ scale: 0.96 }}
-                  type="button"
-                  key={g}
-                  onClick={() =>
+        <AnimatePresence initial={false}>
+          {trainingTabOpen && (
+            <motion.form
+              onSubmit={saveTraining}
+              initial={
+                azaltilmis ? false : { opacity: 0, height: 0, marginTop: 0 }
+              }
+              animate={{ opacity: 1, height: "auto", marginTop: 16 }}
+              exit={
+                azaltilmis
+                  ? undefined
+                  : { opacity: 0, height: 0, marginTop: 0 }
+              }
+              transition={SPRING.yumusak}
+              className="overflow-hidden space-y-4 pt-4 border-t border-[var(--border-subtle)]"
+            >
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                <select
+                  value={trainingForm.training_type}
+                  onChange={(e) =>
                     setTrainingForm({
                       ...trainingForm,
-                      age_groups: checked
-                        ? trainingForm.age_groups.filter((x) => x !== g)
-                        : [...trainingForm.age_groups, g],
+                      training_type: e.target.value as "duzenli" | "ekstra",
                     })
                   }
-                  className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer transition ${
-                    checked
-                      ? "bg-[var(--brand-navy)] text-white border-[var(--brand-navy)] shadow-2xs"
-                      : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]"
-                  }`}
+                  className="k-alan font-bold"
                 >
-                  {g === "Çorum Süper Amatör Ligi" ? "SAL" : g}
-                </motion.button>
-              );
-            })}
-          </div>
-        </div>
+                  <option value="duzenli">Düzenli Haftalık Antrenman</option>
+                  <option value="ekstra">Ekstra Antrenman / Özel Çalışma</option>
+                </select>
+                <input
+                  placeholder="Başlık (Örn: Minikler Taktik İdman)"
+                  value={trainingForm.title}
+                  onChange={(e) =>
+                    setTrainingForm({ ...trainingForm, title: e.target.value })
+                  }
+                  className="k-alan font-semibold"
+                />
+                <select
+                  value={trainingForm.coach_id}
+                  onChange={(e) =>
+                    setTrainingForm({ ...trainingForm, coach_id: e.target.value })
+                  }
+                  className="k-alan font-bold"
+                >
+                  <option value="">-- Çalıştıracak Antrenörü Seç --</option>
+                  {coaches
+                    .filter((c) => c.is_active)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        Antrenör: {c.full_name}
+                      </option>
+                    ))}
+                </select>
+                <select
+                  value={trainingForm.location}
+                  onChange={(e) =>
+                    setTrainingForm({
+                      ...trainingForm,
+                      location: e.target.value,
+                    })
+                  }
+                  aria-label="Antrenman Adresini Seçin"
+                  className="k-alan font-bold"
+                >
+                  {FACILITY_OPTIONS.map((fac) => (
+                    <option key={fac.label} value={fac.location}>
+                      Adres: {fac.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-center">
-          {trainingForm.training_type === "duzenli" ? (
-            <div className="md:col-span-2 flex flex-wrap gap-1.5">
-              {DAYS_OF_WEEK.map((d) => {
-                const checked = trainingForm.selected_days.includes(d);
-                return (
-                  <motion.button
-                    whileTap={{ scale: 0.96 }}
-                    type="button"
-                    key={d}
-                    onClick={() =>
+              <div className="text-xs text-[var(--text-secondary)] flex items-center gap-2">
+                <span>Konum Haritası:</span>
+                <a
+                  href={buildMapsUrl(trainingForm.location)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="k-altcizgi text-[var(--brand-ink)] font-extrabold"
+                >
+                  Google Maps&apos;te Aç →
+                </a>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="k-koz text-[10px] block">
+                  HEDEF YAŞ GRUPLARI
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {AGE_GROUPS.map((g) => {
+                    const checked = trainingForm.age_groups.includes(g);
+                    return (
+                      <motion.button
+                        whileTap={{ scale: 0.96 }}
+                        type="button"
+                        key={g}
+                        onClick={() =>
+                          setTrainingForm({
+                            ...trainingForm,
+                            age_groups: checked
+                              ? trainingForm.age_groups.filter((x) => x !== g)
+                              : [...trainingForm.age_groups, g],
+                          })
+                        }
+                        className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer transition ${
+                          checked
+                            ? "bg-[var(--brand-navy)] text-white border-[var(--brand-navy)] shadow-2xs"
+                            : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {g === "Çorum Süper Amatör Ligi" ? "SAL" : g}
+                      </motion.button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-center">
+                {trainingForm.training_type === "duzenli" ? (
+                  <div className="md:col-span-2 flex flex-wrap gap-1.5">
+                    {DAYS_OF_WEEK.map((d) => {
+                      const checked = trainingForm.selected_days.includes(d);
+                      return (
+                        <motion.button
+                          whileTap={{ scale: 0.96 }}
+                          type="button"
+                          key={d}
+                          onClick={() =>
+                            setTrainingForm({
+                              ...trainingForm,
+                              selected_days: trainingForm.id
+                                ? [d]
+                                : checked
+                                ? trainingForm.selected_days.filter(
+                                    (x) => x !== d
+                                  )
+                                : [...trainingForm.selected_days, d],
+                            })
+                          }
+                          className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer transition ${
+                            checked
+                              ? "bg-[var(--brand-red)] text-white border-[var(--brand-red)] shadow-2xs"
+                              : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]"
+                          }`}
+                        >
+                          {d}
+                        </motion.button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <input
+                    type="date"
+                    required
+                    value={trainingForm.training_date}
+                    onChange={(e) =>
                       setTrainingForm({
                         ...trainingForm,
-                        selected_days: trainingForm.id
-                          ? [d]
-                          : checked
-                          ? trainingForm.selected_days.filter((x) => x !== d)
-                          : [...trainingForm.selected_days, d],
+                        training_date: e.target.value,
                       })
                     }
-                    className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer transition ${
-                      checked
-                        ? "bg-[var(--brand-red)] text-white border-[var(--brand-red)] shadow-2xs"
-                        : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    {d}
-                  </motion.button>
-                );
-              })}
-            </div>
-          ) : (
-            <input
-              type="date"
-              required
-              value={trainingForm.training_date}
-              onChange={(e) =>
-                setTrainingForm({
-                  ...trainingForm,
-                  training_date: e.target.value,
-                })
-              }
-              className="md:col-span-2 k-alan font-bold"
-            />
+                    className="md:col-span-2 k-alan font-bold"
+                  />
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="time"
+                    required
+                    value={trainingForm.start_time}
+                    onChange={(e) =>
+                      setTrainingForm({
+                        ...trainingForm,
+                        start_time: e.target.value,
+                      })
+                    }
+                    className="k-alan font-bold text-center"
+                  />
+                  <input
+                    type="time"
+                    value={trainingForm.end_time}
+                    onChange={(e) =>
+                      setTrainingForm({
+                        ...trainingForm,
+                        end_time: e.target.value,
+                      })
+                    }
+                    className="k-alan font-bold text-center"
+                  />
+                </div>
+              </div>
+
+              <div className="bg-[var(--bg-subtle)] p-4 rounded-2xl border border-[var(--border-subtle)] space-y-2.5">
+                <label className="k-koz text-[10px] block">
+                  Grup Dışından Bireysel Oyuncu Ekle (Seçili:{" "}
+                  {trainingForm.extra_player_ids.length})
+                </label>
+                <input
+                  placeholder="Oyuncu ismi ara..."
+                  value={extraPlayerSearch}
+                  onChange={(e) => setExtraPlayerSearch(e.target.value)}
+                  className="k-alan w-full md:w-72 !py-1.5 text-xs"
+                />
+                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pt-1">
+                  {players
+                    .filter((p) =>
+                      p.full_name
+                        .toLowerCase()
+                        .includes(extraPlayerSearch.toLowerCase())
+                    )
+                    .slice(0, 30)
+                    .map((p) => {
+                      const selected = trainingForm.extra_player_ids.includes(
+                        p.id
+                      );
+                      return (
+                        <button
+                          type="button"
+                          key={p.id}
+                          onClick={() =>
+                            setTrainingForm({
+                              ...trainingForm,
+                              extra_player_ids: selected
+                                ? trainingForm.extra_player_ids.filter(
+                                    (id) => id !== p.id
+                                  )
+                                : [...trainingForm.extra_player_ids, p.id],
+                            })
+                          }
+                          className={`px-3 py-1 rounded-full text-xs font-bold border cursor-pointer transition ${
+                            selected
+                              ? "bg-emerald-600 text-white border-emerald-600 shadow-2xs"
+                              : "bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--brand-navy)]"
+                          }`}
+                        >
+                          {selected ? "✓ " : "+ "}
+                          {p.full_name} ({p.age_group})
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+
+              <motion.button
+                whileTap={{ scale: 0.98 }}
+                type="submit"
+                disabled={saving}
+                className="k-buton k-buton--lacivert !px-6 !py-3"
+              >
+                {saving
+                  ? "Kaydediliyor..."
+                  : "Antrenmanı Kaydet & Seçili Gruba Bildir"}
+              </motion.button>
+            </motion.form>
           )}
-          <div className="grid grid-cols-2 gap-2">
-            <input
-              type="time"
-              required
-              value={trainingForm.start_time}
-              onChange={(e) =>
-                setTrainingForm({ ...trainingForm, start_time: e.target.value })
-              }
-              className="k-alan font-bold text-center"
-            />
-            <input
-              type="time"
-              value={trainingForm.end_time}
-              onChange={(e) =>
-                setTrainingForm({ ...trainingForm, end_time: e.target.value })
-              }
-              className="k-alan font-bold text-center"
-            />
-          </div>
-        </div>
-
-        <div className="bg-[var(--bg-subtle)] p-4 rounded-2xl border border-[var(--border-subtle)] space-y-2.5">
-          <label className="k-koz text-[10px] block">
-            Grup Dışından Bireysel Oyuncu Ekle (Seçili:{" "}
-            {trainingForm.extra_player_ids.length})
-          </label>
-          <input
-            placeholder="Oyuncu ismi ara..."
-            value={extraPlayerSearch}
-            onChange={(e) => setExtraPlayerSearch(e.target.value)}
-            className="k-alan w-full md:w-72 !py-1.5 text-xs"
-          />
-          <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pt-1">
-            {players
-              .filter((p) =>
-                p.full_name
-                  .toLowerCase()
-                  .includes(extraPlayerSearch.toLowerCase())
-              )
-              .slice(0, 30)
-              .map((p) => {
-                const selected = trainingForm.extra_player_ids.includes(p.id);
-                return (
-                  <button
-                    type="button"
-                    key={p.id}
-                    onClick={() =>
-                      setTrainingForm({
-                        ...trainingForm,
-                        extra_player_ids: selected
-                          ? trainingForm.extra_player_ids.filter(
-                              (id) => id !== p.id
-                            )
-                          : [...trainingForm.extra_player_ids, p.id],
-                      })
-                    }
-                    className={`px-3 py-1 rounded-full text-xs font-bold border cursor-pointer transition ${
-                      selected
-                        ? "bg-emerald-600 text-white border-emerald-600 shadow-2xs"
-                        : "bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--brand-navy)]"
-                    }`}
-                  >
-                    {selected ? "✓ " : "+ "}
-                    {p.full_name} ({p.age_group})
-                  </button>
-                );
-              })}
-          </div>
-        </div>
-
-        <motion.button
-          whileTap={{ scale: 0.98 }}
-          type="submit"
-          disabled={saving}
-          className="k-buton k-buton--lacivert !px-6 !py-3"
-        >
-          {saving
-            ? "Kaydediliyor..."
-            : "Antrenmanı Kaydet & Seçili Gruba Bildir"}
-        </motion.button>
-      </form>
+        </AnimatePresence>
+      </div>
 
       <AnimatePresence>
         {lastWaBroadcast && (

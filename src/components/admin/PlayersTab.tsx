@@ -41,6 +41,7 @@ export function PlayersTab({
   const { onay } = useOnay();
   const azaltilmis = useReducedMotion();
 
+  const [addPlayerTabOpen, setAddPlayerTabOpen] = useState(false);
   const [playerSearch, setPlayerSearch] = useState("");
   const [selectedGroupFilter, setSelectedGroupFilter] = useState<string>("Tümü");
   const [pointStep, setPointStep] = useState<number>(5);
@@ -267,9 +268,6 @@ export function PlayersTab({
     const autoCode =
       newPlayer.player_code.trim().toUpperCase() ||
       `IKB-${Math.floor(1000 + Math.random() * 9000)}`;
-    // PIN veli telefonunun son 4 hanesinden türetilmiyor: telefon numarası
-    // okunabildiği için bu kural hesap devralmayı bedava kılıyordu.
-    // Boş bırakılırsa kriptografik rastgele 6 haneli PIN üretilir.
     const autoPin =
       newPlayer.player_pin.trim() ||
       String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
@@ -321,8 +319,6 @@ export function PlayersTab({
       `${cleanName} (${ageGroup}) eklendi. ID: ${autoCode} | Şifre: ${autoPin} | 20 Puan`
     );
 
-    // PIN burada yazılmıyor: FAZ 1.1 ile kimlik bilgileri players tablosundan
-    // ayrıldı. Satır açıldıktan sonra admin_reset_player_pin_rpc ile tanımlanır.
     const { data: eklenen, error } = await supabase
       .from("players")
       .insert({
@@ -430,8 +426,6 @@ export function PlayersTab({
         : null,
       parent_phone: editingPlayer.parent_phone?.trim() || null,
       player_code: editingPlayer.player_code?.trim().toUpperCase() || null,
-      // Boş bırakılırsa PIN DEĞİŞMİYOR (eskiden "1234" varsayılanına düşüp
-      // her düzenlemede PIN'i sıfırlıyordu).
       player_pin: editingPlayer.player_pin?.trim() || null,
       is_representative: isRep,
       license_no: cleanLicense,
@@ -467,8 +461,6 @@ export function PlayersTab({
         jersey_number: updatedRecord.jersey_number,
         parent_phone: updatedRecord.parent_phone,
         player_code: updatedRecord.player_code,
-        // player_pin bilinçli olarak burada YOK: kolon yazma yetkisi istemciden
-        // alındı; PIN değişimi aşağıda admin_reset_player_pin_rpc ile yapılır.
         is_representative: isRep,
         license_no: cleanLicense,
         bound_device_id: updatedRecord.bound_device_id,
@@ -517,6 +509,8 @@ export function PlayersTab({
     await onLogActivity("Oyuncu Silme", `${name} kadrodan silindi.`);
   }
 
+  void defaultPinFromPhone;
+
   return (
     <div className="space-y-6 text-[var(--text-primary)] tabular-nums min-w-0">
       <AnimatePresence>
@@ -540,154 +534,203 @@ export function PlayersTab({
       </AnimatePresence>
 
       {role === "admin" && (
-        <form onSubmit={addPlayer} className="k-artik p-4 sm:p-6 space-y-4 min-w-0">
-          <div className="space-y-0.5">
-            <span className="k-koz text-[10px] block">KADRO KAYDI</span>
-            <h2 className="k-posta text-lg sm:text-xl text-[var(--text-primary)]">
-              Yeni Oyuncu Ekle (Ön Yüklü 20 Puan)
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-center">
-            <input
-              required
-              placeholder="Ad Soyad"
-              value={newPlayer.full_name}
-              onChange={(e) =>
-                setNewPlayer({ ...newPlayer, full_name: e.target.value })
-              }
-              className="k-alan font-semibold min-h-[42px]"
-            />
-
-            <input
-              type="text"
-              inputMode="numeric"
-              required
-              aria-label="Doğum Tarihi (gg.aa.yyy)"
-              placeholder="gg.aa.yyy"
-              value={
-                newPlayer.birth_date
-                  ? newPlayer.birth_date.split("-").reverse().join(".")
-                  : ""
-              }
-              onFocus={(e) => {
-                e.currentTarget.type = "date";
-              }}
-              onBlur={(e) => {
-                if (!e.currentTarget.value) {
-                  e.currentTarget.type = "text";
-                }
-              }}
-              onChange={(e) => {
-                const val = e.target.value;
-                if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
-                  setNewPlayer({ ...newPlayer, birth_date: val });
-                  return;
-                }
-                const digits = val.replace(/\D/g, "").slice(0, 8);
-                let formatted = digits;
-                if (digits.length > 4) {
-                  formatted = `${digits.slice(0, 2)}.${digits.slice(2, 4)}.${digits.slice(4)}`;
-                } else if (digits.length > 2) {
-                  formatted = `${digits.slice(0, 2)}.${digits.slice(2)}`;
-                }
-                const parts = formatted.split(".");
-                if (parts.length === 3 && parts[2].length === 4) {
-                  const isoDate = `${parts[2]}-${parts[1].padStart(2, "0")}-${parts[0].padStart(2, "0")}`;
-                  setNewPlayer({ ...newPlayer, birth_date: isoDate });
-                } else if (!formatted) {
-                  setNewPlayer({ ...newPlayer, birth_date: "" });
-                }
-              }}
-              className="k-alan font-semibold min-h-[42px]"
-            />
-
-            <select
-              value={newPlayer.secondary_age_group}
-              onChange={(e) =>
-                setNewPlayer({
-                  ...newPlayer,
-                  secondary_age_group: e.target.value,
-                })
-              }
-              className="k-alan font-semibold min-h-[42px]"
-            >
-              <option value="">İkinci Kategori (Opsiyonel)</option>
-              {AGE_GROUPS.map((g) => (
-                <option key={g} value={g}>
-                  + {g} Bildirimi
-                </option>
-              ))}
-            </select>
-            <input
-              placeholder="Veli Telefon (05xx...)"
-              value={newPlayer.parent_phone}
-              onChange={(e) =>
-                setNewPlayer({ ...newPlayer, parent_phone: e.target.value })
-              }
-              className="k-alan font-semibold min-h-[42px]"
-            />
-            <select
-              value={newPlayer.position}
-              onChange={(e) =>
-                setNewPlayer({ ...newPlayer, position: e.target.value })
-              }
-              className="k-alan font-semibold min-h-[42px]"
-            >
-              {POSITIONS.map((pos) => (
-                <option key={pos} value={pos}>
-                  {pos}
-                </option>
-              ))}
-            </select>
-            <input
-              type="number"
-              placeholder="Forma No"
-              value={newPlayer.jersey_number}
-              onChange={(e) =>
-                setNewPlayer({ ...newPlayer, jersey_number: e.target.value })
-              }
-              className="k-alan font-semibold min-h-[42px]"
-            />
-            <input
-              placeholder="Lisans No (Opsiyonel)"
-              value={newPlayer.license_no}
-              onChange={(e) =>
-                setNewPlayer({ ...newPlayer, license_no: e.target.value })
-              }
-              className="k-alan font-semibold min-h-[42px]"
-            />
-            <input
-              placeholder="Özel ID (Boşsa IKB-XXXX)"
-              value={newPlayer.player_code}
-              onChange={(e) =>
-                setNewPlayer({ ...newPlayer, player_code: e.target.value })
-              }
-              className="k-alan uppercase font-mono font-bold min-h-[42px]"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-center">
-            <input
-              placeholder="Şifre (Boşsa Tel Son 4)"
-              value={newPlayer.player_pin}
-              onChange={(e) =>
-                setNewPlayer({ ...newPlayer, player_pin: e.target.value })
-              }
-              className="k-alan font-semibold min-h-[42px]"
-            />
-            <div className="md:col-span-3 flex justify-end">
-              <motion.button
-                whileTap={{ scale: 0.97 }}
-                type="submit"
-                disabled={addingPlayer}
-                className="k-buton k-buton--kirmizi w-full sm:w-auto min-h-[42px] !px-6 !py-2.5"
-              >
-                {addingPlayer ? "Ekleniyor..." : "+ Oyuncu Ekle"}
-              </motion.button>
+        <div className="k-artik !border-l-4 !border-l-[var(--brand-red)] p-4 sm:p-6 min-w-0">
+          <button
+            type="button"
+            aria-expanded={addPlayerTabOpen}
+            onClick={() => setAddPlayerTabOpen((prev) => !prev)}
+            className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left cursor-pointer"
+          >
+            <div className="space-y-0.5">
+              <span className="k-koz text-[10px] !text-[var(--brand-red)] block">
+                KADRO KAYDI • SEKMELİ FORM
+              </span>
+              <h2 className="k-posta text-lg sm:text-xl text-[var(--text-primary)]">
+                Yeni Oyuncu Ekle (Ön Yüklü 20 Puan)
+              </h2>
+              <p className="text-xs text-[var(--text-secondary)]">
+                {addPlayerTabOpen
+                  ? "Sekme açık — yeni oyuncu bilgilerini girip kadroya ekleyebilirsiniz."
+                  : "Yeni oyuncu ekleme formunu açmak için kutuya tıklayın."}
+              </p>
             </div>
-          </div>
-        </form>
+            <span className="inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-[var(--brand-navy)] text-white text-xs font-black shrink-0 self-start sm:self-center">
+              <span className="w-2 h-2 rounded-full bg-amber-300" />
+              {addPlayerTabOpen ? "Sekmeyi Kapat" : "Form Sekmesini Aç"}
+            </span>
+          </button>
+
+          <AnimatePresence initial={false}>
+            {addPlayerTabOpen && (
+              <motion.form
+                onSubmit={addPlayer}
+                initial={
+                  azaltilmis ? false : { opacity: 0, height: 0, marginTop: 0 }
+                }
+                animate={{ opacity: 1, height: "auto", marginTop: 16 }}
+                exit={
+                  azaltilmis
+                    ? undefined
+                    : { opacity: 0, height: 0, marginTop: 0 }
+                }
+                transition={SPRING.yumusak}
+                className="overflow-hidden space-y-4 pt-4 border-t border-[var(--border-subtle)]"
+              >
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-center">
+                  <input
+                    required
+                    placeholder="Ad Soyad"
+                    value={newPlayer.full_name}
+                    onChange={(e) =>
+                      setNewPlayer({ ...newPlayer, full_name: e.target.value })
+                    }
+                    className="k-alan font-semibold min-h-[42px]"
+                  />
+
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    aria-label="Doğum Tarihi (gg.aa.yyy)"
+                    placeholder="gg.aa.yyy"
+                    value={
+                      newPlayer.birth_date
+                        ? newPlayer.birth_date.split("-").reverse().join(".")
+                        : ""
+                    }
+                    onFocus={(e) => {
+                      e.currentTarget.type = "date";
+                    }}
+                    onBlur={(e) => {
+                      if (!e.currentTarget.value) {
+                        e.currentTarget.type = "text";
+                      }
+                    }}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+                        setNewPlayer({ ...newPlayer, birth_date: val });
+                        return;
+                      }
+                      const digits = val.replace(/\D/g, "").slice(0, 8);
+                      let formatted = digits;
+                      if (digits.length > 4) {
+                        formatted = `${digits.slice(0, 2)}.${digits.slice(
+                          2,
+                          4
+                        )}.${digits.slice(4)}`;
+                      } else if (digits.length > 2) {
+                        formatted = `${digits.slice(0, 2)}.${digits.slice(2)}`;
+                      }
+                      const parts = formatted.split(".");
+                      if (parts.length === 3 && parts[2].length === 4) {
+                        const isoDate = `${parts[2]}-${parts[1].padStart(
+                          2,
+                          "0"
+                        )}-${parts[0].padStart(2, "0")}`;
+                        setNewPlayer({ ...newPlayer, birth_date: isoDate });
+                      } else if (!formatted) {
+                        setNewPlayer({ ...newPlayer, birth_date: "" });
+                      }
+                    }}
+                    className="k-alan font-semibold min-h-[42px]"
+                  />
+
+                  <select
+                    value={newPlayer.secondary_age_group}
+                    onChange={(e) =>
+                      setNewPlayer({
+                        ...newPlayer,
+                        secondary_age_group: e.target.value,
+                      })
+                    }
+                    className="k-alan font-semibold min-h-[42px]"
+                  >
+                    <option value="">İkinci Kategori (Opsiyonel)</option>
+                    {AGE_GROUPS.map((g) => (
+                      <option key={g} value={g}>
+                        + {g} Bildirimi
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    placeholder="Veli Telefon (05xx...)"
+                    value={newPlayer.parent_phone}
+                    onChange={(e) =>
+                      setNewPlayer({
+                        ...newPlayer,
+                        parent_phone: e.target.value,
+                      })
+                    }
+                    className="k-alan font-semibold min-h-[42px]"
+                  />
+                  <select
+                    value={newPlayer.position}
+                    onChange={(e) =>
+                      setNewPlayer({ ...newPlayer, position: e.target.value })
+                    }
+                    className="k-alan font-semibold min-h-[42px]"
+                  >
+                    {POSITIONS.map((pos) => (
+                      <option key={pos} value={pos}>
+                        {pos}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    placeholder="Forma No"
+                    value={newPlayer.jersey_number}
+                    onChange={(e) =>
+                      setNewPlayer({
+                        ...newPlayer,
+                        jersey_number: e.target.value,
+                      })
+                    }
+                    className="k-alan font-semibold min-h-[42px]"
+                  />
+                  <input
+                    placeholder="Lisans No (Opsiyonel)"
+                    value={newPlayer.license_no}
+                    onChange={(e) =>
+                      setNewPlayer({ ...newPlayer, license_no: e.target.value })
+                    }
+                    className="k-alan font-semibold min-h-[42px]"
+                  />
+                  <input
+                    placeholder="Özel ID (Boşsa IKB-XXXX)"
+                    value={newPlayer.player_code}
+                    onChange={(e) =>
+                      setNewPlayer({ ...newPlayer, player_code: e.target.value })
+                    }
+                    className="k-alan uppercase font-mono font-bold min-h-[42px]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-center">
+                  <input
+                    placeholder="Şifre (Boşsa Otomatik 6 Hane)"
+                    value={newPlayer.player_pin}
+                    onChange={(e) =>
+                      setNewPlayer({ ...newPlayer, player_pin: e.target.value })
+                    }
+                    className="k-alan font-semibold min-h-[42px]"
+                  />
+                  <div className="md:col-span-3 flex justify-end">
+                    <motion.button
+                      whileTap={{ scale: 0.97 }}
+                      type="submit"
+                      disabled={addingPlayer}
+                      className="k-buton k-buton--kirmizi w-full sm:w-auto min-h-[42px] !px-6 !py-2.5"
+                    >
+                      {addingPlayer ? "Ekleniyor..." : "+ Oyuncu Ekle"}
+                    </motion.button>
+                  </div>
+                </div>
+              </motion.form>
+            )}
+          </AnimatePresence>
+        </div>
       )}
 
       <div className="k-artik p-4 sm:p-6 space-y-5 min-w-0">

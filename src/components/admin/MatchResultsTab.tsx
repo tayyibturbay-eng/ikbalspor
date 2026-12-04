@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
+import { isDateInCurrentWeek } from "@/lib/club-utils";
 import { Player, TaskAssignment } from "@/types/club";
 import { EASE, SPRING } from "@/lib/motion";
 
@@ -58,6 +59,7 @@ export function MatchResultsTab({
   const [finalizedMatchIds, setFinalizedMatchIds] = useState<Set<string>>(
     () => new Set()
   );
+  const [onlyCurrentWeek, setOnlyCurrentWeek] = useState<boolean>(true);
   const [onlyUnscoredMatches, setOnlyUnscoredMatches] = useState<boolean>(true);
 
   useEffect(() => {
@@ -92,8 +94,13 @@ export function MatchResultsTab({
     };
   }, [tasks]);
 
+  const weeklyMatchList = useMemo(() => {
+    if (!onlyCurrentWeek) return matchList;
+    return matchList.filter((m) => isDateInCurrentWeek(m.event_date));
+  }, [matchList, onlyCurrentWeek]);
+
   const visibleMatches = useMemo(() => {
-    const sorted = [...matchList].sort((a, b) => {
+    const sorted = [...weeklyMatchList].sort((a, b) => {
       const aDone = finalizedMatchIds.has(a.id) ? 1 : 0;
       const bDone = finalizedMatchIds.has(b.id) ? 1 : 0;
       if (aDone !== bDone) return aDone - bDone;
@@ -102,7 +109,7 @@ export function MatchResultsTab({
     if (!onlyUnscoredMatches) return sorted;
     const unscored = sorted.filter((m) => !finalizedMatchIds.has(m.id));
     return unscored.length > 0 ? unscored : sorted;
-  }, [matchList, finalizedMatchIds, onlyUnscoredMatches]);
+  }, [weeklyMatchList, finalizedMatchIds, onlyUnscoredMatches]);
 
   const [selectedMatchId, setSelectedMatchId] = useState<string>(
     visibleMatches[0]?.id || matchList[0]?.id || ""
@@ -123,7 +130,6 @@ export function MatchResultsTab({
 
   const activeMatch =
     visibleMatches.find((m) => m.id === selectedMatchId) ||
-    matchList.find((m) => m.id === selectedMatchId) ||
     visibleMatches[0] ||
     null;
 
@@ -496,7 +502,7 @@ export function MatchResultsTab({
       <div className="k-sahne text-white rounded-2xl p-4 flex items-center justify-between gap-3">
         <div className="min-w-0">
           <span className="k-koz text-[10px] text-amber-200 block">
-            SKOR &amp; GOLCÜLER
+            SKOR &amp; GOLCÜLER • HAFTALIK GÖRÜNÜM
           </span>
           <h2 className="k-posta text-lg sm:text-xl text-white truncate">
             Maç Skoru &amp; Golcüler
@@ -515,19 +521,34 @@ export function MatchResultsTab({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => setOnlyUnscoredMatches((prev) => !prev)}
-          className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-extrabold border cursor-pointer transition ${
-            onlyUnscoredMatches
-              ? "bg-[var(--brand-navy)] text-white border-[var(--brand-navy)]"
-              : "bg-[var(--bg-subtle)] text-[var(--text-primary)] border-[var(--border-strong)]"
-          }`}
-        >
-          {onlyUnscoredMatches
-            ? "Skoru Girilmeyen Maçlar Gösteriliyor"
-            : "Tüm Maçlar Gösteriliyor"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setOnlyCurrentWeek((prev) => !prev)}
+            className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-extrabold border cursor-pointer transition ${
+              onlyCurrentWeek
+                ? "bg-[var(--brand-red)] text-white border-[var(--brand-red)]"
+                : "bg-[var(--bg-subtle)] text-[var(--text-primary)] border-[var(--border-strong)]"
+            }`}
+          >
+            {onlyCurrentWeek ? "Bu Haftanın Maçları (Pzt–Paz)" : "Tüm Haftalar"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setOnlyUnscoredMatches((prev) => !prev)}
+            className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-extrabold border cursor-pointer transition ${
+              onlyUnscoredMatches
+                ? "bg-[var(--brand-navy)] text-white border-[var(--brand-navy)]"
+                : "bg-[var(--bg-subtle)] text-[var(--text-primary)] border-[var(--border-strong)]"
+            }`}
+          >
+            {onlyUnscoredMatches
+              ? "Skoru Girilmeyen Maçlar Gösteriliyor"
+              : "Tüm Maçlar Gösteriliyor"}
+          </button>
+        </div>
+
         <span className="text-[11px] font-bold text-[var(--text-muted)]">
           {visibleMatches.length} maç listeleniyor
         </span>
@@ -554,12 +575,16 @@ export function MatchResultsTab({
           onChange={(e) => handleSelectMatch(e.target.value)}
           className="col-span-2 k-alan font-bold min-h-[42px] text-xs sm:text-sm"
         >
-          {visibleMatches.map((m) => (
-            <option key={m.id} value={m.id}>
-              {finalizedMatchIds.has(m.id) ? "✓ " : "○ "}
-              {m.age_group} — {m.title} ({m.event_date?.slice(0, 10)})
-            </option>
-          ))}
+          {visibleMatches.length === 0 ? (
+            <option value="">Bu hafta maç kaydı bulunmuyor</option>
+          ) : (
+            visibleMatches.map((m) => (
+              <option key={m.id} value={m.id}>
+                {finalizedMatchIds.has(m.id) ? "✓ " : "○ "}
+                {m.age_group} — {m.title} ({m.event_date?.slice(0, 10)})
+              </option>
+            ))
+          )}
         </select>
 
         <input
@@ -741,7 +766,7 @@ export function MatchResultsTab({
       <motion.button
         whileTap={{ scale: 0.98 }}
         type="submit"
-        disabled={saving || formLocked}
+        disabled={saving || formLocked || !activeMatch}
         className="k-buton k-buton--kirmizi w-full min-h-[44px] !py-3 !text-xs sm:!text-sm disabled:opacity-50"
       >
         {saving

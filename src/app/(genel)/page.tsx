@@ -32,8 +32,8 @@ const supabase = createClient();
 const CLUB_NAME = "Çorum İkbal Spor";
 
 const HERO_SLOGANLAR = [
-  "ALT YAPI ✦ DİSİPLİN ✦ IŞIK",
-  "MAÇ GÜNÜ SKOR & GOLCU TAHMİNİ",
+  "ALT YAPI ✦ DİSİPLİN ✦ İNANÇ",
+  "MAÇ GÜNÜ SKOR & GOLCÜ TAHMİNİ",
   "QR YOKLAMA ✦ AİDAT ✦ MALZEME",
   "MİNİKLERDEN SAL'A TEK PLATFORM",
   "ÇORUM İKBAL SPOR 2026–2027",
@@ -519,7 +519,6 @@ export default function HomePage() {
     <div className="space-y-10">
       {/* 1. HERO — katmanlı k-sahne kompozisyonu */}
       <section className="k-sahne text-white rounded-3xl border-b-4 border-[var(--brand-red)] shadow-xl">
-        {/* Dekoratif ışık gözleri */}
         <span
           aria-hidden="true"
           className="k-nefes pointer-events-none absolute -top-24 left-[8%] w-80 h-80 rounded-full bg-amber-300/14 blur-3xl"
@@ -539,7 +538,6 @@ export default function HomePage() {
             } as React.CSSProperties
           }
         />
-        {/* Filigran arma — yavaş sarkaç salınımı */}
         <img
           src={heroLogoSrc}
           alt=""
@@ -572,7 +570,9 @@ export default function HomePage() {
 
             <h1 className="k-buyukyazi text-[clamp(2.6rem,6.8vw,5.4rem)] text-white max-w-4xl">
               <span className="k-perde">
-                <span style={{ "--perde-gecikme": "0.05s" } as React.CSSProperties}>
+                <span
+                  style={{ "--perde-gecikme": "0.05s" } as React.CSSProperties}
+                >
                   ALTYAPIDAN AMATÖRE
                 </span>
               </span>
@@ -585,7 +585,9 @@ export default function HomePage() {
                 </span>
               </span>
               <span className="k-perde">
-                <span style={{ "--perde-gecikme": "0.31s" } as React.CSSProperties}>
+                <span
+                  style={{ "--perde-gecikme": "0.31s" } as React.CSSProperties}
+                >
                   TEK PLATFORM
                 </span>
               </span>
@@ -654,7 +656,6 @@ export default function HomePage() {
             </motion.div>
           </div>
 
-          {/* Kulüp künye kartı — parallax cam panel */}
           <div className="lg:col-span-5">
             <ParalaksKatman mesafe={22}>
               <motion.div
@@ -728,7 +729,6 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* Scroll ipucu */}
         <div
           aria-hidden="true"
           className="absolute bottom-4 left-1/2 -translate-x-1/2 flex-col items-center gap-1.5 hidden md:flex"
@@ -742,7 +742,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 1b. Slogan kayıt bandı — üzerine gelince durur */}
+      {/* 1b. Slogan kayıt bandı */}
       <div className="py-2 overflow-hidden">
         <KayitBandi
           ogeler={HERO_SLOGANLAR}
@@ -753,7 +753,7 @@ export default function HomePage() {
       </div>
 
       <div className="space-y-10 k-sayi">
-        {/* 2. RAKAMLARLA İKBAL — sayaçlar + scroll ölçeği */}
+        {/* 2. RAKAMLARLA İKBAL */}
         <Vitrin>
           <Olcek className="k-artik overflow-hidden">
             <div className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 divide-[var(--border-subtle)]">
@@ -1032,7 +1032,7 @@ export default function HomePage() {
           </motion.div>
         </Vitrin>
 
-        {/* 4. NEDEN İKBAL? — sticky sol sütun, akan sağ sütun */}
+        {/* 4. NEDEN İKBAL? */}
         <Vitrin>
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-start">
             <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-3">
@@ -1260,10 +1260,10 @@ export default function HomePage() {
                       : `${recentAnnouncements.length} Güncel`}
                   </span>
                   <Link
-                    href="/medya"
+                    href="/bildirimler"
                     className="k-altcizgi text-xs font-extrabold text-[var(--brand-red)]"
                   >
-                    Medya →
+                    Duyurular →
                   </Link>
                 </div>
               </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import { AGE_GROUPS, Due, Player } from "@/types/club";
@@ -40,19 +40,20 @@ type DueRecordExt = Due & {
   created_at?: string | null;
 };
 
-function getCurrentYearMonth(): string {
-  return new Date().toISOString().slice(0, 7);
+function formatLocalYearMonth(d: Date = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function formatLocalDate(d: Date = new Date()): string {
+  return `${formatLocalYearMonth(d)}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 function addMonthsToYearMonth(ym: string, deltaMonths: number): string {
   const parts = ym.split("-");
   const yr = Number(parts[0]) || new Date().getFullYear();
   const mo = (Number(parts[1]) || 1) - 1 + deltaMonths;
-  const dt = new Date(Date.UTC(yr, mo, 1));
-  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(
-    2,
-    "0"
-  )}`;
+  const dt = new Date(yr, mo, 1);
+  return formatLocalYearMonth(dt);
 }
 
 function getRecordMonth(rec: DueRecordExt): string {
@@ -68,7 +69,7 @@ function getRecordMonth(rec: DueRecordExt): string {
   if (rec.created_at && /^\d{4}-\d{2}/.test(rec.created_at)) {
     return rec.created_at.slice(0, 7);
   }
-  return getCurrentYearMonth();
+  return formatLocalYearMonth();
 }
 
 function isPaidStatus(status?: string | null): boolean {
@@ -91,7 +92,7 @@ export function DuesTab({
   const azaltilmis = useReducedMotion();
 
   const [selectedMonth, setSelectedMonth] = useState<string>(() =>
-    getCurrentYearMonth()
+    formatLocalYearMonth()
   );
   const [sortOrder, setSortOrder] = useState<
     "unpaid_first" | "paid_first" | "name"
@@ -102,7 +103,7 @@ export function DuesTab({
   );
   const [amount, setAmount] = useState<string>(monthlyFee || "500");
   const [paymentDate, setPaymentDate] = useState<string>(() =>
-    new Date().toISOString().slice(0, 10)
+    formatLocalDate()
   );
   const [note, setNote] = useState<string>("");
   const [savingPayment, setSavingPayment] = useState<boolean>(false);
@@ -114,8 +115,20 @@ export function DuesTab({
   );
   const [sendingReminder, setSendingReminder] = useState<boolean>(false);
 
+  useEffect(() => {
+    if (monthlyFee && Number(monthlyFee) > 0) {
+      setAmount(String(monthlyFee));
+    }
+  }, [monthlyFee]);
+
+  useEffect(() => {
+    if (!selectedPlayerId && players[0]?.id) {
+      setSelectedPlayerId(players[0].id);
+    }
+  }, [players, selectedPlayerId]);
+
   const availableMonths = useMemo(() => {
-    const nowYm = getCurrentYearMonth();
+    const nowYm = formatLocalYearMonth();
     const set = new Set<string>();
 
     const startYm = `${
@@ -161,7 +174,7 @@ export function DuesTab({
       if (paidPlayerIdsInMonth.has(p.id)) return true;
       const pDue = p as Player & { due_status?: string | null };
       return (
-        selectedMonth === getCurrentYearMonth() && isPaidStatus(pDue.due_status)
+        selectedMonth === formatLocalYearMonth() && isPaidStatus(pDue.due_status)
       );
     },
     [paidPlayerIdsInMonth, selectedMonth]
@@ -207,6 +220,73 @@ export function DuesTab({
     );
     return { totalCount, paidCount, pendingCount, monthCollected };
   }, [players, monthDues, isPlayerPaidForSelectedMonth]);
+
+  const recordPaymentForPlayer = useCallback(
+    async (
+      pid: string,
+      numAmount: number,
+      effectiveDate: string,
+      customNote?: string
+    ) => {
+      if (!pid || !numAmount || numAmount <= 0 || savingPayment) return;
+      const targetMonth = effectiveDate.slice(0, 7) || selectedMonth;
+      const cleanNote = (customNote || "").trim() || `${targetMonth} aidatı`;
+
+      setSavingPayment(true);
+      try {
+        if (onAddPayment) {
+          await onAddPayment({
+            player_id: pid,
+            amount: numAmount,
+            payment_date: effectiveDate,
+            note: cleanNote,
+          });
+        } else {
+          const { data, error } = await supabase
+            .from("dues")
+            .insert({
+              player_id: pid,
+              amount: numAmount,
+              payment_date: effectiveDate,
+              due_month: targetMonth,
+              status: "Ödendi",
+              note: cleanNote,
+              created_by: adminName || "Yönetici",
+            })
+            .select("*")
+            .single();
+
+          if (error) {
+            onFeedback?.("Ödeme kaydedilemedi: " + error.message);
+            return;
+          }
+          if (data && setDues) {
+            setDues((prev) => [data as Due, ...prev]);
+          }
+          await onLogActivity?.(
+            "Aidat Ödemesi",
+            `${targetMonth} dönemi için ${numAmount} TL ödeme kaydedildi (${effectiveDate}).`
+          );
+          onFeedback?.(`${targetMonth} dönemi aidat ödemesi kaydedildi.`);
+        }
+
+        setNote("");
+        await onRefreshDues?.();
+      } finally {
+        setSavingPayment(false);
+      }
+    },
+    [
+      adminName,
+      onAddPayment,
+      onFeedback,
+      onLogActivity,
+      onRefreshDues,
+      savingPayment,
+      selectedMonth,
+      setDues,
+    ]
+  );
 
   async function handleDeleteMonthRecords() {
     if (!selectedMonth || deletingMonth) return;
@@ -258,58 +338,13 @@ export function DuesTab({
     e.preventDefault();
     const pid = selectedPlayerId || players[0]?.id;
     const numAmount = Number(amount);
-    if (!pid || !numAmount || numAmount <= 0 || savingPayment) return;
+    if (!pid || !numAmount || numAmount <= 0) return;
 
     const effectiveDate =
       paymentDate ||
-      (selectedMonth
-        ? `${selectedMonth}-01`
-        : new Date().toISOString().slice(0, 10));
-    const targetMonth = effectiveDate.slice(0, 7);
+      (selectedMonth ? `${selectedMonth}-01` : formatLocalDate());
 
-    setSavingPayment(true);
-    try {
-      if (onAddPayment) {
-        await onAddPayment({
-          player_id: pid,
-          amount: numAmount,
-          payment_date: effectiveDate,
-          note: note.trim() || `${targetMonth} aidatı`,
-        });
-      } else {
-        const { data, error } = await supabase
-          .from("dues")
-          .insert({
-            player_id: pid,
-            amount: numAmount,
-            payment_date: effectiveDate,
-            due_month: targetMonth,
-            status: "Ödendi",
-            note: note.trim() || `${targetMonth} aidatı`,
-            created_by: adminName || "Yönetici",
-          })
-          .select("*")
-          .single();
-
-        if (error) {
-          onFeedback?.("Ödeme kaydedilemedi: " + error.message);
-          return;
-        }
-        if (data && setDues) {
-          setDues((prev) => [data as Due, ...prev]);
-        }
-        await onLogActivity?.(
-          "Aidat Ödemesi",
-          `${targetMonth} dönemi için ${numAmount} TL ödeme kaydedildi (${effectiveDate}).`
-        );
-        onFeedback?.(`${targetMonth} dönemi aidat ödemesi kaydedildi.`);
-      }
-
-      setNote("");
-      await onRefreshDues?.();
-    } finally {
-      setSavingPayment(false);
-    }
+    await recordPaymentForPlayer(pid, numAmount, effectiveDate, note);
   }
 
   async function handleReminderSubmit(e: React.FormEvent) {
@@ -373,6 +408,8 @@ export function DuesTab({
     },
   ];
 
+  const defaultPayAmount = Math.max(1, Number(amount || monthlyFee || 500) || 500);
+
   return (
     <div className="flex flex-col space-y-6 text-[var(--text-primary)] tabular-nums min-w-0">
       <div className="order-1 k-artik p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
@@ -387,7 +424,7 @@ export function DuesTab({
           <select
             value={selectedMonth}
             onChange={(e) => {
-              const m = e.target.value || getCurrentYearMonth();
+              const m = e.target.value || formatLocalYearMonth();
               setSelectedMonth(m);
               setPaymentDate(`${m}-01`);
             }}
@@ -572,13 +609,33 @@ export function DuesTab({
                     >
                       {p.full_name}
                     </button>
-                    <span
-                      className={`k-etiket shrink-0 ${
-                        isPaid ? "k-etiket--lacivert" : "k-etiket--uyari"
-                      }`}
-                    >
-                      {isPaid ? "Güncel" : "Beklemede"}
-                    </span>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {!isPaid && (
+                        <button
+                          type="button"
+                          disabled={savingPayment}
+                          onClick={() => {
+                            setSelectedPlayerId(p.id);
+                            void recordPaymentForPlayer(
+                              p.id,
+                              defaultPayAmount,
+                              paymentDate || `${selectedMonth}-01`
+                            );
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[var(--brand-navy)] hover:opacity-90 text-white text-[11px] font-extrabold cursor-pointer transition disabled:opacity-50"
+                        >
+                          Ödendi Yap ({defaultPayAmount} TL)
+                        </button>
+                      )}
+                      <span
+                        className={`k-etiket shrink-0 ${
+                          isPaid ? "k-etiket--lacivert" : "k-etiket--uyari"
+                        }`}
+                      >
+                        {isPaid ? "Güncel" : "Beklemede"}
+                      </span>
+                    </div>
                   </div>
                 );
               })}

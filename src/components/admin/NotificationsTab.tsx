@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
@@ -215,6 +215,31 @@ export function NotificationsTab({
       ? resolveSiteUrl(notifImageUrl.trim())
       : resolvedIcon;
     const activeSoundValue = notifSound || "default";
+    const senderName =
+      role === "coach" && activeCoach
+        ? activeCoach.full_name
+        : adminName || "Yönetici";
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    let accessToken = sessionData.session?.access_token;
+    if (!accessToken) {
+      const { data: refreshed } = await supabase.auth.refreshSession();
+      accessToken = refreshed.session?.access_token;
+    }
+
+    let coachStaffSession: string | undefined;
+    try {
+      const rawCoach = localStorage.getItem("ikbal_coach");
+      if (rawCoach) {
+        const parsed = JSON.parse(rawCoach) as {
+          staffSession?: string;
+          staffToken?: string;
+        };
+        coachStaffSession = parsed.staffSession || parsed.staffToken;
+      }
+    } catch {
+      // yoksay
+    }
 
     const pushRes = await sendPushViaApi(
       groups,
@@ -224,47 +249,53 @@ export function NotificationsTab({
         imageUrl: resolvedContent,
         iconUrl: resolvedIcon,
         sound: activeSoundValue,
+        announce: notifSaveAnnouncement,
+        senderName,
+        ...(accessToken ? { accessToken } : {}),
+        ...(coachStaffSession ? { staffSession: coachStaffSession } : {}),
       }
     );
 
-    if (notifSaveAnnouncement) {
-      const notifCombined = `${notifTitle.trim()}\n${notifBody.trim()}`.trim();
-
-      await supabase.from("club_messages").insert({
-        body: notifCombined,
-        message_text: notifCombined,
-        age_group: groups.join(", "),
-        sender_name:
-          role === "coach" && activeCoach
-            ? activeCoach.full_name
-            : adminName || "Yönetici",
-        image_url: notifImageUrl.trim() || null,
-        icon_url: resolvedIcon,
-        sound_key: activeSoundValue,
-        created_at: new Date().toISOString(),
-      });
+    if (notifSaveAnnouncement && !pushRes.error) {
       await fetchHistory();
     }
 
+    const sayim = [`${pushRes.sentCount}/${pushRes.total} cihaz`];
+    if (pushRes.failed > 0) sayim.push(`${pushRes.failed} başarısız`);
+    if (pushRes.rejected > 0) sayim.push(`${pushRes.rejected} reddedildi`);
+    if (pushRes.removedInvalid > 0)
+      sayim.push(`${pushRes.removedInvalid} ölü kayıt temizlendi`);
+
     await onLogActivity(
       "Bildirim Gönderimi",
-      `[${groups.join(", ")}] ${notifTitle.trim()} • Ses: ${activeSoundValue} • İkon: ${resolvedIcon} (${pushRes.sentCount} cihaz)`
+      `[${groups.join(", ")}] ${notifTitle.trim()} • Ses: ${activeSoundValue} • ${
+        pushRes.error ? `HATA: ${pushRes.error}` : sayim.join(" · ")
+      }`
     );
     setNotifSending(false);
 
+    const duyuruNotu =
+      notifSaveAnnouncement && !pushRes.error ? " Duyuru kaydedildi." : "";
     if (pushRes.error) {
-      onFeedback(`Bildirim hatası: ${pushRes.error}`);
-    } else if (pushRes.sentCount === 0) {
+      onFeedback(`Bildirim gönderilemedi: ${pushRes.error}${duyuruNotu}`);
+    } else if (pushRes.total === 0) {
       onFeedback(
-        "Kayıtlı telefon token'ı bulunamadı (sporcuların mobil uygulamaya bildirim izniyle giriş yapması gerekir)." +
-          (notifSaveAnnouncement ? " Duyuru kaydedildi." : "")
+        `Seçili hedefte (${groups.join(
+          ", "
+        )}) hiç kayıtlı cihaz bulunamadı. İki olası neden: (1) sporcular mobil uygulamada bildirim izni verip giriş yapmadı, (2) token kayıtlarının yaş grubu (age_group) seçtiğiniz grupla eşleşmiyor.` +
+          duyuruNotu +
+          (pushRes.uyari ? ` Uyarı: ${pushRes.uyari}` : "")
       );
     } else {
       onFeedback(
-        `${pushRes.sentCount} cihaza bildirim gönderildi (İkon ve Ses ile).`
+        `Bildirim: ${sayim.join(" · ")}.${
+          pushRes.uyari ? ` Uyarı: ${pushRes.uyari}` : ""
+        }${duyuruNotu}`
       );
-      setNotifTitle("");
-      setNotifBody("");
+      if (pushRes.sentCount > 0) {
+        setNotifTitle("");
+        setNotifBody("");
+      }
     }
   }
 

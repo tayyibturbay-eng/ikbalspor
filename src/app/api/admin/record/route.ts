@@ -19,28 +19,40 @@ export const dynamic = "force-dynamic";
  *  - Yetki: personeliDogrula (staff çerezi / x-staff-session / Supabase Bearer).
  *  - Tablo beyaz listesi: yalnızca aşağıdaki tablolar. Aksi taktirde 400.
  *  - Kolon filtresi: KANIT_KOLONLAR (kimlik/parola/sahiplik) her zaman atılır;
- *    update'te `id` yalnızca `filtre` üzerinden verilir, gövdeden alınmaz.
- *    Tam kolon beyaz listesi, canlı şemasının tam dökümü alındıktan sonra
- *    TABLO_KOLONLARI doldurularak sıkılaştırılacak (bkz. docs/FAZ2.md 2.2).
- *  - Silme: toplu işlem yok, daima tek satır ve `filtre.id` uuid zorunlu.
+ *    TABLO_KOLONLARI tablo başına izin verilen kolonları sayar; update'te `id`
+ *    yalnızca `filtre` üzerinden verilir, gövdeden alınmaz.
+ *  - Silme: toplu işlem yok, daima tek satır ve `filtre.id` uuid zorunlu
+ *    (istisna: club_settings — PK'sı `key`, bkz. aşağıdaki özel yol).
+ *
+ * TABLO_KOLONLARI kaynağı (2026-12-01): her iki depodaki TÜM istemci yazma
+ * noktalarının satır satır envanteri — docs/YAZMA_ENVANTERI_FAZ2B.md. Bu liste
+ * şemanın tamamı değil, PANELİN GERÇEKTEN YAZDIĞI kolonların toplamıdır;
+ * uydurma kolon adları 42703'e düşmeden burada reddedilir. SIRA 3 taşımasında
+ * yeni bir kolon gerekirse dökümle doğrulayıp BURAYA ekleyin.
  */
 
 const IZIN = {
   dues: { insert: true, update: true, delete: true },
   trainings: { insert: true, update: true, delete: true },
-  attendance: { insert: true, update: true, delete: true },
+  // attendance: iki depoda da hiçbir yazma noktası yok (yalnızca salt okuma
+  // tespit edildi) — yazma hedefi olarak kapalı tutuluyor.
   equipment_stock: { insert: true, update: true, delete: true },
-  equipment_logs: { insert: true, update: false, delete: true },
+  equipment_logs: { insert: true, update: true, delete: true },
   jersey_sets: { insert: true, update: true, delete: true },
   tasks_assignments: { insert: true, update: true, delete: true },
   club_settings: { insert: false, update: true, delete: false },
-  activity_logs: { insert: true, update: false, delete: false },
+  activity_logs: { insert: true, update: false, delete: true },
   prayer_sessions: { insert: true, update: true, delete: true },
   prayer_attendance: { insert: true, update: true, delete: true },
   sponsors: { insert: true, update: true, delete: true },
   match_results: { insert: true, update: true, delete: true },
-  players: { insert: false, update: true, delete: false },
-  coaches: { insert: false, update: true, delete: false },
+  // players/coaches: panel fiilen insert + update + delete yapıyor (envanter
+  // SIRA 3 satırı); kapalı bırakmak taşımayı ilk günden kırardı. Kimlik
+  // kolonları (pin, created_by, bound_device_id...) KANIT_KOLONLAR'da durur.
+  players: { insert: true, update: true, delete: true },
+  coaches: { insert: true, update: true, delete: true },
+  club_messages: { insert: true, update: false, delete: true },
+  match_predictions: { insert: false, update: true, delete: false },
 } as const;
 
 type Tablo = keyof typeof IZIN;
@@ -64,10 +76,20 @@ const KANIT_KOLONLAR = new Set([
   "consent_approved",
   "guardian_approved",
   "consent_at",
-  "status", // başvuru durumu yalnızca /api/requests/decide ile değişir
+  // dues.month_label VERİTABANI tarafından doldurulur
+  // (trg_fill_dues_month_label, sema dökümü 3-TRIGGER). İstemci yalnız
+  // due_month yazar; buraya yazmaya çalışansa 42703 değil sessiz düşürme görür.
+  "month_label",
+  // NOT: `status` küresel yasaktan çıkarıldı — aidat tahsilatı (dues.status)
+  // ve malzeme teslimi (equipment_logs.status) personelin meşru işi.
+  // Başvuru durumu (membership_requests.status) riski ise sürmüyor: tablo
+  // IZIN'da yok; onay hâlâ yalnız /api/requests/decide üzerinden verilir.
 ]);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// club_settings'in PRIMARY KEY'i `key` (metin); tabloda uuid `id` yok —
+// güncelleme bu yüzden filtre.key + upsert(onConflict:key) ile yapılır.
+const ANAHTAR = /^[a-z0-9_.:-]{1,80}$/i;
 const MAKS_KOLON = 40;
 
 function reddet(durum: number, error: string, kod?: string) {
@@ -109,14 +131,72 @@ function suz(govde: Record<string, unknown>, tablo: Tablo, islem: "insert" | "up
 }
 
 /**
- * Tablo bazlı kolon beyaz listeleri. Canlı şema dökümü alındıkça doldurulur:
- *   select table_name, string_agg(column_name, ',' order by ordinal_position)
- *     from information_schema.columns
- *    where table_schema='public' group by 1;
- * Doldurulmadığı sürece yalnızca KANIT_KOLONLAR reddedilir (zayıf ama personel
- * kapısı + tablo beyaz listesiyle birlikte kabul edilebilir).
+ * Tablo bazlı kolon beyaz listeleri — KANIT_KOLONLAR'dakiler bilinçli olarak
+ * burada da listelenmez (zaten her zaman reddedilirler). Kaynak:
+ * docs/YAZMA_ENVANTERI_FAZ2B.md (her iki depo, 2026-12-01 satır bazlı tarama).
+ * Listelenmemiş kolon = reddedilir. Şemayı genişleten yeni bir alan
+ * eklendiğinde önce dökümle doğrulanıp buraya yazılır.
  */
-const TABLO_KOLONLARI: Partial<Record<Tablo, readonly string[]>> = {};
+const TABLO_KOLONLARI: Partial<Record<Tablo, readonly string[]>> = {
+  dues: [
+    "player_id", "amount", "payment_date", "due_month",
+    "status", "paid_at", "note",
+  ],
+  trainings: [
+    "title", "training_type", "age_groups", "day_of_week", "day",
+    "training_date", "start_time", "end_time", "location",
+    "coach_id", "coach_name", "extra_player_ids", "notes",
+  ],
+  equipment_stock: [
+    "product_name", "category", "size_label",
+    "total_count", "available_count", "stock_count", "photo_url",
+  ],
+  equipment_logs: [
+    "player_id", "item_type", "item_name", "jersey_number",
+    "size_label", "condition_status", "status", "notes", "created_at",
+  ],
+  jersey_sets: [
+    "set_name", "kit_type", "size_label", "total_count", "total_quantity",
+    "available_count", "photo_url", "items",
+  ],
+  // home_goals/away_goals/score/week yalnızca sunucunun corumfit senkron
+  // rotasında yazılır; personel kapağından puan verilerine dokunulamaz.
+  tasks_assignments: [
+    "title", "task_type", "age_group", "event_date", "match_time",
+    "has_shuttle", "location", "notes", "squad_player_ids",
+    "home_team", "away_team", "week_reminder_sent_at", "day_before_reminder_sent_at",
+  ],
+  club_settings: ["key", "value"],
+  activity_logs: ["actor", "action", "details"],
+  prayer_sessions: ["title", "qr_token", "session_date", "is_active"],
+  prayer_attendance: ["session_id", "player_id"],
+  sponsors: [
+    "title", "company_name", "logo_url", "description",
+    "link_url", "display_order", "is_active",
+  ],
+  match_results: [
+    "match_id", "home_goals", "away_goals",
+    "scorer_player_ids", "goal_events", "is_finalized", "updated_at",
+  ],
+  players: [
+    "full_name", "birth_date", "age_group", "secondary_age_group",
+    "representative_group", "position", "jersey_number", "parent_phone",
+    "player_code", "license_no", "is_representative",
+    "skill_points", "points", "goals_scored",
+    "stat_pac", "stat_sho", "stat_pas", "stat_dri", "stat_def", "stat_phy",
+    "pace", "shooting", "passing", "dribbling", "defending", "physical",
+    "card_title", "card_motto", "photo_url",
+  ],
+  coaches: ["full_name", "coach_code", "phone", "assigned_groups", "is_active"],
+  club_messages: [
+    "sender_name", "age_group", "body", "message_text",
+    "image_url", "icon_url", "sound_key", "created_at",
+  ],
+  match_predictions: [
+    "actual_home_score", "actual_away_score",
+    "actual_scorer_name", "awarded_points", "points_earned",
+  ],
+};
 
 export async function POST(req: Request) {
   const yetki = await personeliDogrula(req);
@@ -156,7 +236,31 @@ export async function POST(req: Request) {
   let sonuc: YazmaSonucu;
 
   try {
-    if (islem === "delete") {
+    if (tablo === "club_settings") {
+      // Şema gerçeği: PK = key, uuid id YOK. İzin verilen tek işlem update
+      // (IZIN'de insert/delete zaten kapalı); hedef satır gövdeden değil,
+      // yalnızca filtre.key'den alınır.
+      const key = String(filtre.key ?? "").trim();
+      if (!ANAHTAR.test(key)) {
+        return reddet(
+          400,
+          "club_settings güncellemesi için metin tipinde 'filtre.key' zorunlu (tabloda id kolonu yoktur).",
+          "bad_filter"
+        );
+      }
+      const { temiz, dusurulen } = suz(hamVeri, "club_settings", "update");
+      if (!temiz || typeof temiz.value !== "string") {
+        return reddet(
+          400,
+          "club_settings için geçerli bir 'value' metni yok." +
+            (dusurulen.length ? ` Atılan alanlar: ${dusurulen.join(", ")}` : ""),
+          "empty_payload"
+        );
+      }
+      sonuc = await supabase
+        .from("club_settings")
+        .upsert({ key, value: temiz.value }, { onConflict: "key" });
+    } else if (islem === "delete") {
       const id = String(filtre.id ?? "");
       if (!UUID.test(id)) {
         return reddet(400, "Silme için UUID tipinde 'filtre.id' zorunlu.", "bad_filter");

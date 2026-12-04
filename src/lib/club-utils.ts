@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/client";
+﻿import { createClient } from "@/lib/supabase/client";
 import { Player, TR_MONTHS } from "@/types/club";
 import { calcAgeGroupFromBirthDate } from "@/lib/age-groups";
 
@@ -137,6 +137,68 @@ export function buildSympatheticMatchMessage(t: {
   return `⚽ Selam şampiyonlar! ${t.event_date} tarihindeki ${t.title} (${t.age_group}) maçımız saat ${t.match_time}'da ${t.location} sahasında. Bu maçta servis olmayacağı için maçtan 1 saat önce (saat ${meetTime}'da) doğrudan ${t.location} sahasında buluşuyoruz! Kramponları ve enerjini unutma 💪🔴🔵`;
 }
 
+export function getCurrentWeekBounds(nowMs: number = Date.now()): {
+  startMs: number;
+  endMs: number;
+} {
+  const d = new Date(nowMs);
+  const day = d.getDay(); // 0 = Pazar, 1 = Pazartesi ... 6 = Cumartesi
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+
+  const start = new Date(
+    d.getFullYear(),
+    d.getMonth(),
+    d.getDate() + diffToMonday,
+    0,
+    0,
+    0,
+    0
+  );
+  const end = new Date(
+    start.getFullYear(),
+    start.getMonth(),
+    start.getDate() + 6,
+    23,
+    59,
+    59,
+    999
+  );
+
+  return { startMs: start.getTime(), endMs: end.getTime() };
+}
+
+export function isDateInCurrentWeek(
+  rawDate?: string | null,
+  nowMs: number = Date.now()
+): boolean {
+  if (!rawDate) return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(
+    String(rawDate).trim().slice(0, 10)
+  );
+  if (!m) return false;
+
+  const dt = new Date(
+    Number(m[1]),
+    Number(m[2]) - 1,
+    Number(m[3]),
+    12,
+    0,
+    0,
+    0
+  );
+  if (Number.isNaN(dt.getTime())) return false;
+
+  const { startMs, endMs } = getCurrentWeekBounds(nowMs);
+  return dt.getTime() >= startMs && dt.getTime() <= endMs;
+}
+
+export function resolveDefaultShuttleForLocation(
+  location?: string | null
+): boolean {
+  if (!location) return true;
+  return !normalizeTr(location).includes("nazmi avluca");
+}
+
 export async function sendPushViaApi(
   ageGroups: string[],
   title: string,
@@ -146,8 +208,13 @@ export async function sendPushViaApi(
     iconUrl?: string;
     sound?: string;
     accessToken?: string;
+    staffSession?: string;
+    announce?: boolean;
+    senderName?: string;
+    /** Saniye; çevrimdışı cihazın mesajı kaçırmaması için (uç üst sınırı uygular). */
+    ttlSeconds?: number;
   }
-): Promise<{ sentCount: number; error?: string }> {
+): Promise<import("./club-push").KulupPushSonuc & { error?: string }> {
   try {
     let token = options?.accessToken;
     if (!token) {
@@ -160,6 +227,9 @@ export async function sendPushViaApi(
     if (token) {
       headers.Authorization = `Bearer ${token}`;
     }
+    if (options?.staffSession) {
+      headers["x-staff-session"] = options.staffSession;
+    }
 
     const res = await fetch("/api/send-push", {
       method: "POST",
@@ -171,13 +241,35 @@ export async function sendPushViaApi(
         imageUrl: options?.imageUrl,
         iconUrl: options?.iconUrl,
         sound: options?.sound,
+        announce: options?.announce,
+        senderName: options?.senderName,
+        ttlSeconds: options?.ttlSeconds,
       }),
     });
-    const data = await res.json();
-    return { sentCount: Number(data.sentCount) || 0, error: data.error };
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    const sayi = (alan: string) => Number(data?.[alan]) || 0;
+    const hata =
+      typeof data?.error === "string" && data.error
+        ? data.error
+        : !res.ok
+        ? `Bildirim sunucusu yanıtı çözümlenemedi veya hata döndü (HTTP ${res.status}).`
+        : undefined;
+    return {
+      sentCount: sayi("sentCount"),
+      total: sayi("total"),
+      removedInvalid: sayi("removedInvalid"),
+      failed: sayi("failed"),
+      rejected: sayi("rejected"),
+      uyari: typeof data?.uyari === "string" ? data.uyari : undefined,
+      error: hata,
+    };
   } catch (err) {
     return {
       sentCount: 0,
+      total: 0,
+      removedInvalid: 0,
+      failed: 0,
+      rejected: 0,
       error: err instanceof Error ? err.message : "Ağ hatası",
     };
   }

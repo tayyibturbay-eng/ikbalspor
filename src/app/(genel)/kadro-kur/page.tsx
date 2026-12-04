@@ -110,6 +110,7 @@ export default function SquadBuilderPage() {
   const [hoverBench, setHoverBench] = useState<boolean>(false);
   const [warningMsg, setWarningMsg] = useState<string>("");
 
+  const dragGhostRef = useRef<HTMLDivElement | null>(null);
   const counterBoxRef = useRef<HTMLDivElement | null>(null);
   const rawMouseX = useMotionValue(150);
   const rawMouseY = useMotionValue(55);
@@ -133,6 +134,33 @@ export default function SquadBuilderPage() {
     },
     [azaltilmis, rawMouseX, rawMouseY]
   );
+
+  const startPlayerDrag = useCallback(
+    (e: React.DragEvent<HTMLElement>, player: SquadPlayer) => {
+      setDraggedPlayer(player);
+      try {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", player.id);
+        if (dragGhostRef.current && typeof e.dataTransfer.setDragImage === "function") {
+          const rect = dragGhostRef.current.getBoundingClientRect();
+          e.dataTransfer.setDragImage(
+            dragGhostRef.current,
+            Math.round(rect.width / 2),
+            Math.round(rect.height / 2)
+          );
+        }
+      } catch {
+        // Tarayıcı sürükleme verisi kısıtlarında sessizce devam et
+      }
+    },
+    []
+  );
+
+  const finishPlayerDrag = useCallback(() => {
+    setDraggedPlayer(null);
+    setHoverSlotKey(null);
+    setHoverBench(false);
+  }, []);
 
   const syncLoginAndPlayers = useCallback(async () => {
     const loggedId =
@@ -554,6 +582,28 @@ export default function SquadBuilderPage() {
 
   return (
     <div className="bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors tabular-nums space-y-6">
+      {/* Sürükleme sırasında metin yerine görünen oyuncu kartı */}
+      <div
+        ref={dragGhostRef}
+        aria-hidden="true"
+        className="pointer-events-none fixed -left-[9999px] -top-[9999px] z-[9999] w-48 rounded-2xl bg-[var(--brand-navy)] text-white border-2 border-amber-300 px-3.5 py-2.5 shadow-2xl"
+      >
+        <div className="flex items-center justify-between gap-2 text-[10px] font-black uppercase tracking-wider text-amber-200">
+          <span>{draggedPlayer?.position || "Oyuncu"}</span>
+          {draggedPlayer?.jersey_number ? (
+            <span className="px-1.5 py-0.5 rounded bg-[var(--brand-red)] text-white text-[10px]">
+              #{draggedPlayer.jersey_number}
+            </span>
+          ) : null}
+        </div>
+        <div className="mt-1 text-xs font-black text-white truncate">
+          {draggedPlayer?.full_name || "Oyuncu"}
+        </div>
+        <div className="mt-0.5 text-[10px] font-semibold text-slate-200 truncate">
+          Çorum İkbal Spor
+        </div>
+      </div>
+
       <SayfaBasligi
         rozet="Çorum İkbal Spor Kulübü • Taktik & Kadro Planlama"
         baslik="Kadro Kur & Taktik Tahtası"
@@ -710,6 +760,16 @@ export default function SquadBuilderPage() {
                             }
                             transition={SPRING.keskin}
                             key={slot.slotKey}
+                            draggable={Boolean(slot.player)}
+                            onDragStart={(e) => {
+                              if (slot.player) {
+                                startPlayerDrag(
+                                  e as unknown as React.DragEvent<HTMLElement>,
+                                  slot.player
+                                );
+                              }
+                            }}
+                            onDragEnd={finishPlayerDrag}
                             onDragOver={(e) => {
                               e.preventDefault();
                               if (hoverSlotKey !== slot.slotKey) {
@@ -729,8 +789,7 @@ export default function SquadBuilderPage() {
                                   draggedPlayer
                                 );
                               }
-                              setDraggedPlayer(null);
-                              setHoverSlotKey(null);
+                              finishPlayerDrag();
                             }}
                             onClick={() =>
                               setSelectedSlotKey((prev) =>
@@ -794,8 +853,7 @@ export default function SquadBuilderPage() {
                 if (draggedPlayer) {
                   handleAssignToBench(draggedPlayer);
                 }
-                setDraggedPlayer(null);
-                setHoverBench(false);
+                finishPlayerDrag();
               }}
               className={`k-artik p-4 sm:p-5 space-y-3 border-l-4 border-l-amber-400 transition-colors ${
                 hoverBench ? "ring-2 ring-amber-400 bg-amber-50/40" : ""
@@ -826,11 +884,8 @@ export default function SquadBuilderPage() {
                     <div
                       key={bp.id}
                       draggable
-                      onDragStart={() => setDraggedPlayer(bp)}
-                      onDragEnd={() => {
-                        setDraggedPlayer(null);
-                        setHoverSlotKey(null);
-                      }}
+                      onDragStart={(e) => startPlayerDrag(e, bp)}
+                      onDragEnd={finishPlayerDrag}
                       className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs font-bold cursor-grab active:cursor-grabbing"
                     >
                       {bp.jersey_number && (
@@ -954,12 +1009,8 @@ export default function SquadBuilderPage() {
                   <div
                     key={item.id}
                     draggable
-                    onDragStart={() => setDraggedPlayer(item)}
-                    onDragEnd={() => {
-                      setDraggedPlayer(null);
-                      setHoverSlotKey(null);
-                      setHoverBench(false);
-                    }}
+                    onDragStart={(e) => startPlayerDrag(e, item)}
+                    onDragEnd={finishPlayerDrag}
                     className="py-3 flex items-center justify-between gap-2 text-xs cursor-grab active:cursor-grabbing"
                   >
                     <div className="min-w-0">

@@ -39,9 +39,15 @@ değişkenine bakıyor — gerçeklik kaynağı bir ortam değişkeni, veritaban
 
 ## 2.2 — Kalan istemci yazmalarını API'ye taşımak
 
-Web paneli hâlâ anon/authenticated anahtarıyla şu tablolara yazıyor:
-`trainings`, `dues`, `inventory`, `attendance`, `club_messages`,
-`player_push_tokens`, `matches`, `players` (puan/istatistik güncellemeleri).
+Web paneli hâlâ anon/authenticated anahtarıyla şu tablolara yazıyor
+(2026-12-01 satır bazlı envanter: docs/YAZMA_ENVANTERI_FAZ2B.md — eski
+"`inventory`/`matches`/`attendance`" adlandırmaları yanlıştı; gerçek hedefler
+`equipment_stock` + `equipment_logs` + `jersey_sets` + `match_results`,
+`attendance`a ise hiçbir yerde yazılmıyor):
+`dues`, `trainings`, `equipment_stock`, `equipment_logs`, `jersey_sets`,
+`tasks_assignments`, `club_settings`, `activity_logs`, `prayer_sessions`,
+`prayer_attendance`, `sponsors`, `match_results`, `players`, `coaches`,
+`club_messages`, `match_predictions`.
 
 **Yapılacak (tablo başına küçük PR'lar):**
 1. Korunan bir API rotası: `POST /api/admin/<tablo>` → `personeliDogrula(req)` +
@@ -178,7 +184,7 @@ gerçekten ihtiyaç duyduğu kolonlar) verilir. **Dikkat:** FAZ 1'de ölçülen
 | 1 | Sporcu yazmaları → `/api/player/record`, puanlama → SQL (`claim_prediction_reward_rpc`) | ✅ canlıda doğrulandı (ödül `skill_points`'e işlendi) |
 | 1b | Puanlama RPC sağlamlaştırma (`20261201200000`) | ✅ çalıştırıldı |
 | 2 | Push token kaydı → `/api/push/register` + mobil `push.ts` | kod hazır; **yazma yetkileri henüz kapanmadı (aşağıya bakın)** |
-| 3 | Panel yazmaları → `/api/admin/record` (`InventoryManager` 20, `PlayersTab` 22, `MatchResultsTab` 5, `club_messages` 16) | bekliyor |
+| 3 | Panel yazmaları → `/api/admin/record`: envanter + kolon beyaz listesi şemayla hizalandı (YAZMA_ENVANTERI_FAZ2B.md; club_settings artık `filtre.key`, `month_label` tetikleyiciye devredildi, `status` tablo bazına indi). Taşıma notları: `match_results` upsert(onConflict match_id) özel yolu ister, `players.bound_device_id` → RPC, `dues/trainings.created_by` → sunucu yazar, `coaches.pin` KANIT'ta | UI taşıması (web 71 + mobil 5 nokta) bekliyor |
 | 4 | `select("*")` (49 yer) → açık kolon listesi; PII `SELECT` daraltması | bekliyor |
 | 5 | `staff_roles` + `/api/me` (panel rolü `localStorage`'dan çıkar) | bekliyor |
 
@@ -232,4 +238,4 @@ yetkisi, web paneli `/api/admin/record`a tamamen taşınmadan kapanmaz.
 | 14 | `POST /api/push/register` bozuk token ile | 400 `bad_token` |
 | 15 | Aynı IP ile 30+ deneme | 429 + `Retry-After` |
 | 16 | AAB: sporcu girişi → duyuru alır; çıkış → bir daha almaz | `player_push_tokens` satırı açılıp kapanır |
-| 17 | AAB: antrenör girişi → duyuruyu personel olarak da alır | `admin_push_tokens.owner_name` = `coaches.full_name` |
+| 17 | AAB: antrenör girişi → duyuruyu personel olarak da alır | `admin_push_tokens` satırı açılır — tabloda `owner_name` KOLONU YOK (yalnız id, expo_push_token, updated_at); kayıt token anahtarıyladır |

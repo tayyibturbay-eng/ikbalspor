@@ -32,6 +32,10 @@ const TR_MONTH_NAMES = [
 
 const AIDAT_BASLANGIC = { yil: 2026, ay: 12 };
 
+function formatLocalYearMonth(d: Date = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
 function buildScheduleMonths(): Array<{ key: string; label: string }> {
   const now = new Date();
   const currentYear = now.getFullYear();
@@ -60,20 +64,28 @@ export function PlayerDuesTab({
 
   const mergedItems = useMemo<DueDisplayItem[]>(() => {
     const schedule = buildScheduleMonths();
+    const byKey = new Map<string, DueDisplayItem>();
     const byLabel = new Map<string, DueDisplayItem>();
+
     for (const d of dueItems) {
+      if (d.monthKey) {
+        byKey.set(d.monthKey.slice(0, 7), d);
+      }
       byLabel.set(d.monthLabel.trim().toLocaleLowerCase("tr-TR"), d);
     }
 
-    const now = new Date();
-    const currentKey = `${now.getFullYear()}-${String(
-      now.getMonth() + 1
-    ).padStart(2, "0")}`;
+    const currentKey = formatLocalYearMonth();
 
     const result: DueDisplayItem[] = schedule.map((slot) => {
-      const existing = byLabel.get(slot.label.toLocaleLowerCase("tr-TR"));
+      const existing =
+        byKey.get(slot.key) ||
+        byLabel.get(slot.label.toLocaleLowerCase("tr-TR"));
       if (existing) {
-        return { ...existing, monthKey: slot.key };
+        return {
+          ...existing,
+          monthKey: existing.monthKey || slot.key,
+          amount: Number(existing.amount || defaultAmount),
+        };
       }
       const inferredState: DueDisplayItem["state"] =
         slot.key > currentKey
@@ -93,8 +105,9 @@ export function PlayerDuesTab({
     for (const d of dueItems) {
       const existsInSchedule = result.some(
         (r) =>
+          (d.monthKey && r.monthKey === d.monthKey.slice(0, 7)) ||
           r.monthLabel.toLocaleLowerCase("tr-TR") ===
-          d.monthLabel.trim().toLocaleLowerCase("tr-TR")
+            d.monthLabel.trim().toLocaleLowerCase("tr-TR")
       );
       if (!existsInSchedule) {
         result.push(d);
@@ -116,8 +129,16 @@ export function PlayerDuesTab({
   const summary = useMemo(() => {
     const paidCount = visibleItems.filter((x) => x.state === "paid").length;
     const unpaidCount = visibleItems.filter((x) => x.state === "unpaid").length;
-    return { paidCount, unpaidCount };
+    const visibleOverdue = visibleItems.filter(
+      (x) => x.state === "overdue"
+    ).length;
+    return { paidCount, unpaidCount, visibleOverdue };
   }, [visibleItems]);
+
+  const displayedOverdueCount =
+    selectedMonth === "all"
+      ? Math.max(overdueCount, summary.visibleOverdue)
+      : summary.visibleOverdue;
 
   return (
     <div className="k-artik p-6 space-y-4 tabular-nums">
@@ -136,7 +157,7 @@ export function PlayerDuesTab({
             Güncel: {summary.unpaidCount}
           </span>
           <span className="k-etiket k-etiket--tehlike">
-            Gecikmiş: {overdueCount}
+            Gecikmiş: {displayedOverdueCount}
           </span>
         </div>
       </div>
@@ -187,9 +208,9 @@ export function PlayerDuesTab({
         </div>
       )}
 
-      {overdueCount > 0 && (
+      {displayedOverdueCount > 0 && (
         <div className="p-3.5 rounded-2xl bg-[var(--status-danger-bg)] border border-[var(--status-danger-text)]/25 text-[var(--status-danger-text)] text-xs font-extrabold">
-          Geçmiş dönemden gecikmiş {overdueCount} adet aidat ödemeniz
+          Geçmiş dönemden gecikmiş {displayedOverdueCount} adet aidat ödemeniz
           bulunmaktadır. Lütfen yöneticinizle iletişime geçin.
         </div>
       )}
@@ -197,7 +218,7 @@ export function PlayerDuesTab({
       <div className="space-y-2.5">
         {visibleItems.map((item) => (
           <div
-            key={item.monthLabel}
+            key={item.monthKey || item.monthLabel}
             className={`flex items-center justify-between p-4 rounded-2xl border ${
               item.state === "overdue"
                 ? "bg-[var(--status-danger-bg)]/55 border-[var(--status-danger-text)]/25"
@@ -211,7 +232,8 @@ export function PlayerDuesTab({
                 {item.monthLabel}
               </div>
               <div className="text-xs text-[var(--text-secondary)]">
-                {item.amount} TL
+                {Number(item.amount || defaultAmount).toLocaleString("tr-TR")}{" "}
+                TL
                 {item.state === "overdue" && " • Ödeme süresi geçti"}
                 {item.state === "unpaid" && " • Güncel dönem ödemesi"}
                 {item.state === "upcoming" && " • Gelecek dönem takvimi"}

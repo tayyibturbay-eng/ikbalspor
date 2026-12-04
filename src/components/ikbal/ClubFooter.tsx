@@ -73,7 +73,6 @@ export function ClubFooter() {
 
   return (
     <footer className="k-sahne mt-10 text-white">
-      {/* Slogan şeridi — üzerine gelince durur */}
       <div className="border-b border-white/10 py-4 overflow-hidden">
         <KayitBandi
           ogeler={SLOGAN_SERIDI}
@@ -84,7 +83,6 @@ export function ClubFooter() {
       </div>
 
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 pt-12 sm:pt-16 pb-8 space-y-10 sm:space-y-12">
-        {/* Filigran arma */}
         <img
           src="/logo-square.png"
           alt=""
@@ -93,23 +91,20 @@ export function ClubFooter() {
           className="pointer-events-none absolute -right-8 -bottom-10 w-56 sm:w-72 opacity-[0.06] select-none rotate-[-6deg]"
         />
 
-        {/* Editoryal büyük logotip */}
-        <div className="relative">
-          <div className="k-koz text-[10px] !text-amber-200 mb-4">
-            Mavi • Kırmızı • Işık
-          </div>
+        {/* Editoryal büyük logotip — bindirmeli etki korunarak tek satırda hizalanır */}
+        <div className="relative grid overflow-hidden py-1">
           <div
             aria-hidden="true"
-            className="k-buyukyazi text-[clamp(2.75rem,10vw,8.5rem)] text-transparent select-none"
+            className="col-start-1 row-start-1 k-buyukyazi leading-none whitespace-nowrap tracking-tight sm:tracking-normal text-[clamp(1.85rem,8.4vw,8.5rem)] text-transparent select-none"
             style={{
-              WebkitTextStroke: "1px rgba(255,255,255,0.32)",
+              WebkitTextStroke: "1px rgba(255,255,255,0.34)",
             }}
           >
             İKBAL SPOR
           </div>
           <div
             aria-hidden="true"
-            className="k-buyukyazi text-[clamp(2.75rem,10vw,8.5rem)] absolute inset-0 select-none"
+            className="col-start-1 row-start-1 k-buyukyazi leading-none whitespace-nowrap tracking-tight sm:tracking-normal text-[clamp(1.85rem,8.4vw,8.5rem)] translate-x-1.5 sm:translate-x-4 -translate-y-0.5 sm:-translate-y-1 select-none"
             style={{
               background:
                 "linear-gradient(100deg, #ffffff 30%, rgba(251,191,36,0.9) 55%, rgba(255,255,255,0.06) 80%)",
@@ -123,7 +118,6 @@ export function ClubFooter() {
           <p className="sr-only">Çorum İkbal Spor Kulübü</p>
         </div>
 
-        {/* Kürnye + kolonlar */}
         <div className="relative grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-8 lg:gap-10">
           <div className="lg:col-span-5 space-y-3">
             <div className="flex items-center gap-3">
@@ -158,7 +152,6 @@ export function ClubFooter() {
           </div>
         </div>
 
-        {/* Alt hukuk satırı + yukarı çık */}
         <div className="relative pt-6 border-t border-white/12 flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold text-white/60">
             <span>© 2026 Çorum İkbal Spor Kulübü — Tüm hakları saklıdır.</span>

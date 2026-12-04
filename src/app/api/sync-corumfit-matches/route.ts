@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { personeliDogrula } from "@/lib/staff-session";
 import { istemciIp, sinirla, sinirYaniti } from "@/lib/rate-limit";
+import { resolveDefaultShuttleForLocation } from "@/lib/club-utils";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -689,6 +690,9 @@ export async function POST(req: Request) {
       continue;
     }
 
+    const locationText = satir.location || "Belirtilmedi";
+    const hasShuttle = resolveDefaultShuttleForLocation(locationText);
+
     const { error } = await supabase.from("tasks_assignments").insert({
       title: satir.title,
       task_type: "maç",
@@ -704,8 +708,11 @@ export async function POST(req: Request) {
           ? `${satir.home_goals} - ${satir.away_goals ?? 0}`
           : null,
       week: satir.week,
-      location: satir.location || "Belirtilmedi",
-      notes: "Corumfit senkronizasyonuyla eklendi",
+      location: locationText,
+      has_shuttle: hasShuttle,
+      notes: hasShuttle
+        ? "Corumfit senkronizasyonuyla eklendi"
+        : "Corumfit senkronizasyonuyla eklendi (Nazmi Avluca — Servis Yok)",
     });
     if (error) {
       hatalar.push(`${satir.title}: ${error.message}`);
