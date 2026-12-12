@@ -41,6 +41,15 @@ function normalizePosition(raw?: string | null): string {
   return matched || val;
 }
 
+function eksikKolonBul(mesaj?: string): string | null {
+  if (!mesaj) return null;
+  const m1 = /column (?:[\w]+\.)?([a-z_][\w]*)/i.exec(mesaj);
+  if (m1?.[1]) return m1[1];
+  const m2 = /'([a-z_][\w]*)'\s+column/i.exec(mesaj);
+  if (m2?.[1]) return m2[1];
+  return null;
+}
+
 export async function POST(req: Request) {
   const yetki = await personeliDogrula(req);
   if (!yetki.ok) {
@@ -174,7 +183,7 @@ export async function POST(req: Request) {
   let createdPlayer: { id?: string } | null = null;
   let mutablePayload = { ...oyuncuPayload };
 
-  for (let deneme = 1; deneme <= 6; deneme += 1) {
+  for (let deneme = 1; deneme <= 12; deneme += 1) {
     const { data: eklenen, error: insertHata } = await supabase
       .from("players")
       .insert(mutablePayload)
@@ -187,9 +196,8 @@ export async function POST(req: Request) {
     }
 
     const errObj = (insertHata || {}) as { code?: string; message?: string };
-    if (errObj.code === "42703") {
-      const m = /column (?:[\w]+\.)?([a-z_][\w]*)/i.exec(errObj.message || "");
-      const eksikKolon = m?.[1];
+    if (errObj.code === "42703" || errObj.code === "PGRST204") {
+      const eksikKolon = eksikKolonBul(errObj.message);
       if (eksikKolon && eksikKolon in mutablePayload) {
         delete mutablePayload[eksikKolon];
         continue;
