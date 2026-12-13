@@ -84,6 +84,12 @@ function gecersizTokenMi(satir: ExpoYanitSatiri): boolean {
 export interface KulupPushIstek {
   supabase: SupabaseClient;
   ageGroups: string[];
+  /**
+   * Tek/birkaç sporcuya hedefli gönderim (belge talebi, onay, ret vb.).
+   * Doluysa yaş grubu filtresi yok sayılır; yalnız bu oyuncuların
+   * cihazları seçilir. UUID'ler çağrı tarafında doğrulanmış olmalı.
+   */
+  playerIds?: string[];
   title: string;
   body: string;
   imageUrl?: string;
@@ -114,6 +120,8 @@ export async function kulupPushGonder(
     )
   );
   const tumHedef = groups.length === 0 || groups.includes("Tümü");
+  // Oyuncu hedefi doluysa yaş grubu filtresini ezer (belge talebi vb.).
+  const hedefOyuncuSeti = new Set((istek.playerIds || []).filter(Boolean));
   const normalizedGroupSet = new Set(
     groups.map((g) => (normalizeYasGrubu(g) || g).toLocaleLowerCase("tr-TR"))
   );
@@ -135,6 +143,7 @@ export async function kulupPushGonder(
   type TokenSatiri = {
     expo_push_token?: string | null;
     age_group?: string | null;
+    player_id?: string | null;
   };
   const hamSatirlar: TokenSatiri[] = [];
   let uyari: string | undefined;
@@ -142,7 +151,7 @@ export async function kulupPushGonder(
   for (let ofset = 0; ; ofset += SAYFA_BOYU) {
     const { data: sayfaVeri, error: sorguHata } = await supabase
       .from("player_push_tokens")
-      .select("expo_push_token, age_group")
+      .select("expo_push_token, age_group, player_id")
       .order("expo_push_token", { ascending: true })
       .range(ofset, ofset + SAYFA_BOYU - 1);
 
@@ -163,6 +172,9 @@ export async function kulupPushGonder(
     }
 
     const sayfa = ((sayfaVeri || []) as TokenSatiri[]).filter((satir) => {
+      if (hedefOyuncuSeti.size > 0) {
+        return Boolean(satir.player_id && hedefOyuncuSeti.has(satir.player_id));
+      }
       if (tumHedef) return true;
       const normRowGroup = (
         normalizeYasGrubu(satir.age_group) ||

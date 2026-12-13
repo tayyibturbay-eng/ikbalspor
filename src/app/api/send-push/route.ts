@@ -60,6 +60,17 @@ export async function POST(req: Request) {
     : [];
   const ageGroups = parsedGroups.length > 0 ? parsedGroups : ["Tümü"];
 
+  // Tek/birkaç sporcuya hedefli bildirim (belge talebi, onay, ret vb.).
+  // UUID görünen değerler kabul edilir; doluyken yaş grubu filtresi yok sayılır.
+  const hedefOyuncular = Array.isArray(govde.playerIds)
+    ? govde.playerIds
+        .map((v) => (typeof v === "string" ? v.trim().toLowerCase() : ""))
+        .filter((v) =>
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v)
+        )
+        .slice(0, 50)
+    : [];
+
   let supabase;
   try {
     supabase = createServerSupabaseClient();
@@ -94,6 +105,7 @@ export async function POST(req: Request) {
   const sonuc = await kulupPushGonder({
     supabase,
     ageGroups,
+    playerIds: hedefOyuncular.length > 0 ? hedefOyuncular : undefined,
     title,
     body,
     imageUrl: typeof govde.imageUrl === "string" ? govde.imageUrl : undefined,
