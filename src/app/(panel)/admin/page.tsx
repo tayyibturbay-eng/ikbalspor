@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { SPRING, sekmeGecis } from "@/lib/motion";
@@ -102,6 +108,182 @@ function AdminShellSkeleton() {
         <div className="h-24 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]" />
         <div className="h-80 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]" />
       </div>
+    </div>
+  );
+}
+
+type SekmeOgesi = {
+  id: AdminTab;
+  label: string;
+  count?: number;
+  highlight?: boolean;
+};
+
+/**
+ * Üst menü tek satıra sığsın diye ikinci grubun (Bildirim, Medya, QR Yoklama,
+ * Antrenörler, Sponsorlar, Belge Merkezi, Son İşlemler) toplandığı açılır menü.
+ * Dışarı tıklama / Escape ile kapanır; ok tuşlarıyla gezinilir (button + aria-expanded).
+ */
+function DahaFazlaMenu({
+  items,
+  aktifId,
+  onSelect,
+}: {
+  items: SekmeOgesi[];
+  aktifId: AdminTab;
+  onSelect: (id: AdminTab) => void;
+}) {
+  const [acik, setAcik] = useState(false);
+  const azaltilmis = useReducedMotion();
+  const kutuRef = useRef<HTMLDivElement | null>(null);
+  const dugmeRef = useRef<HTMLButtonElement | null>(null);
+  const satirlarRef = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const aktifIkincil = items.some((t) => t.id === aktifId);
+  const uyariRozeti = items.find(
+    (t) => t.highlight && typeof t.count === "number" && t.count > 0
+  );
+
+  useEffect(() => {
+    if (!acik) return;
+    const focusTimer = window.setTimeout(
+      () => satirlarRef.current[0]?.focus(),
+      0
+    );
+    function disariTik(e: MouseEvent) {
+      if (kutuRef.current && !kutuRef.current.contains(e.target as Node)) {
+        setAcik(false);
+      }
+    }
+    function klavye(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setAcik(false);
+        dugmeRef.current?.focus();
+      }
+    }
+    document.addEventListener("mousedown", disariTik);
+    window.addEventListener("keydown", klavye);
+    return () => {
+      window.clearTimeout(focusTimer);
+      document.removeEventListener("mousedown", disariTik);
+      window.removeEventListener("keydown", klavye);
+    };
+  }, [acik]);
+
+  function okYonlendir(e: ReactKeyboardEvent<HTMLButtonElement>) {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const satirlar = satirlarRef.current.filter(
+      (el): el is HTMLButtonElement => Boolean(el)
+    );
+    if (satirlar.length === 0) return;
+    const mevcut = satirlar.indexOf(e.currentTarget);
+    const sonraki =
+      e.key === "ArrowDown"
+        ? (mevcut + 1) % satirlar.length
+        : (mevcut - 1 + satirlar.length) % satirlar.length;
+    satirlar[sonraki]?.focus();
+  }
+
+  return (
+    <div ref={kutuRef} className="relative shrink-0">
+      <motion.button
+        whileTap={{ scale: 0.97 }}
+        ref={dugmeRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={acik}
+        onClick={() => setAcik((v) => !v)}
+        className={`relative inline-flex items-center gap-1.5 whitespace-nowrap px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition-colors cursor-pointer ${
+          aktifIkincil
+            ? "bg-gradient-to-r from-[var(--brand-navy)] to-[var(--brand-red)] text-white shadow-sm"
+            : acik
+            ? "bg-[var(--bg-subtle)] text-[var(--text-primary)] border border-[var(--border-strong)]"
+            : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:text-[var(--text-primary)]"
+        }`}
+      >
+        <span>Daha fazla</span>
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          className={`transition-transform duration-200 ${
+            acik ? "rotate-180" : ""
+          }`}
+        >
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+        {uyariRozeti && !aktifIkincil && (
+          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black leading-none tabular-nums bg-[var(--brand-red)] text-white">
+            {uyariRozeti.count}
+          </span>
+        )}
+        {aktifIkincil && uyariRozeti && (
+          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black leading-none tabular-nums bg-white/20 text-white">
+            {uyariRozeti.count}
+          </span>
+        )}
+      </motion.button>
+
+      <AnimatePresence>
+        {acik && (
+          <motion.div
+            role="menu"
+            aria-label="Diğer yönetim sekmeleri"
+            initial={azaltilmis ? false : { opacity: 0, y: 8, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={azaltilmis ? undefined : { opacity: 0, y: 6, scale: 0.98 }}
+            transition={SPRING.yumusak}
+            className="absolute right-0 top-full mt-2 w-60 z-50 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-2xl p-1.5 space-y-0.5"
+          >
+            {items.map((item, i) => {
+              const active = item.id === aktifId;
+              return (
+                <button
+                  key={item.id}
+                  ref={(el) => {
+                    satirlarRef.current[i] = el;
+                  }}
+                  role="menuitem"
+                  type="button"
+                  onKeyDown={okYonlendir}
+                  onClick={() => {
+                    onSelect(item.id);
+                    setAcik(false);
+                    dugmeRef.current?.focus();
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-left text-xs font-extrabold cursor-pointer transition-colors ${
+                    active
+                      ? "bg-gradient-to-r from-[var(--brand-navy)] to-[var(--brand-red)] text-white"
+                      : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <span className="truncate">{item.label}</span>
+                  {typeof item.count === "number" && (
+                    <span
+                      className={`shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-black leading-none tabular-nums ${
+                        active
+                          ? "bg-white/20 text-white"
+                          : item.highlight
+                          ? "bg-[var(--brand-red)] text-white"
+                          : "bg-[var(--bg-subtle)] text-[var(--text-primary)] border border-[var(--border-subtle)]"
+                      }`}
+                    >
+                      {item.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -428,6 +610,27 @@ export default function AdminPage() {
           },
         ];
 
+  // Menü iki parçalı: en sık kullanılanlar açıkta, kalanlar "Daha fazla"da.
+  // Sekme İD'leri ve VALID_ADMIN_TABS AYNEN korunur (localStorage uyumu).
+  const birincilKume: AdminTab[] =
+    role === "admin"
+      ? [
+          "oyuncular",
+          "talepler",
+          "antrenmanlar",
+          "gorevler",
+          "mac_sonucu",
+          "aidat",
+          "envanter",
+        ]
+      : ["antrenmanlar", "oyuncular", "gorevler", "mac_sonucu"];
+  const birincilSekmeler = availableTabs.filter((t) =>
+    birincilKume.includes(t.id)
+  );
+  const ikincilSekmeler: SekmeOgesi[] = availableTabs.filter(
+    (t) => !birincilKume.includes(t.id)
+  );
+
   return (
     <OnaySaglayici>
       <div className="min-h-screen bg-[var(--bg-canvas)] pb-16 text-[var(--text-primary)] transition-colors">
@@ -618,15 +821,16 @@ export default function AdminPage() {
             )}
           </AnimatePresence>
 
-          <div className="bg-[var(--bg-surface)] p-2.5 rounded-2xl border border-[var(--border-subtle)] shadow-xs grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
-            {availableTabs.map((item) => {
+          <div className="bg-[var(--bg-surface)] p-2.5 rounded-2xl border border-[var(--border-subtle)] shadow-xs flex items-stretch gap-2">
+            <div className="flex-1 min-w-0 flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {birincilSekmeler.map((item) => {
               const active = tab === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => setTab(item.id)}
-                  className={`relative w-full px-3 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  className={`relative shrink-0 whitespace-nowrap px-3 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                     active
                       ? "text-white"
                       : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)]"
@@ -658,7 +862,15 @@ export default function AdminPage() {
                   )}
                 </button>
               );
-            })}
+              })}
+            </div>
+            {ikincilSekmeler.length > 0 && (
+              <DahaFazlaMenu
+                items={ikincilSekmeler}
+                aktifId={tab}
+                onSelect={(id) => setTab(id)}
+              />
+            )}
           </div>
 
           <AnimatePresence mode="wait" initial={false}>

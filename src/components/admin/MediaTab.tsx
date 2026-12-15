@@ -8,8 +8,14 @@ import { EASE, SPRING } from "@/lib/motion";
 
 const supabase = createClient();
 
-export type MediaCategory = "Antrenman" | "Maç Günü";
+export type MediaCategory = "Antrenman" | "Maç Günü" | "Envanter";
 export type MediaFilterCategory = "Tümü" | MediaCategory;
+
+export interface BucketGorsel {
+  yol: string;
+  url: string;
+  ad?: string;
+}
 
 export interface ClubMediaPost {
   id: string;
@@ -38,6 +44,12 @@ export function parseMediaCategory(raw?: string | null): MediaCategory | null {
     val.toLowerCase().includes("antrenman")
   ) {
     return "Antrenman";
+  }
+  if (
+    val.includes("[MEDYA:Envanter]") ||
+    val.toLowerCase().includes("envanter")
+  ) {
+    return "Envanter";
   }
   return null;
 }
@@ -113,6 +125,29 @@ export function MediaTab({
   const [submitting, setSubmitting] = useState(false);
   const [mediaPosts, setMediaPosts] = useState<ClubMediaPost[]>([]);
 
+  // Envanter/Stok panellerinden club-media/inventory/ altına yüklenen görseller
+  // (club_messages kaydı olmasa da) burada "Tüm Görseller" bölümünde görünür.
+  const [tumGorseller, setTumGorseller] = useState<BucketGorsel[]>([]);
+  const [tumGorsellerHata, setTumGorsellerHata] = useState(false);
+
+  const loadTumGorseller = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/media");
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        gorseller?: BucketGorsel[];
+      } | null;
+      if (json?.ok && Array.isArray(json.gorseller)) {
+        setTumGorseller(json.gorseller);
+        setTumGorsellerHata(false);
+      } else {
+        setTumGorsellerHata(true);
+      }
+    } catch {
+      setTumGorsellerHata(true);
+    }
+  }, []);
+
   const loadMediaPosts = useCallback(async () => {
     const res = await supabase
       .from("club_messages")
@@ -147,6 +182,10 @@ export function MediaTab({
     }, 0);
     return () => window.clearTimeout(timer);
   }, [loadMediaPosts]);
+
+  useEffect(() => {
+    void loadTumGorseller();
+  }, [loadTumGorseller]);
 
   async function handleFileUpload(file: File) {
     setUploading(true);
@@ -429,7 +468,7 @@ export function MediaTab({
           </div>
 
           <div className="flex flex-wrap gap-1.5">
-            {(["Tümü", "Antrenman", "Maç Günü"] as const).map((btn) => {
+            {(["Tümü", "Antrenman", "Maç Günü", "Envanter"] as const).map((btn) => {
               const active = filterCategory === btn;
               return (
                 <button
@@ -526,6 +565,61 @@ export function MediaTab({
             </div>
           )}
         </AnimatePresence>
+      </div>
+
+      <div className="k-artik p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <span className="k-koz text-[10px] block">TÜM GÖRSELLER</span>
+            <h3 className="k-posta text-lg text-[var(--text-primary)]">
+              Envanter Görselleri ({tumGorseller.length})
+            </h3>
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+              Forma &amp; Ekipman / Stok panellerinden yüklenen ve Medya
+              Arşivi&apos;nde kaydı olmayan görseller.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadTumGorseller()}
+            className="px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-[var(--bg-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+          >
+            Yenile
+          </button>
+        </div>
+
+        {tumGorsellerHata && tumGorseller.length === 0 ? (
+          <div className="rounded-2xl bg-[var(--status-warning-bg)] border border-[var(--status-warning-text)]/25 p-4 text-xs font-bold text-[var(--status-warning-text)]">
+            Envanter görselleri listelenemedi. "Yenile" ile tekrar deneyin.
+          </div>
+        ) : tumGorseller.length === 0 ? (
+          <div className="rounded-2xl bg-[var(--bg-subtle)] border border-dashed border-[var(--border-strong)] p-8 text-center text-xs font-bold text-[var(--text-secondary)]">
+            Envanter klasöründe henüz görsel yok.
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+            {tumGorseller.map((g) => (
+              <a
+                key={g.yol}
+                href={g.url}
+                target="_blank"
+                rel="noreferrer"
+                className="group block rounded-2xl overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-subtle)]"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={g.url}
+                  alt={g.ad || g.yol}
+                  loading="lazy"
+                  className="w-full h-32 object-cover group-hover:scale-[1.02] transition-transform duration-300 bg-slate-900"
+                />
+                <div className="px-2.5 py-2 text-[10px] font-bold text-[var(--text-secondary)] truncate">
+                  {g.ad || g.yol}
+                </div>
+              </a>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
