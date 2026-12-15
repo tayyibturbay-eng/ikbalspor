@@ -8,6 +8,7 @@ import { Iskelet, Vitrin } from "@/components/ikbal/Motion";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeClubLiveUpdates } from "@/lib/realtime-club";
 import { resolveTeamLogoUrl } from "@/lib/team-logo-matcher";
+import { puanDurumu, type PuanMaaci } from "@/lib/puan-durumu";
 
 const supabase = createClient();
 
@@ -202,6 +203,46 @@ export default function FiksturPage() {
     return map;
   }, [filteredMatches]);
 
+  // PUAN DURUMU — skorlu tüm maçlardan hesaplanır (lig bazında).
+  // Corumfit senkronu ya da panelden girilen skor match_results'ı güncellediği
+  // an realtime abonesi sayfayı tazeler; tablo kendiliğinden yenilenir.
+  const puanLigleri = useMemo(() => {
+    const byLig = new Map<string, PuanMaaci[]>();
+    for (const m of matches) {
+      const sc = scoresMap[m.id];
+      const hg =
+        sc?.home_goals !== null && sc?.home_goals !== undefined ? sc.home_goals : m.home_goals;
+      const ag =
+        sc?.away_goals !== null && sc?.away_goals !== undefined ? sc.away_goals : m.away_goals;
+      if (hg === null || hg === undefined || ag === null || ag === undefined) continue;
+      const { home, away } = parseMatchSides(m);
+      const lig = normalizeGroupLabel(m.age_group);
+      const arr = byLig.get(lig) ?? [];
+      arr.push({ home, away, homeGoals: hg, awayGoals: ag });
+      byLig.set(lig, arr);
+    }
+    return byLig;
+  }, [matches, scoresMap]);
+
+  const puanLigEtiketleri = useMemo(
+    () => Array.from(puanLigleri.keys()).sort((a, b) => a.localeCompare(b, "tr")),
+    [puanLigleri]
+  );
+  const [puanLigiSecim, setPuanLigiSecim] = useState<string | null>(null);
+  const aktifPuanLigi =
+    selectedGroup !== "Tümü" && puanLigleri.has(selectedGroup)
+      ? selectedGroup
+      : puanLigiSecim && puanLigleri.has(puanLigiSecim)
+        ? puanLigiSecim
+        : (puanLigEtiketleri[0] ?? null);
+  const puanSatirlari = useMemo(
+    () => (aktifPuanLigi ? puanDurumu(puanLigleri.get(aktifPuanLigi) ?? []) : []),
+    [aktifPuanLigi, puanLigleri]
+  );
+  const ikbalSira = puanSatirlari.findIndex((r) =>
+    r.team.toLocaleLowerCase("tr-TR").includes("ikbal")
+  );
+
   return (
     <div className="bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors tabular-nums space-y-8">
       <SayfaBasligi
@@ -340,6 +381,105 @@ export default function FiksturPage() {
             </div>
           )}
         </section>
+
+        {puanSatirlari.length > 0 ? (
+          <section className="k-artik p-5 sm:p-7 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="k-koz text-[10px] block">/LİG SIRALAMASI</span>
+                <h2 className="k-posta text-lg text-[var(--text-primary)]">Puan Durumu</h2>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {puanLigEtiketleri.map((lig) => {
+                  const aktif = aktifPuanLigi === lig;
+                  return (
+                    <button
+                      key={lig}
+                      type="button"
+                      onClick={() => setPuanLigiSecim(lig)}
+                      className={`px-3 py-1 rounded-xl text-[11px] font-extrabold transition-colors cursor-pointer ${
+                        aktif
+                          ? "bg-[var(--brand-navy)] text-white"
+                          : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:border-[var(--brand-navy)]"
+                      }`}
+                    >
+                      {lig}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="overflow-x-auto -mx-1 px-1">
+              <table className="w-full min-w-[560px] border-collapse">
+                <thead>
+                  <tr className="k-koz text-[9px] !text-[var(--text-muted)] border-b border-[var(--border-strong)]">
+                    <th className="text-left font-extrabold py-2 px-2 w-8">#</th>
+                    <th className="text-left font-extrabold py-2 px-2">Takım</th>
+                    {["O", "G", "B", "M", "A.Gol", "Y.Gol", "AV", "P"].map((k) => (
+                      <th
+                        key={k}
+                        className={`text-center font-extrabold py-2 px-2 ${k === "P" ? "w-10" : "w-9"}`}
+                      >
+                        {k}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {puanSatirlari.map((s, i) => {
+                    const ikbalMi = i === ikbalSira;
+                    return (
+                      <tr
+                        key={s.team}
+                        className={`border-b border-[var(--border-subtle)] last:border-b-0 ${
+                          ikbalMi ? "bg-[var(--brand-navy-soft)]" : ""
+                        }`}
+                      >
+                        <td className="py-2 px-2 text-[11px] font-bold text-[var(--text-muted)] k-sayi">
+                          {i + 1}
+                        </td>
+                        <td className="py-2 px-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <TeamLogoBadge teamName={s.team} logoUrl={resolveTeamLogoUrl(s.team)} />
+                            <span
+                              className={`text-xs font-extrabold truncate ${
+                                ikbalMi ? "text-[var(--brand-ink)]" : "text-[var(--text-primary)]"
+                              }`}
+                            >
+                              {s.team}
+                            </span>
+                            {ikbalMi ? (
+                              <span className="px-1.5 py-0.5 rounded-md bg-[var(--brand-red)] text-white text-[9px] font-black shrink-0">
+                                KULÜBÜMÜZ
+                              </span>
+                            ) : null}
+                          </div>
+                        </td>
+                        <td className="py-2 px-2 text-center text-xs font-bold text-[var(--text-secondary)] k-sayi">{s.played}</td>
+                        <td className="py-2 px-2 text-center text-xs font-bold text-[var(--text-secondary)] k-sayi">{s.won}</td>
+                        <td className="py-2 px-2 text-center text-xs font-bold text-[var(--text-secondary)] k-sayi">{s.drawn}</td>
+                        <td className="py-2 px-2 text-center text-xs font-bold text-[var(--text-secondary)] k-sayi">{s.lost}</td>
+                        <td className="py-2 px-2 text-center text-xs font-bold text-[var(--text-secondary)] k-sayi">{s.goalsFor}</td>
+                        <td className="py-2 px-2 text-center text-xs font-bold text-[var(--text-secondary)] k-sayi">{s.goalsAgainst}</td>
+                        <td className="py-2 px-2 text-center text-xs font-bold text-[var(--text-secondary)] k-sayi">
+                          {s.goalDiff > 0 ? `+${s.goalDiff}` : s.goalDiff}
+                        </td>
+                        <td className="py-2 px-2 text-center text-sm font-black text-[var(--text-primary)] k-sayi">{s.points}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <p className="text-[10px] font-semibold text-[var(--text-muted)]">
+              Sıralamada eşitlik bozma önceliği: puan → ikili averaj (kendi aralarındaki maçlar) →
+              genel averaj → atılan gol. Skorlar Corumfit senkronu ve panel girişleriyle otomatik
+              güncellenir.
+            </p>
+          </section>
+        ) : null}
       </Vitrin>
     </div>
   );
