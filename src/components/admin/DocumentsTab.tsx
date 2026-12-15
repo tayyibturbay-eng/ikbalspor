@@ -396,6 +396,18 @@ export function DocumentsTab({ onFeedback, onLogActivity }: DocumentsTabProps) {
                     >
                       PDF'i Aç
                     </a>
+                    {/* Cross-origin bucket'ta download attribute sessizce
+                        yok sayılabilir; tarayıcı sekmede açar — title bildirir. */}
+                    <a
+                      href={belgeUrl(b.storage_path)}
+                      target="_blank"
+                      rel="noreferrer"
+                      download={b.file_name || `${docLabel(b.doc_type)}.pdf`}
+                      title="PDF cihazına indirilir; inemezse yeni sekmede açılır"
+                      className={DUGME + " bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-subtle)] inline-flex items-center"}
+                    >
+                      İndir
+                    </a>
                     {b.status !== "onaylandi" ? (
                       <button
                         type="button"

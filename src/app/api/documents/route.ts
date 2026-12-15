@@ -25,6 +25,8 @@ export const dynamic = "force-dynamic";
  *    islem="benim"   → kendi talepleri + yüklediği belgeler
  *    islem="yukle"   → { docType, base64Pdf, fileName?, requestId? }
  *                       PDF club-documents'e yazılır + player_documents satırı
+ *    islem="belge-sil-kendi" → { documentId } — YALNIZ kendine ait ve hâlâ
+ *                       "yuklendi" (incelenmemiş) belge; satır + storage temizliği
  *
  *  Personel (staff oturumu):
  *    islem="liste"        → tüm talepler (sporcu adıyla) + son belgeler
@@ -54,9 +56,9 @@ export async function POST(req: Request) {
   const islem = String(govde?.islem ?? "").toLowerCase();
 
   const STAFF_ISLEMLER = ["liste", "talep-ac", "talep-karar", "belge-karar", "belge-sil"];
-  const SPORCU_ISLEMLER = ["benim", "yukle"];
+  const SPORCU_ISLEMLER = ["benim", "yukle", "belge-sil-kendi"];
   if (!STAFF_ISLEMLER.includes(islem) && !SPORCU_ISLEMLER.includes(islem)) {
-    return reddet(400, "Geçersiz islem (benim | yukle | liste | talep-ac | talep-karar | belge-karar | belge-sil).", "bad_islem");
+    return reddet(400, "Geçersiz islem (benim | yukle | belge-sil-kendi | liste | talep-ac | talep-karar | belge-karar | belge-sil).", "bad_islem");
   }
 
   const limit = sinirla(`docs:${istemciIp(req)}`, 90, 10 * 60 * 1000);
@@ -166,6 +168,54 @@ export async function POST(req: Request) {
       id: (satir as { id: string }).id,
       url: publicUrlData.publicUrl,
     });
+  }
+
+  // ── SPORCU: belge-sil-kendi ──────────────────────────────────────────
+  // Sporcu ancak KENDİNE ait ve henüz incelenmemiş ("yuklendi") belgesini
+  // silebilir. İnceleme başlamışsa (onaylandi/reddedildi) arşiv bütünlüğü
+  // korunur; silme personel "belge-sil" yetkisinde kalır.
+  if (islem === "belge-sil-kendi") {
+    const documentId = String(govde?.documentId ?? "");
+    if (!UUID.test(documentId)) return reddet(400, "documentId geçersiz.", "bad_filter");
+    const { data: satir, error: okuErr } = await supabase
+      .from("player_documents")
+      .select("player_id, status, storage_path, preview_paths")
+      .eq("id", documentId)
+      .maybeSingle();
+    if (okuErr) {
+      console.error("documents/belge-sil-kendi okuma:", okuErr.message);
+      return reddet(502, "Belge okunamadı.", "read_failed");
+    }
+    if (!satir) return reddet(404, "Belge bulunamadı.");
+    const s = satir as {
+      player_id?: string;
+      status?: string;
+      storage_path?: string;
+      preview_paths?: string[];
+    };
+    if (String(s.player_id ?? "") !== String(sporcuKimligi ?? "")) {
+      return reddet(403, "Bu belge sana ait değil.", "forbidden");
+    }
+    if (s.status === "onaylandi") {
+      return reddet(400, "Onaylanmış belge silinemez.", "locked_status");
+    }
+    if (s.status !== "yuklendi") {
+      return reddet(
+        400,
+        "İncelenmiş belge silinemez; yalnızca henüz incelenmemiş belgeler silinebilir.",
+        "locked_status"
+      );
+    }
+    const { error } = await supabase.from("player_documents").delete().eq("id", documentId);
+    if (error) {
+      console.error("documents/belge-sil-kendi silme:", error.message);
+      return reddet(502, "Belge silinemedi.", "write_failed");
+    }
+    const yollar = [s.storage_path, ...(Array.isArray(s.preview_paths) ? s.preview_paths : [])].filter(
+      (x): x is string => typeof x === "string" && x.length > 0
+    );
+    if (yollar.length > 0) await supabase.storage.from(DOC_BUCKET).remove(yollar);
+    return NextResponse.json({ ok: true });
   }
 
   // ── PERSONEL: liste ──────────────────────────────────────────────────
