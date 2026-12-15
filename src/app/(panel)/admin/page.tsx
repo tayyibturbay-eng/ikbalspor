@@ -33,6 +33,7 @@ import { MediaTab } from "@/components/admin/MediaTab";
 import { QrAttendanceTab } from "@/components/admin/QrAttendanceTab";
 import { CoachesTab } from "@/components/admin/CoachesTab";
 import { SponsorsTab } from "@/components/admin/SponsorsTab";
+import { DocumentsTab } from "@/components/admin/DocumentsTab";
 import { ActivityLogsTab } from "@/components/admin/ActivityLogsTab";
 import { OnaySaglayici } from "@/components/ui/OnayDialog";
 
@@ -52,6 +53,7 @@ type AdminTab =
   | "namaz"
   | "antrenorler"
   | "sponsors"
+  | "belgeler"
   | "islemler";
 
 const VALID_ADMIN_TABS: AdminTab[] = [
@@ -67,6 +69,7 @@ const VALID_ADMIN_TABS: AdminTab[] = [
   "namaz",
   "antrenorler",
   "sponsors",
+  "belgeler",
   "islemler",
 ];
 
@@ -404,6 +407,7 @@ export default function AdminPage() {
           { id: "medya", label: "Medya" },
           { id: "antrenorler", label: "Antrenörler", count: coaches.length },
           { id: "sponsors", label: "Sponsorlar" },
+          { id: "belgeler", label: "Belge Merkezi" },
         ]
       : [
           {
@@ -786,6 +790,13 @@ export default function AdminPage() {
 
               {tab === "sponsors" && role === "admin" && (
                 <SponsorsTab
+                  onFeedback={setFeedback}
+                  onLogActivity={logActivity}
+                />
+              )}
+
+              {tab === "belgeler" && role === "admin" && (
+                <DocumentsTab
                   onFeedback={setFeedback}
                   onLogActivity={logActivity}
                 />

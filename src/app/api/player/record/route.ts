@@ -236,7 +236,10 @@ export async function POST(req: Request) {
       .from("players")
       .update({ skill_points: mevcutPuan + 20, welcome_bonus_claimed: true })
       .eq("id", sporcuKimligi)
-      .eq("welcome_bonus_claimed", false)
+      // NULL-güvenli "doğru değil" koşulu: eski şemalarda kolon NULL kalmış
+      // olabilir; .eq(false) NULL satırları dışladığı için hediye ALINAMAZ
+      // olurdu (kullanıcı "zaten alınmış" hatası görürdü).
+      .or("welcome_bonus_claimed.is.false,welcome_bonus_claimed.is.null")
       .select("id, skill_points")
       .maybeSingle();
 
