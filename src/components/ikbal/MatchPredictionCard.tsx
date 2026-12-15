@@ -12,7 +12,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeClubLiveUpdates } from "@/lib/realtime-club";
 import { isDateInCurrentWeek } from "@/lib/club-utils";
-import { yasGrubuNormal } from "@/lib/club-sync";
+import { yasGrubuKumesi } from "@/lib/club-sync";
 import { EASE } from "@/lib/motion";
 import { OTURUM_YOK_MESAJI, sporcuIstem } from "@/lib/player-api";
 
@@ -330,16 +330,22 @@ export function MatchPredictionCard({
   );
 
   const groupScorerOptions = useMemo(() => {
-    const hedef = yasGrubuNormal(selectedMatch?.age_group || playerAgeGroup || "");
+    // Set mantığı: "U14-U15" gibi ortak gruplarda her iki grubun oyuncuları da oynar.
+    const hedef = yasGrubuKumesi(selectedMatch?.age_group || playerAgeGroup || "");
     const baseFiltered =
-      !hedef || hedef === "TÜMÜ"
+      hedef.length === 0 || hedef.includes("TÜMÜ")
         ? players
-        : players.filter(
-            (p) =>
-              yasGrubuNormal(p.age_group) === hedef ||
-              yasGrubuNormal(p.secondary_age_group) === hedef ||
+        : players.filter((p) => {
+            const kume = [
+              ...yasGrubuKumesi(p.age_group),
+              ...yasGrubuKumesi(p.secondary_age_group),
+            ];
+            return (
+              kume.includes("TÜMÜ") ||
+              kume.some((k) => hedef.includes(k)) ||
               extraScorerIds.includes(p.id)
-          );
+            );
+          });
 
     const scorerStats = new Map<
       string,

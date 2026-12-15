@@ -231,16 +231,41 @@ export function yasGrubuNormal(g?: string | null): string {
   return temiz;
 }
 
+/**
+ * Yaş etiketini token KÜMESİNE çevirir — ortak grupları destekler:
+ *  "U14 LİGİ" → ["U14"] · "U14-U15" / "U14/U15" → ["U14","U15"]
+ *  "SAL" → ["SAL"] · boş/Genel → [] · normalize edilemeyen → [yasGrubuNormal(x)]
+ */
+export function yasGrubuKumesi(g?: string | null): string[] {
+  const u = (g || "").trim().toLocaleUpperCase("tr-TR").replace(/\s+/g, " ");
+  if (!u) return [];
+  if (u === "TÜMÜ" || u === "TUMU" || u === "GENEL" || u === "ALL") return ["TÜMÜ"];
+  if (u === "SAL" || u.includes("SÜPER AMATÖR") || u.includes("SUPER AMATOR"))
+    return ["SAL"];
+  const eslesmeler = Array.from(u.matchAll(/U[-\s]?(\d{1,2})\b/g));
+  if (eslesmeler.length > 0) {
+    return Array.from(
+      new Set(
+        eslesmeler.map((m) => `U${String(Number(m[1])).padStart(2, "0")}`)
+      )
+    );
+  }
+  const tek = yasGrubuNormal(u);
+  return tek ? [tek] : [];
+}
+
 export function playerMatchesAgeGroup(
   player: Player & { secondary_age_group?: string | null },
   targetGroup?: string | null
 ): boolean {
-  const hedef = yasGrubuNormal(targetGroup);
-  if (!hedef || hedef === "TÜMÜ") {
+  const hedef = yasGrubuKumesi(targetGroup);
+  if (hedef.length === 0 || hedef.includes("TÜMÜ")) {
     return true;
   }
-  return (
-    yasGrubuNormal(player.age_group) === hedef ||
-    yasGrubuNormal(player.secondary_age_group) === hedef
-  );
+  const oyuncuKume = [
+    ...yasGrubuKumesi(player.age_group),
+    ...yasGrubuKumesi(player.secondary_age_group),
+  ];
+  if (oyuncuKume.includes("TÜMÜ")) return true;
+  return oyuncuKume.some((k) => hedef.includes(k));
 }
