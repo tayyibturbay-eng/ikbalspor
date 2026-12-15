@@ -155,7 +155,7 @@ export function InventoryManager({
   const [otherQty, setOtherQty] = useState("10");
   const [otherSize, setOtherSize] = useState("M");
   const [otherNumber, setOtherNumber] = useState("");
-  const [otherPhotoUrl] = useState("/icon.png");
+  const [otherPhotoUrl, setOtherPhotoUrl] = useState("/icon.png");
   const [creatingOther, setCreatingOther] = useState(false);
 
   const [selectedJerseySetId, setSelectedJerseySetId] = useState<string>("");
@@ -2081,6 +2081,41 @@ export function InventoryManager({
                 onChange={(e) => setOtherNumber(e.target.value)}
                 placeholder="No"
                 className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-2 py-2 text-xs font-bold min-h-[40px]"
+              />
+            </div>
+          </div>
+
+          {/* Mobil katalog kartlarıyla uyum: ekipman için de kapak fotoğrafı */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-bold text-[var(--text-secondary)]">
+                Kapak Fotoğrafı
+              </label>
+              <label className="px-2.5 py-1 rounded-lg bg-[var(--brand-red)] text-white text-[11px] font-extrabold cursor-pointer">
+                Görsel Yükle
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void handleUploadCover(f, setOtherPhotoUrl);
+                  }}
+                />
+              </label>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <img
+                src={otherPhotoUrl || "/icon.png"}
+                alt="Malzeme kapak önizleme"
+                className="w-11 h-11 rounded-xl object-contain bg-white p-1 border border-[var(--border-subtle)] shrink-0"
+              />
+              <input
+                type="text"
+                value={otherPhotoUrl}
+                onChange={(e) => setOtherPhotoUrl(e.target.value)}
+                placeholder="/icon.png veya görsel URL"
+                className="flex-1 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-2 text-xs min-h-[40px]"
               />
             </div>
           </div>
