@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import { AGE_GROUPS, Due, Player } from "@/types/club";
 import { EASE, SPRING } from "@/lib/motion";
+import { aidatDonemEtiketi, simdininDonemi } from "@/lib/aidat";
 
 const supabase = createClient();
 
@@ -92,7 +93,7 @@ export function DuesTab({
   const azaltilmis = useReducedMotion();
 
   const [selectedMonth, setSelectedMonth] = useState<string>(() =>
-    formatLocalYearMonth()
+    simdininDonemi()
   );
   const [sortOrder, setSortOrder] = useState<
     "unpaid_first" | "paid_first" | "name"
@@ -128,7 +129,7 @@ export function DuesTab({
   }, [players, selectedPlayerId]);
 
   const availableMonths = useMemo(() => {
-    const nowYm = formatLocalYearMonth();
+    const nowYm = simdininDonemi();
     const set = new Set<string>();
 
     const startYm = `${
@@ -230,7 +231,25 @@ export function DuesTab({
     ) => {
       if (!pid || !numAmount || numAmount <= 0 || savingPayment) return;
       const targetMonth = effectiveDate.slice(0, 7) || selectedMonth;
-      const cleanNote = (customNote || "").trim() || `${targetMonth} aidatı`;
+      const hedefEtiket = aidatDonemEtiketi(targetMonth);
+      const ciftUyari = `Bu sporcunun ${hedefEtiket} döneminde zaten ödenmiş aidatı var.`;
+
+      // ÇİFT ÖDEME KORUMASI (uygulama katmanı): aynı sporcu + aynı dönem için
+      // ikinci "ödenmiş" kayıt açılmaz. İade/red/beklemede statülü satırlar
+      // ödenmiş sayılmaz (bkz. isPaidStatus). Veritabanı güvenlik ağı:
+      // dues_tek_aidat_odeyen partial unique indeksi (23505 → ciftUyari).
+      const mevcutOdeme = (dues as DueRecordExt[]).find(
+        (d) =>
+          d.player_id === pid &&
+          getRecordMonth(d) === targetMonth &&
+          isPaidStatus(d.status)
+      );
+      if (mevcutOdeme) {
+        onFeedback?.(ciftUyari);
+        return;
+      }
+
+      const cleanNote = (customNote || "").trim() || `${hedefEtiket} aidatı`;
 
       setSavingPayment(true);
       try {
@@ -257,7 +276,13 @@ export function DuesTab({
             .single();
 
           if (error) {
-            onFeedback?.("Ödeme kaydedilemedi: " + error.message);
+            // 23505 = unique ihlali (dues_tek_aidat_odeyen): iki panel aynı
+            // anda davrandığında uygulama katmanı kontrolü atlanabilir.
+            onFeedback?.(
+              error.code === "23505"
+                ? ciftUyari
+                : "Ödeme kaydedilemedi: " + error.message
+            );
             return;
           }
           if (data && setDues) {
@@ -265,9 +290,9 @@ export function DuesTab({
           }
           await onLogActivity?.(
             "Aidat Ödemesi",
-            `${targetMonth} dönemi için ${numAmount} TL ödeme kaydedildi (${effectiveDate}).`
+            `${hedefEtiket} dönemi için ${numAmount} TL ödeme kaydedildi (${effectiveDate}).`
           );
-          onFeedback?.(`${targetMonth} dönemi aidat ödemesi kaydedildi.`);
+          onFeedback?.(`${hedefEtiket} dönemi aidat ödemesi kaydedildi.`);
         }
 
         setNote("");
@@ -285,14 +310,16 @@ export function DuesTab({
       savingPayment,
       selectedMonth,
       setDues,
+      dues,
     ]
   );
 
   async function handleDeleteMonthRecords() {
     if (!selectedMonth || deletingMonth) return;
     const targetRecords = monthDues as DueRecordExt[];
+    const seciliEtiket = aidatDonemEtiketi(selectedMonth);
     if (targetRecords.length === 0) {
-      onFeedback?.(`${selectedMonth} ayına ait silinecek aidat kaydı bulunamadı.`);
+      onFeedback?.(`${seciliEtiket} ayına ait silinecek aidat kaydı bulunamadı.`);
       return;
     }
 
@@ -323,10 +350,10 @@ export function DuesTab({
 
       await onLogActivity?.(
         "Ay Bazlı Aidat Silme",
-        `${selectedMonth} ayına ait ${targetRecords.length} aidat kaydı silindi.`
+        `${seciliEtiket} ayına ait ${targetRecords.length} aidat kaydı silindi.`
       );
       onFeedback?.(
-        `${selectedMonth} ayına ait ${targetRecords.length} aidat kaydı silindi.`
+        `${seciliEtiket} ayına ait ${targetRecords.length} aidat kaydı silindi.`
       );
       await onRefreshDues?.();
     } finally {
@@ -357,16 +384,17 @@ export function DuesTab({
       return groupOk && !isPlayerPaidForSelectedMonth(p);
     });
 
+    const seciliEtiket = aidatDonemEtiketi(selectedMonth);
     if (unpaidTargets.length === 0) {
       onFeedback?.(
-        `${selectedMonth} dönemi için seçili grupta ödenmemiş aidatı bulunan sporcu yok; ödeyenlere bildirim gönderilmedi.`
+        `${seciliEtiket} dönemi için seçili grupta ödenmemiş aidatı bulunan sporcu yok; ödeyenlere bildirim gönderilmedi.`
       );
       return;
     }
 
     setSendingReminder(true);
     try {
-      const targetSummary = `${reminderGroup} (${selectedMonth} - Ödemeyen ${unpaidTargets.length} Sporcu)`;
+      const targetSummary = `${reminderGroup} (${seciliEtiket} - Ödemeyen ${unpaidTargets.length} Sporcu)`;
       if (onSendReminder) {
         await onSendReminder(targetSummary, reminderText.trim());
       } else {
@@ -382,7 +410,7 @@ export function DuesTab({
           `${targetSummary} için yalnızca ödemeyen ${unpaidTargets.length} sporcuya hatırlatma gönderildi (ödeyenlere gönderilmedi).`
         );
         onFeedback?.(
-          `${selectedMonth} dönemi için yalnızca ödemeyen ${unpaidTargets.length} sporcuya hatırlatma gönderildi.`
+          `${seciliEtiket} dönemi için yalnızca ödemeyen ${unpaidTargets.length} sporcuya hatırlatma gönderildi.`
         );
       }
     } finally {
@@ -390,19 +418,21 @@ export function DuesTab({
     }
   }
 
+  const seciliEtiket = aidatDonemEtiketi(selectedMonth);
+
   const statCards = [
     {
-      label: `${selectedMonth} Güncel / Ödeyen`,
+      label: `${seciliEtiket} Güncel / Ödeyen`,
       value: `${summaryStats.paidCount} Sporcu`,
       tone: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
     },
     {
-      label: `${selectedMonth} Bekleyen Aidat`,
+      label: `${seciliEtiket} Bekleyen Aidat`,
       value: `${summaryStats.pendingCount} Sporcu`,
       tone: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
     },
     {
-      label: `${selectedMonth} Tahsilat`,
+      label: `${seciliEtiket} Tahsilat`,
       value: `${summaryStats.monthCollected.toLocaleString("tr-TR")} TL`,
       tone: "border-[var(--brand-navy)]/30 bg-[var(--brand-navy-soft)] text-[var(--brand-ink)]",
     },
@@ -433,7 +463,7 @@ export function DuesTab({
           >
             {availableMonths.map((m) => (
               <option key={m} value={m}>
-                {m}
+                {aidatDonemEtiketi(m)}
               </option>
             ))}
           </select>
@@ -461,7 +491,7 @@ export function DuesTab({
           >
             {deletingMonth
               ? "Siliniyor..."
-              : `${selectedMonth} Kayıtlarını Sil (${monthDues.length})`}
+              : `${seciliEtiket} Kayıtlarını Sil (${monthDues.length})`}
           </button>
         </div>
       </div>
@@ -473,7 +503,7 @@ export function DuesTab({
         <div className="space-y-0.5">
           <span className="k-koz text-[10px] block">AİDAT TAHSİLATI</span>
           <h3 className="k-posta text-lg sm:text-xl text-[var(--text-primary)]">
-            Ödeme Ekle ({selectedMonth})
+            Ödeme Ekle ({seciliEtiket})
           </h3>
         </div>
 
@@ -574,7 +604,7 @@ export function DuesTab({
                   : "bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)]"
               }`}
             >
-              {m}
+              {aidatDonemEtiketi(m)}
             </button>
           ))}
         </div>
@@ -586,7 +616,7 @@ export function DuesTab({
           >
             <div className="flex items-center justify-between gap-2">
               <h3 className="k-posta text-base sm:text-lg text-[var(--text-primary)]">
-                {groupName} ({selectedMonth})
+                {groupName} ({seciliEtiket})
               </h3>
               <span className="k-etiket k-etiket--lacivert shrink-0">
                 {groupList.length} Sporcu
@@ -653,10 +683,10 @@ export function DuesTab({
             BİLDİRİM &amp; UYARI (ÖDEYENLERE GİTMEZ)
           </span>
           <h3 className="k-posta text-lg sm:text-xl text-[var(--text-primary)]">
-            Hatırlatma Merkezi ({selectedMonth})
+            Hatırlatma Merkezi ({seciliEtiket})
           </h3>
           <p className="text-xs text-[var(--text-secondary)]">
-            Hatırlatma mesajları yalnızca {selectedMonth} dönemi aidatını
+            Hatırlatma mesajları yalnızca {seciliEtiket} dönemi aidatını
             ödememiş sporculara gönderilir; ödemesini yapmış sporculara
             bildirim gitmez.
           </p>

@@ -6,6 +6,7 @@ import { motion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import { Player } from "@/types/club";
 import { DueDisplayItem } from "./PlayerDuesTab";
+import { aidatDonemEtiketi } from "@/lib/aidat";
 
 const supabase = createClient();
 
@@ -294,11 +295,14 @@ export function PlayerProfileTab({
             </span>
           ) : currentMonthItem?.state === "paid" ? (
             <span className="font-extrabold text-[var(--status-success-text)]">
-              {currentMonthItem.monthLabel}: Ödendi
+              {aidatDonemEtiketi(currentMonthItem.monthLabel)}: Ödendi
             </span>
           ) : (
             <span className="font-extrabold text-[var(--status-warning-text)]">
-              {currentMonthItem?.monthLabel || "Güncel Dönem"}: Ödenmedi
+              {currentMonthItem?.monthLabel
+                ? aidatDonemEtiketi(currentMonthItem.monthLabel)
+                : "Güncel Dönem"}
+              : Ödenmedi
             </span>
           )}
         </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { aidatDonemEtiketi } from "@/lib/aidat";
 
 export type DueDisplayItem = {
   monthLabel: string;
@@ -187,7 +188,7 @@ export function PlayerDuesTab({
                     : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-subtle)]"
                 }`}
               >
-                {m}
+                {aidatDonemEtiketi(m)}
               </button>
             ))}
           </div>
@@ -201,7 +202,7 @@ export function PlayerDuesTab({
             <option value="all">Tüm Aylar</option>
             {monthOptions.map((m) => (
               <option key={m} value={m}>
-                {m}
+                {aidatDonemEtiketi(m)}
               </option>
             ))}
           </select>
@@ -229,7 +230,7 @@ export function PlayerDuesTab({
           >
             <div>
               <div className="font-extrabold text-[var(--text-primary)]">
-                {item.monthLabel}
+                {aidatDonemEtiketi(item.monthLabel)}
               </div>
               <div className="text-xs text-[var(--text-secondary)]">
                 {Number(item.amount || defaultAmount).toLocaleString("tr-TR")}{" "}

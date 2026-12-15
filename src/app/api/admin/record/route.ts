@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { personeliDogrula } from "@/lib/staff-session";
 import { istemciIp, sinirla, sinirYaniti } from "@/lib/rate-limit";
+import { aidatDonemEtiketi } from "@/lib/aidat";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -303,6 +304,19 @@ export async function POST(req: Request) {
     });
     if (hata.code === "42501") {
       return reddet(502, "Veritabanı yazma yetkisi reddetti (FAZ 2 SQL'i service_role'e yetki vermeli).", "grant");
+    }
+    if (hata.code === "23505" && tablo === "dues") {
+      // ÇİFT ÖDEME RACE YAKALAMASI: dues_tek_aidat_odeyen partial unique
+      // indeksi (migration 20261215030000_aidat_tekilleme.sql) aynı sporcunun
+      // aynı dönemindeki ikinci ödenmiş aidadı reddeder. İki panel aynı anda
+      // davrandığında istemci tarafı kontrol atlanabilir; kullanıcı teknik
+      // hata yerine aynı Türkçe uyarıyı görür (web ve mobil aynı metni gösterir).
+      const hamDonem = String(hamVeri.due_month ?? hamVeri.payment_date ?? "").slice(0, 7);
+      return reddet(
+        409,
+        `Bu sporcunun ${hamDonem ? aidatDonemEtiketi(hamDonem) : "seçilen"} döneminde zaten ödenmiş aidatı var.`,
+        "cift_aidat"
+      );
     }
     return reddet(502, `Veritabanı yazmayı reddetti${hata.code ? ` (${hata.code})` : ""}.`, "write_failed");
   }
