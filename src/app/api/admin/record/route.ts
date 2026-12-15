@@ -185,7 +185,9 @@ const TABLO_KOLONLARI: Partial<Record<Tablo, readonly string[]>> = {
     "skill_points", "points", "goals_scored",
     "stat_pac", "stat_sho", "stat_pas", "stat_dri", "stat_def", "stat_phy",
     "pace", "shooting", "passing", "dribbling", "defending", "physical",
-    "card_title", "card_motto", "photo_url",
+    // card_title bilinçli olarak beyaz listede YOK: unvan yalnız
+    // /api/player/record "kart" dalında istatistiklerden otomatik türetilir.
+    "card_motto", "photo_url",
   ],
   coaches: ["full_name", "coach_code", "phone", "assigned_groups", "is_active"],
   club_messages: [

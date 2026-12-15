@@ -3,6 +3,7 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { sporcuyuDogrula } from "@/lib/player-session";
 import { personeliDogrula } from "@/lib/staff-session";
 import { istemciIp, metinTemizle, sinirla, sinirYaniti } from "@/lib/rate-limit";
+import { KART_MOTTOLARI, otomatikUnvan, type StatValues } from "@/lib/card-tiers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -342,16 +343,26 @@ export async function POST(req: Request) {
       defending: { varsayilan: 20 },
       physical: { varsayilan: 20 },
     };
-    // Kart unvanı/mottosu puan Harcamadan yazılır (mobil PlayerCardScreen
-    // saveCardIdentity bu alanları "kart" işlemiyle gönderiyor).
+    // Kart kimliği (puan HARCAMADAN): motto yalnız hazır listeden seçilebilir;
+    // unvan ARTIK İSTEMCİDEN ALINMAZ — her yazmada mevcut istatistiklerden
+    // otomatik türetilir (lib/card-tiers, web + mobil aynı dosya).
     if (govde?.card_title !== undefined || govde?.card_motto !== undefined) {
       const kimlikGuncelleme: Record<string, string> = {};
-      if (govde?.card_title !== undefined) {
-        kimlikGuncelleme.card_title = metinTemizle(govde.card_title, 36) || "Takımın Oyuncusu";
-      }
       if (govde?.card_motto !== undefined) {
-        kimlikGuncelleme.card_motto = metinTemizle(govde.card_motto, 80) || "Sahada her şey takım için!";
+        const aday = metinTemizle(govde.card_motto, 80);
+        if (!KART_MOTTOLARI.includes(aday)) {
+          return reddet(400, "Motto hazır listeden seçilmelidir.", "bad_motto");
+        }
+        kimlikGuncelleme.card_motto = aday;
       }
+      const { data: unvanKaynagi } = await supabase
+        .from("players")
+        .select("pace, shooting, passing, dribbling, defending, physical")
+        .eq("id", sporcuKimligi)
+        .maybeSingle();
+      kimlikGuncelleme.card_title = otomatikUnvan(
+        (unvanKaynagi ?? {}) as StatValues
+      );
       const { data: kimlikG, error: kimlikHata } = await supabase
         .from("players")
         .update(kimlikGuncelleme)
@@ -374,9 +385,11 @@ export async function POST(req: Request) {
       return reddet(400, "Geçersiz 'alan' (pace | shooting | passing | dribbling | defending | physical).", "bad_field");
     }
 
+    // Unvan türetmesi tüm istatistikleri ister → tek okumada hepsini al.
+    const STAT_KOLONLARI = "pace, shooting, passing, dribbling, defending, physical";
     const { data: mevcut, error: okumaHata } = await supabase
       .from("players")
-      .select(`id, skill_points, ${alan}`)
+      .select(`id, skill_points, ${STAT_KOLONLARI}`)
       .eq("id", sporcuKimligi)
       .maybeSingle();
 
@@ -406,11 +419,20 @@ export async function POST(req: Request) {
       return reddet(409, "Bu özellik zaten en üst seviyede (99).", "stat_maxed");
     }
 
+    const yeniStatlar: StatValues = {
+      ...(satir as StatValues),
+      [alan]: mevcutDeger + 1,
+    };
     const { data: guncel, error } = await supabase
       .from("players")
-      .update({ [alan]: mevcutDeger + 1, skill_points: kalanPuan - 1 })
+      .update({
+        [alan]: mevcutDeger + 1,
+        skill_points: kalanPuan - 1,
+        // Unvan her stat değişiminde yeniden türetilir (istemci girdisi değil).
+        card_title: otomatikUnvan(yeniStatlar),
+      })
       .eq("id", sporcuKimligi)
-      .select(`id, skill_points, ${alan}`)
+      .select(`id, skill_points, ${alan}, card_title`)
       .single();
 
     if (error) {
@@ -428,6 +450,7 @@ export async function POST(req: Request) {
       alan,
       deger: Number(g[alan] ?? mevcutDeger + 1),
       kalanPuan: Number(g.skill_points ?? kalanPuan - 1),
+      card_title: typeof g.card_title === "string" ? g.card_title : undefined,
     });
   }
 
@@ -444,11 +467,11 @@ export async function POST(req: Request) {
     const avatar = metinTemizle(govde?.avatar, 40);
     if (avatar) guncelleme.avatar_url = avatar;
 
-    if (govde?.card_title !== undefined) {
-      guncelleme.card_title = metinTemizle(govde.card_title, 36);
-    }
+    // card_title profil dalından YAZILAMAZ (kart dalında otomatik türetilir).
+    // card_motto yalnız hazır listeden geliyorsa kabul edilir.
     if (govde?.card_motto !== undefined) {
-      guncelleme.card_motto = metinTemizle(govde.card_motto, 80);
+      const aday = metinTemizle(govde.card_motto, 80);
+      if (KART_MOTTOLARI.includes(aday)) guncelleme.card_motto = aday;
     }
 
     const b64 =

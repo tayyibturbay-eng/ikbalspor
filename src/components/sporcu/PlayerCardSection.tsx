@@ -13,6 +13,15 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { Player } from "@/types/club";
 import { EASE, SPRING } from "@/lib/motion";
+import {
+  KART_MOTTOLARI,
+  KUME_ETIKET,
+  STAT_KISA,
+  VARSAYILAN_MOTTO,
+  enYuksekStat,
+  kartKumesi,
+  otomatikUnvan,
+} from "@/lib/card-tiers";
 
 const supabase = createClient();
 
@@ -57,55 +66,34 @@ type StatKey =
   | "defending"
   | "physical";
 
-const STAT_TITLE_MAP: Record<StatKey, { label: string; title: string }> = {
-  pace: { label: "HIZ", title: "Hız Fırtınası" },
-  shooting: { label: "ŞUT", title: "Gol Makinesi" },
-  passing: { label: "PAS", title: "Oyun Kurucu" },
-  dribbling: { label: "DRİ", title: "Çalım Ustası" },
-  defending: { label: "DEF", title: "Savunma Duvarı" },
-  physical: { label: "FİZ", title: "Demir Bilek" },
-};
-
+/**
+ * Unvan artık sabit metin değil: lib/card-tiers'taki 18'li otomatik setten
+ * (en yüksek istatistik × değer bandı) türetilir — mobil ve sunucu ile aynı.
+ */
 function getTopStatTitle(stats: Record<StatKey, number>): {
   key: StatKey;
   label: string;
   value: number;
   title: string;
 } {
-  const order: StatKey[] = [
-    "pace",
-    "shooting",
-    "passing",
-    "dribbling",
-    "defending",
-    "physical",
-  ];
-
-  let bestKey: StatKey = "shooting";
-  let bestValue = -1;
-
-  for (const key of order) {
-    const val = Number(stats[key] ?? 0);
-    if (val > bestValue) {
-      bestValue = val;
-      bestKey = key;
-    }
-  }
-
+  const { key, deger } = enYuksekStat(stats);
   return {
-    key: bestKey,
-    label: STAT_TITLE_MAP[bestKey].label,
-    value: Math.max(0, bestValue),
-    title: STAT_TITLE_MAP[bestKey].title,
+    key,
+    label: STAT_KISA[key],
+    value: deger,
+    title: otomatikUnvan(stats),
   };
 }
 
 function getCardTier(ovr: number): CardTier {
-  if (ovr >= 90) {
+  // Bant + etiketler lib/card-tiers'tan gelir (mobil ve sunucu ile tek kaynak).
+  const kume = kartKumesi(ovr);
+  const etiket = KUME_ETIKET[kume];
+  if (kume === "diamond") {
     return {
       key: "diamond",
-      label: "Diamond Kart",
-      badgeText: "90+ Diamond",
+      label: etiket.label,
+      badgeText: etiket.badgeText,
       cardBg: "from-cyan-500 via-blue-700 to-fuchsia-900",
       frameBorder: "border-cyan-200",
       accentText: "text-cyan-100",
@@ -116,11 +104,11 @@ function getCardTier(ovr: number): CardTier {
       canvasAccent: "#67e8f9",
     };
   }
-  if (ovr >= 70) {
+  if (kume === "gold") {
     return {
       key: "gold",
-      label: "Gold Kart",
-      badgeText: "70-89 Gold",
+      label: etiket.label,
+      badgeText: etiket.badgeText,
       cardBg: "from-amber-300 via-yellow-600 to-amber-950",
       frameBorder: "border-yellow-200",
       accentText: "text-amber-100",
@@ -130,11 +118,11 @@ function getCardTier(ovr: number): CardTier {
       canvasAccent: "#fef08a",
     };
   }
-  if (ovr >= 50) {
+  if (kume === "silver") {
     return {
       key: "silver",
-      label: "Silver Kart",
-      badgeText: "50-69 Silver",
+      label: etiket.label,
+      badgeText: etiket.badgeText,
       cardBg: "from-slate-200 via-slate-600 to-slate-950",
       frameBorder: "border-slate-100",
       accentText: "text-slate-100",
@@ -144,11 +132,11 @@ function getCardTier(ovr: number): CardTier {
       canvasAccent: "#f1f5f9",
     };
   }
-  if (ovr >= 30) {
+  if (kume === "bronze") {
     return {
       key: "bronze",
-      label: "Bronze Kart",
-      badgeText: "30-49 Bronze",
+      label: etiket.label,
+      badgeText: etiket.badgeText,
       cardBg: "from-amber-700 via-[#8b3a17] to-stone-950",
       frameBorder: "border-amber-400/75",
       accentText: "text-amber-200",
@@ -160,8 +148,8 @@ function getCardTier(ovr: number): CardTier {
   }
   return {
     key: "iron",
-    label: "Iron Kart",
-    badgeText: "0-29 Iron",
+    label: etiket.label,
+    badgeText: etiket.badgeText,
     cardBg: "from-zinc-600 via-slate-800 to-zinc-950",
     frameBorder: "border-zinc-400/70",
     accentText: "text-zinc-200",
@@ -239,15 +227,14 @@ export function PlayerCardSection({
   const [defending, setDefending] = useState<number>(initialDefending);
   const [physical, setPhysical] = useState<number>(initialPhysical);
 
-  const [cardTitle, setCardTitle] = useState<string>(
-    playerExt.card_title?.trim() || initialAutoTitle
-  );
-  const [isCustomTitle, setIsCustomTitle] = useState<boolean>(
-    Boolean(playerExt.card_title && playerExt.card_title.trim().length > 0)
-  );
+  // Unvan OTOMATİKTİR (kullanıcı tanımlarının gereği): türetilmiş değer
+  // gösterilir, elle yazılmaz; eski özel unvanlar devre dışı.
+  const [cardTitle, setCardTitle] = useState<string>(initialAutoTitle);
 
   const [cardMotto, setCardMotto] = useState<string>(
-    playerExt.card_motto || "Sahada her şey takım için!"
+    playerExt.card_motto && KART_MOTTOLARI.includes(playerExt.card_motto)
+      ? playerExt.card_motto
+      : VARSAYILAN_MOTTO
   );
   const [saving, setSaving] = useState<boolean>(false);
   const [sharing, setSharing] = useState<boolean>(false);
@@ -344,27 +331,15 @@ export function PlayerCardSection({
           physical: nextPhysical,
         });
 
-        if (typeof saved.card_title === "string" && saved.card_title.trim()) {
-          const allKnownTitles = Object.values(STAT_TITLE_MAP).map(
-            (item) => item.title
-          );
-          const wasAutoGenerated = allKnownTitles.includes(
-            saved.card_title.trim()
-          );
-          if (wasAutoGenerated) {
-            setIsCustomTitle(false);
-            setCardTitle(computedTop.title);
-          } else {
-            setIsCustomTitle(true);
-            setCardTitle(saved.card_title.trim());
-          }
-        } else {
-          setIsCustomTitle(false);
-          setCardTitle(computedTop.title);
-        }
+        // Unvan daima mevcut istatistiklerden türetilir (kayıtlar eski
+        // özel unvanları içerse bile yok sayılır).
+        setCardTitle(computedTop.title);
 
-        if (typeof saved.card_motto === "string" && saved.card_motto.trim()) {
-          setCardMotto(saved.card_motto);
+        if (
+          typeof saved.card_motto === "string" &&
+          KART_MOTTOLARI.includes(saved.card_motto.trim())
+        ) {
+          setCardMotto(saved.card_motto.trim());
         }
       } catch {
         // yoksay
@@ -415,11 +390,9 @@ export function PlayerCardSection({
         ),
       };
 
-      if (!isCustomTitle) {
-        setCardTitle(getTopStatTitle(nextStats).title);
-      }
+      setCardTitle(getTopStatTitle(nextStats).title);
     },
-    [pace, shooting, passing, dribbling, defending, physical, isCustomTitle]
+    [pace, shooting, passing, dribbling, defending, physical]
   );
 
   function handleSpendPoint(stat: StatKey) {
@@ -442,19 +415,17 @@ export function PlayerCardSection({
     applyStatIncrement(stat);
   }
 
-  function handleResetToAutoTitle() {
-    setIsCustomTitle(false);
-    setCardTitle(topStat.title);
-  }
-
   const activeDisplayTitle = (cardTitle || topStat.title).trim();
 
   async function handleSaveCard() {
     setSaving(true);
     setStatusMsg(null);
 
-    const cleanTitle = activeDisplayTitle || topStat.title;
-    const cleanMotto = cardMotto.trim() || "Sahada her şey takım için!";
+    // Unvan payload'a HER ZAMAN türetilmiş hâliyle girer; motto yalnız hazır
+    // listeden olabilir (sunucu da doğrular, liste iki uçta aynı dosyada).
+    const cleanMotto = KART_MOTTOLARI.includes(cardMotto.trim())
+      ? cardMotto.trim()
+      : VARSAYILAN_MOTTO;
 
     const payload: SavedCardPayload = {
       skill_points: availablePoints,
@@ -464,7 +435,7 @@ export function PlayerCardSection({
       dribbling,
       defending,
       physical,
-      card_title: cleanTitle,
+      card_title: otomatikUnvan({ pace, shooting, passing, dribbling, defending, physical }),
       card_motto: cleanMotto,
     };
 
@@ -1091,43 +1062,42 @@ export function PlayerCardSection({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
         <div>
-          <div className="flex items-center justify-between gap-2 mb-1">
-            <label className="k-koz text-[10px]">
-              Kart Unvanı ({topStat.label} En Yüksek)
-            </label>
-            {isCustomTitle && (
-              <button
-                type="button"
-                onClick={handleResetToAutoTitle}
-                className="text-[10px] font-extrabold text-[var(--brand-red)] hover:underline cursor-pointer"
-              >
-                Özelliğe Göre Yap ({topStat.title})
-              </button>
-            )}
+          <label className="k-koz text-[10px] block mb-1">
+            Kart Unvanı — Otomatik ({topStat.label} en yüksek)
+          </label>
+          <div className="k-alan font-bold flex items-center justify-between gap-2 select-none">
+            <span className="truncate">{activeDisplayTitle}</span>
+            <span className="text-[9px] uppercase tracking-wider opacity-60 shrink-0">
+              Yetenekten türetilir
+            </span>
           </div>
-          <input
-            type="text"
-            value={cardTitle}
-            onChange={(e) => {
-              setIsCustomTitle(true);
-              setCardTitle(e.target.value);
-            }}
-            placeholder={topStat.title}
-            className="k-alan font-bold"
-          />
         </div>
 
         <div>
-          <label className="k-koz text-[10px] block mb-1">Kart Mottosu</label>
-          <input
-            type="text"
-            value={cardMotto}
-            onChange={(e) => setCardMotto(e.target.value)}
-            placeholder="Kart mottosu (Örn: Her maç final!)"
-            className="k-alan font-semibold"
-          />
+          <label className="k-koz text-[10px] block mb-1">
+            Kart Mottosu (hazır listeden seç — {KART_MOTTOLARI.length} seçenek)
+          </label>
+          <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pr-1">
+            {KART_MOTTOLARI.map((m) => {
+              const secili = m === cardMotto;
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setCardMotto(m)}
+                  className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold border transition-colors cursor-pointer ${
+                    secili
+                      ? "bg-[var(--brand-navy)] text-white border-[var(--brand-navy)]"
+                      : "bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--brand-navy)]"
+                  }`}
+                >
+                  {m}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
