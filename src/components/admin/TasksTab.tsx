@@ -237,6 +237,7 @@ export function TasksTab({
       const res = await fetch("/api/sync-corumfit-matches", {
         method: "POST",
         headers,
+        credentials: "include",
         body: JSON.stringify({
           url: corumfitUrl.trim() || DEFAULT_FIXTURE_URL,
           html: corumfitHtml.trim() ? corumfitHtml : undefined,
@@ -246,10 +247,13 @@ export function TasksTab({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
+        // 401 = ne ikbal_staff çerezi (12 saat) ne Bearer ne x-staff-session vardı.
         onFeedback(
-          `Corumfit senkronizasyonu başarısız: ${
-            data.error || `HTTP ${res.status}`
-          }`
+          res.status === 401
+            ? "Corumfit senkronizasyonu başarısız: Oturum süresi dolmuş. Sayfayı yenileyip yönetim paneline tekrar giriş yaptıktan sonra bir kez daha dene."
+            : `Corumfit senkronizasyonu başarısız: ${
+                data.error || `HTTP ${res.status}`
+              }`
         );
         return;
       }
