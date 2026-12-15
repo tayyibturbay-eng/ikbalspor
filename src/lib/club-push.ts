@@ -207,13 +207,22 @@ export async function kulupPushGonder(
     };
   }
 
+  // Android 8+ sesi KANAL belirler: mobil uygulama her geçerli ses için
+  // `ikbal-duyuru-<ses>` kanalını önceden tanımlar (src/lib/push.ts).
+  // iOS'ta ise ses, paketteki dosya adıyla (uzantılı) verilir.
+  const kanalId =
+    soundKey === "default" ? DUYURU_KANALI : `${DUYURU_KANALI}-${soundKey}`;
   const mesaj = {
     title: istek.title.slice(0, 120),
     body: istek.body.slice(0, 500),
-    sound: soundKey,
-    channelId: DUYURU_KANALI,
+    sound: soundKey === "default" ? "default" : `${soundKey}.wav`,
+    channelId: kanalId,
     ttl: ttlSaniye,
     badgeCount: 1,
+    // Android için gerçek bildirim ikonu/renk (Expo bunları üst düzey alan
+    // olarak bekler; data içindekiler yalnız uygulama içi kullanım içindir).
+    ...(iconUrl ? { icon: iconUrl } : {}),
+    color: "#b91c1c",
     data: {
       type: "club_message",
       sound: soundKey,

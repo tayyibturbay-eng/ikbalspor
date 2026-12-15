@@ -91,30 +91,43 @@ export function ClubFooter() {
           className="pointer-events-none absolute -right-8 -bottom-10 w-56 sm:w-72 opacity-[0.06] select-none rotate-[-6deg]"
         />
 
-        {/* Editoryal büyük logotip — bindirmeli etki korunarak tek satırda hizalanır */}
-        <div className="relative grid overflow-hidden py-1">
+        {/* Editoryal büyük logotip + azıcık daha yukarı alınmış gri konturlu alt katman */}
+        <div className="relative overflow-hidden">
+          <div className="relative grid">
+            <div
+              aria-hidden="true"
+              className="col-start-1 row-start-1 k-buyukyazi leading-none whitespace-nowrap text-[clamp(2.25rem,9.5vw,8.5rem)] text-transparent select-none"
+              style={{
+                WebkitTextStroke: "1px rgba(255,255,255,0.32)",
+              }}
+            >
+              İKBAL SPOR
+            </div>
+            <div
+              aria-hidden="true"
+              className="col-start-1 row-start-1 k-buyukyazi leading-none whitespace-nowrap text-[clamp(2.25rem,9.5vw,8.5rem)] select-none"
+              style={{
+                background:
+                  "linear-gradient(100deg, #ffffff 30%, rgba(251,191,36,0.9) 55%, rgba(255,255,255,0.06) 80%)",
+                WebkitBackgroundClip: "text",
+                backgroundClip: "text",
+                color: "transparent",
+              }}
+            >
+              İKBAL SPOR
+            </div>
+          </div>
+
           <div
             aria-hidden="true"
-            className="col-start-1 row-start-1 k-buyukyazi leading-none whitespace-nowrap tracking-tight sm:tracking-normal text-[clamp(1.85rem,8.4vw,8.5rem)] text-transparent select-none"
+            className="pointer-events-none -mt-[0.68em] k-buyukyazi leading-none whitespace-nowrap text-[clamp(2.25rem,9.5vw,8.5rem)] text-transparent select-none"
             style={{
-              WebkitTextStroke: "1px rgba(255,255,255,0.34)",
+              WebkitTextStroke: "1px rgba(148, 163, 184, 0.55)",
             }}
           >
             İKBAL SPOR
           </div>
-          <div
-            aria-hidden="true"
-            className="col-start-1 row-start-1 k-buyukyazi leading-none whitespace-nowrap tracking-tight sm:tracking-normal text-[clamp(1.85rem,8.4vw,8.5rem)] translate-x-1.5 sm:translate-x-4 -translate-y-0.5 sm:-translate-y-1 select-none"
-            style={{
-              background:
-                "linear-gradient(100deg, #ffffff 30%, rgba(251,191,36,0.9) 55%, rgba(255,255,255,0.06) 80%)",
-              WebkitBackgroundClip: "text",
-              backgroundClip: "text",
-              color: "transparent",
-            }}
-          >
-            İKBAL SPOR
-          </div>
+
           <p className="sr-only">Çorum İkbal Spor Kulübü</p>
         </div>
 

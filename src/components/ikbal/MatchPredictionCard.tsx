@@ -12,6 +12,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeClubLiveUpdates } from "@/lib/realtime-club";
 import { isDateInCurrentWeek } from "@/lib/club-utils";
+import { yasGrubuNormal } from "@/lib/club-sync";
 import { EASE } from "@/lib/motion";
 import { OTURUM_YOK_MESAJI, sporcuIstem } from "@/lib/player-api";
 
@@ -86,6 +87,7 @@ interface PredictionRecord {
 }
 
 interface SquadPlayerRow {
+  welcome_bonus_claimed?: boolean | null;
   id: string;
   full_name: string;
   age_group: string;
@@ -203,6 +205,7 @@ export function MatchPredictionCard({
   const [extraSearchQuery, setExtraSearchQuery] = useState<string>("");
   const [saving, setSaving] = useState<boolean>(false);
   const [claimingId, setClaimingId] = useState<string | null>(null);
+  const [welcomeClaiming, setWelcomeClaiming] = useState<boolean>(false);
   const [nowMs, setNowMs] = useState<number>(0);
   const [feedback, setFeedback] = useState<{
     ok: boolean;
@@ -225,7 +228,9 @@ export function MatchPredictionCard({
         .limit(120),
       supabase
         .from("players")
-        .select("id, full_name, age_group, secondary_age_group, jersey_number")
+        .select(
+          "id, full_name, age_group, secondary_age_group, jersey_number, welcome_bonus_claimed"
+        )
         .order("full_name", { ascending: true }),
       supabase.from("match_results").select("*"),
     ]);
@@ -325,14 +330,14 @@ export function MatchPredictionCard({
   );
 
   const groupScorerOptions = useMemo(() => {
-    const targetGroup = selectedMatch?.age_group || playerAgeGroup || "";
+    const hedef = yasGrubuNormal(selectedMatch?.age_group || playerAgeGroup || "");
     const baseFiltered =
-      !targetGroup || targetGroup === "Genel" || targetGroup === "Tümü"
+      !hedef || hedef === "TÜMÜ"
         ? players
         : players.filter(
             (p) =>
-              p.age_group === targetGroup ||
-              p.secondary_age_group === targetGroup ||
+              yasGrubuNormal(p.age_group) === hedef ||
+              yasGrubuNormal(p.secondary_age_group) === hedef ||
               extraScorerIds.includes(p.id)
           );
 
@@ -647,6 +652,46 @@ export function MatchPredictionCard({
     await loadData();
   }
 
+  const welcomeRow = useMemo(
+    () => players.find((p) => p.id === effectivePlayerId) || null,
+    [players, effectivePlayerId]
+  );
+  const welcomeUnclaimed = Boolean(welcomeRow && !welcomeRow.welcome_bonus_claimed);
+
+  async function handleClaimWelcome() {
+    if (welcomeClaiming) return;
+    setWelcomeClaiming(true);
+    setFeedback(null);
+    const sonuc = await sporcuIstem("hos-geldin", {});
+    setWelcomeClaiming(false);
+    if (!sonuc.ok) {
+      setFeedback({
+        ok: false,
+        text:
+          sonuc.durum === 401
+            ? OTURUM_YOK_MESAJI
+            : sonuc.kod === "already_claimed"
+            ? "Hoş geldin hediyen zaten kartına aktarılmış."
+            : (sonuc.error as string) || "Hoş geldin hediyesi aktarılamadı.",
+      });
+      return;
+    }
+    const pts = Number(sonuc.awardedPoints ?? 20);
+    if (welcomeRow) {
+      setPlayers((prev) =>
+        prev.map((p) =>
+          p.id === welcomeRow.id ? { ...p, welcome_bonus_claimed: true } : p
+        )
+      );
+    }
+    onRewardClaimed?.(pts);
+    setFeedback({
+      ok: true,
+      text: `🎁 Hoş geldin hediyen kartına aktarıldı: +${pts} puan!`,
+    });
+    await loadData();
+  }
+
   return (
     <section className="k-artik p-4 sm:p-6 space-y-5 text-[var(--text-primary)] tabular-nums min-w-0">
       <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
@@ -918,6 +963,28 @@ export function MatchPredictionCard({
         <h3 className="k-posta text-lg text-[var(--text-primary)]">
           Tahminlerim &amp; Ödül Aktarımı
         </h3>
+
+        {welcomeUnclaimed ? (
+          <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-wrap items-center justify-between gap-2 text-xs min-w-0">
+            <div className="min-w-0 flex-1">
+              <div className="font-extrabold text-[var(--text-primary)]">
+                🎁 Hoş Geldin Hediyen: 20 Puan
+              </div>
+              <div className="text-[var(--text-secondary)] mt-0.5">
+                Ailemizdesin! Tek seferlik hoş geldin puanlarını oyuncu kartına
+                aktar; kartını geliştirmek için kullan.
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={welcomeClaiming}
+              onClick={() => void handleClaimWelcome()}
+              className="k-buton k-buton--lacivert !py-2 !px-3.5 min-h-[36px] rounded-xl font-extrabold text-xs shrink-0 disabled:opacity-50"
+            >
+              {welcomeClaiming ? "Aktarılıyor..." : "+20 Puanı Al"}
+            </button>
+          </div>
+        ) : null}
         {predictions.filter(
           (p) =>
             !isPlayerAuthenticated ||

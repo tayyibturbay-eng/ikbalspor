@@ -219,15 +219,28 @@ export function subscribeAllClubTables(
   };
 }
 
+/** "U-15", "u15", "U15 LİGİ"… → "U15"; SAL varyantları → "SAL"; boş/Tümü → "TÜMÜ" */
+export function yasGrubuNormal(g?: string | null): string {
+  const u = (g || "").trim().toLocaleUpperCase("tr-TR").replace(/\s+/g, " ").trim();
+  if (!u) return "";
+  if (u === "TÜMÜ" || u === "TUMU" || u === "GENEL" || u === "ALL") return "TÜMÜ";
+  if (u === "SAL" || u.includes("SÜPER AMATÖR") || u.includes("SUPER AMATOR")) return "SAL";
+  const temiz = u.replace(/\s+(LİGİ|LIG|LIGI|GRUBU|GRUP)$/g, "").trim();
+  const m = /^U[-\s]?(\d{1,2})$/.exec(temiz);
+  if (m) return `U${String(Number(m[1])).padStart(2, "0")}`;
+  return temiz;
+}
+
 export function playerMatchesAgeGroup(
   player: Player & { secondary_age_group?: string | null },
   targetGroup?: string | null
 ): boolean {
-  if (!targetGroup || targetGroup === "Tümü" || targetGroup === "Genel") {
+  const hedef = yasGrubuNormal(targetGroup);
+  if (!hedef || hedef === "TÜMÜ") {
     return true;
   }
   return (
-    player.age_group === targetGroup ||
-    player.secondary_age_group === targetGroup
+    yasGrubuNormal(player.age_group) === hedef ||
+    yasGrubuNormal(player.secondary_age_group) === hedef
   );
 }

@@ -43,10 +43,16 @@ function normalizePosition(raw?: string | null): string {
 
 function eksikKolonBul(mesaj?: string): string | null {
   if (!mesaj) return null;
-  const m1 = /column (?:[\w]+\.)?([a-z_][\w]*)/i.exec(mesaj);
-  if (m1?.[1]) return m1[1];
-  const m2 = /'([a-z_][\w]*)'\s+column/i.exec(mesaj);
-  if (m2?.[1]) return m2[1];
+  const patterns = [
+    /Could not find the '([a-zA-Z0-9_]+)' column/i,
+    /'([a-zA-Z0-9_]+)'\s+column/i,
+    /column (?:[\w]+\.)?([a-zA-Z0-9_]+)/i,
+    /"([a-zA-Z0-9_]+)"/,
+  ];
+  for (const re of patterns) {
+    const m = re.exec(mesaj);
+    if (m?.[1]) return m[1];
+  }
   return null;
 }
 
@@ -160,6 +166,21 @@ export async function POST(req: Request) {
 
   const pin = generatePin();
 
+  // PIN hash'ini veritabanı üretsin (bcrypt); hash_pin_rpc yoksa (faz-1
+  // migration'ı henüz çalışmamış) boş bırakılır — doğrulama RPC'si ilk düz
+  // PIN girişinde hash'i kendiliğinden yazar.
+  let pinHash: string | null = null;
+  try {
+    const { data: hashVeri, error: hashHata } = await supabase.rpc("hash_pin_rpc", {
+      p_text: pin,
+    });
+    if (!hashHata && typeof hashVeri === "string" && hashVeri.startsWith("$2")) {
+      pinHash = hashVeri;
+    }
+  } catch {
+    // migration bekleniyor; düz PIN akışı çalışmaya devam eder
+  }
+
   const oyuncuPayload: Record<string, unknown> = {
     full_name: fullName,
     birth_date: birthDate,
@@ -169,21 +190,23 @@ export async function POST(req: Request) {
     license_no: licenseNo,
     player_code: sporcuKodu,
     player_pin: pin,
+    ...(pinHash ? { pin_hash: pinHash } : {}),
     pin_changed: false,
     skill_points: 0,
     goals_scored: 0,
-    pace: 45,
-    shooting: 45,
-    passing: 45,
-    dribbling: 45,
-    defending: 45,
-    physical: 45,
+    pace: 20,
+    shooting: 20,
+    passing: 20,
+    dribbling: 20,
+    defending: 20,
+    physical: 20,
   };
 
   let createdPlayer: { id?: string } | null = null;
   let mutablePayload = { ...oyuncuPayload };
+  let sonHataMesaji = "";
 
-  for (let deneme = 1; deneme <= 12; deneme += 1) {
+  for (let deneme = 1; deneme <= 16; deneme += 1) {
     const { data: eklenen, error: insertHata } = await supabase
       .from("players")
       .insert(mutablePayload)
@@ -196,12 +219,19 @@ export async function POST(req: Request) {
     }
 
     const errObj = (insertHata || {}) as { code?: string; message?: string };
+    sonHataMesaji = errObj.message || "";
+
     if (errObj.code === "42703" || errObj.code === "PGRST204") {
       const eksikKolon = eksikKolonBul(errObj.message);
       if (eksikKolon && eksikKolon in mutablePayload) {
         delete mutablePayload[eksikKolon];
         continue;
       }
+      return reddet(
+        502,
+        `Sporcu kaydı oluşturulamadı (${errObj.code}): ${sonHataMesaji || "kolon bulunamadı"}`,
+        "player_insert_failed"
+      );
     }
 
     console.error("requests/decide: sporcu oluşturulamadı", {
@@ -210,15 +240,52 @@ export async function POST(req: Request) {
     });
     return reddet(
       502,
-      `Sporcu kaydı oluşturulamadı${errObj.code ? ` (${errObj.code})` : ""}.`,
+      `Sporcu kaydı oluşturulamadı${errObj.code ? ` (${errObj.code})` : ""}${sonHataMesaji ? `: ${sonHataMesaji}` : ""}`,
       "player_insert_failed"
     );
   }
 
   if (!createdPlayer?.id) {
-    return reddet(502, "Sporcu kaydı oluşturulamadı.", "player_insert_failed");
+    return reddet(
+      502,
+      `Sporcu kaydı oluşturulamadı${sonHataMesaji ? `: ${sonHataMesaji}` : "."}`,
+      "player_insert_failed"
+    );
   }
-
+  let pinKaydedildi = true;
+  let pinHatasi: string | null = null;
+  // Bu şemada PIN zaten players.player_pin'e yazıldı (login RPC'si oradan
+  // doğrular). player_credentials bir ayna; kolon adları ortamdan ortama
+  // değişebildiği için önce tam gövde denenir, kolon hatasında sadeleştirilir.
+  const credGovde: Record<string, unknown> = {
+    player_id: createdPlayer.id,
+    player_pin: pin,
+    // Artık DÜZ PIN hash sütununa yazılmıyor; gerçek bcrypt hash varsa o:
+    ...(pinHash ? { pin_hash: pinHash } : {}),
+    pin_changed: false,
+    updated_at: new Date().toISOString(),
+  };
+  let credHata = (
+    await supabase
+      .from("player_credentials")
+      .upsert(credGovde, { onConflict: "player_id" })
+  ).error;
+  if (credHata && /player_pin|pin_changed|pin_hash/.test(credHata.message || "")) {
+    // şemada bu kolon yok: en azından player_id + pin ile tekrar dene
+    credHata = (
+      await supabase
+        .from("player_credentials")
+        .upsert({ player_id: createdPlayer.id, pin: pin }, { onConflict: "player_id" })
+    ).error;
+  }
+  if (credHata) {
+    pinKaydedildi = false;
+    pinHatasi = credHata.message || "PIN kimlik kaydi olusturulamadi";
+    console.error("requests/decide: player_credentials kaydi basarisiz", {
+      playerId: createdPlayer.id,
+      error: pinHatasi,
+    });
+  }
   const approvedStatus =
     (MEMBERSHIP_STATUS as Record<string, string>).APPROVED || "onaylandi";
 

@@ -78,6 +78,10 @@ export async function POST(req: Request) {
       body,
       message_text: body,
       created_at: new Date().toISOString(),
+      // Pano kaydı da seçilen ses/ikonu taşısın (web bildirim listesi bunları gösteriyor).
+      ...(typeof govde.sound === "string" && govde.sound ? { sound_key: govde.sound } : {}),
+      ...(typeof govde.iconUrl === "string" && govde.iconUrl ? { icon_url: govde.iconUrl } : {}),
+      ...(typeof govde.imageUrl === "string" && govde.imageUrl ? { image_url: govde.imageUrl } : {}),
     }));
     const { error: panoHata } = await supabase
       .from("club_messages")

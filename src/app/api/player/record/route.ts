@@ -34,7 +34,7 @@ export async function POST(req: Request) {
   const govde = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   const islem = metinTemizle(govde?.islem, 24).toLowerCase();
   if (!islem) {
-    return reddet(400, "'islem' zorunlu (yoklama | takim-yoklama | tahmin | odul-talep | kart).");
+    return reddet(400, "'islem' zorunlu (yoklama | takim-yoklama | tahmin | odul-talep | hos-geldin | kart | profil | pin).");
   }
 
   // "takim-yoklama"yı hem antrenör paneli (mobil StaffQrScreen) hem sporcu
@@ -191,6 +191,71 @@ export async function POST(req: Request) {
   // "oku + ekle" ile güncelliyordu (MatchPredictionCard.tsx:565-663):
   // istemci puanı seçebiliyor, eşzamanlı iki işlem birbirinin puanını
   // silebiliyordu. Artık satır kilitli + atomik toplama + sahip doğrulaması.
+  // -----------------------------------------------------------------
+  // HOŞ GELDİN HEDİYESİ: yeni (ve hâlâ almamış tüm) sporcular tek seferliğine
+  // 20 yetenek puanı talep eder. Kolon: players.welcome_bonus_claimed
+  // (supabase/migrations/20261212000000_hos_geldin_hediyesi.sql).
+  // Artış ve işaret tek UPDATE'te yapılır; eşzamanlı ikinci deneme filtre
+  // nedeniyle satır güncellemez ve "already_claimed" döner.
+  if (islem === "hos-geldin") {
+    if (!sporcuKimligi) {
+      return reddet(403, "Hoş geldin hediyesi için sporcu oturumu gerekir.", "player_only");
+    }
+
+    const { data: guncel, error: okumaHata } = await supabase
+      .from("players")
+      .select("id, skill_points, welcome_bonus_claimed")
+      .eq("id", sporcuKimligi)
+      .maybeSingle();
+
+    if (okumaHata) {
+      const kod = (okumaHata as { code?: string }).code || "";
+      console.error("player/record: hoş geldin okuması başarısız", {
+        kod,
+        mesaj: okumaHata.message?.slice(0, 200),
+      });
+      if (kod === "42703") {
+        return reddet(
+          503,
+          "Hoş geldin hediyesi için veritabanı güncellemesi gerekli. Kulüp yönetimi supabase/migrations/20261212000000_hos_geldin_hediyesi.sql dosyasını çalıştırmalı.",
+          "column_missing"
+        );
+      }
+      return reddet(502, "Hoş geldin hediyesi okunamadı. Lütfen tekrar deneyin.");
+    }
+    if (!guncel) {
+      return reddet(404, "Sporcu kaydı bulunamadı; yönetimle görüşün.", "player_missing");
+    }
+    if (guncel.welcome_bonus_claimed) {
+      return reddet(409, "Hoş geldin hediyen zaten kartına aktarılmış.", "already_claimed");
+    }
+
+    const mevcutPuan = Math.max(0, Math.trunc(Number(guncel.skill_points ?? 0)));
+    const { data: guncellenen, error: yazmaHata } = await supabase
+      .from("players")
+      .update({ skill_points: mevcutPuan + 20, welcome_bonus_claimed: true })
+      .eq("id", sporcuKimligi)
+      .eq("welcome_bonus_claimed", false)
+      .select("id, skill_points")
+      .maybeSingle();
+
+    if (yazmaHata) {
+      console.error("player/record: hoş geldin yazımı başarısız", {
+        mesaj: yazmaHata.message?.slice(0, 200),
+      });
+      return reddet(502, "Hoş geldin hediyesi aktarılamadı. Lütfen tekrar deneyin.");
+    }
+    if (!guncellenen) {
+      return reddet(409, "Hoş geldin hediyen zaten kartına aktarılmış.", "already_claimed");
+    }
+
+    return NextResponse.json({
+      ok: true,
+      awardedPoints: 20,
+      skillPoints: Number(guncellenen.skill_points ?? mevcutPuan + 20),
+    });
+  }
+
   if (islem === "odul-talep") {
     if (!sporcuKimligi) {
       return reddet(403, "Ödül talebi için sporcu oturumu gerekir.", "player_only");
@@ -277,6 +342,33 @@ export async function POST(req: Request) {
       defending: { varsayilan: 20 },
       physical: { varsayilan: 20 },
     };
+    // Kart unvanı/mottosu puan Harcamadan yazılır (mobil PlayerCardScreen
+    // saveCardIdentity bu alanları "kart" işlemiyle gönderiyor).
+    if (govde?.card_title !== undefined || govde?.card_motto !== undefined) {
+      const kimlikGuncelleme: Record<string, string> = {};
+      if (govde?.card_title !== undefined) {
+        kimlikGuncelleme.card_title = metinTemizle(govde.card_title, 36) || "Takımın Oyuncusu";
+      }
+      if (govde?.card_motto !== undefined) {
+        kimlikGuncelleme.card_motto = metinTemizle(govde.card_motto, 80) || "Sahada her şey takım için!";
+      }
+      const { data: kimlikG, error: kimlikHata } = await supabase
+        .from("players")
+        .update(kimlikGuncelleme)
+        .eq("id", sporcuKimligi)
+        .select("id, card_title, card_motto")
+        .maybeSingle();
+      if (kimlikHata || !kimlikG) {
+        console.error("player/record: kart kimliği yazılamadı", kimlikHata?.message?.slice(0, 200));
+        return reddet(502, "Kart unvanı kaydedilemedi.", "write_failed");
+      }
+      return NextResponse.json({
+        ok: true,
+        card_title: (kimlikG as { card_title?: string }).card_title ?? null,
+        card_motto: (kimlikG as { card_motto?: string }).card_motto ?? null,
+      });
+    }
+
     const alan = metinTemizle(govde?.alan, 20).toLowerCase();
     if (!Object.prototype.hasOwnProperty.call(KART_STATLERI, alan)) {
       return reddet(400, "Geçersiz 'alan' (pace | shooting | passing | dribbling | defending | physical).", "bad_field");
@@ -337,6 +429,118 @@ export async function POST(req: Request) {
       deger: Number(g[alan] ?? mevcutDeger + 1),
       kalanPuan: Number(g.skill_points ?? kalanPuan - 1),
     });
+  }
+
+  // -----------------------------------------------------------------
+  // Profil: fotoğraf (base64 → Supabase Storage), hazır avatar, unvan/motto.
+  // file:// gibi YEREL cihaz yollarının veritabanına yazılmasını engellemek
+  // için fotoğraf yalnız sunucu depolamasından geçen herkese açık URL olur.
+  if (islem === "profil") {
+    if (!sporcuKimligi) {
+      return reddet(403, "Profil güncellemek için sporcu oturumu gerekir.", "player_only");
+    }
+    const guncelleme: Record<string, unknown> = {};
+
+    const avatar = metinTemizle(govde?.avatar, 40);
+    if (avatar) guncelleme.avatar_url = avatar;
+
+    if (govde?.card_title !== undefined) {
+      guncelleme.card_title = metinTemizle(govde.card_title, 36);
+    }
+    if (govde?.card_motto !== undefined) {
+      guncelleme.card_motto = metinTemizle(govde.card_motto, 80);
+    }
+
+    const b64 =
+      typeof govde?.avatarBase64 === "string"
+        ? govde.avatarBase64.replace(/^data:[^,]+,/, "").trim()
+        : "";
+    const photoRaw = govde?.photo_url;
+
+    if (b64) {
+      // ~3 MB ham görüntü tavanı (base64 ≈ 4/3)
+      if (b64.length < 64 || b64.length > 4_500_000) {
+        return reddet(400, "Görsel çok büyük veya boş (en fazla ~3 MB).", "bad_image");
+      }
+      const tampon = Buffer.from(b64, "base64");
+      if (tampon.length < 16 || tampon.length > 3_500_000) {
+        return reddet(400, "Görsel çözümlenemedi.", "bad_image");
+      }
+      const dosyaYolu = `player-avatars/${sporcuKimligi}-${Date.now()}.jpg`;
+      const { error: yuklemeHata } = await supabase.storage
+        .from("jersey-photos")
+        .upload(dosyaYolu, tampon, { contentType: "image/jpeg", upsert: true });
+      if (yuklemeHata) {
+        console.error("player/record: avatar yüklenemedi", yuklemeHata.message?.slice(0, 200));
+        return reddet(502, "Fotoğraf depolanamadı. Lütfen tekrar deneyin.", "upload_failed");
+      }
+      const { data: pub } = supabase.storage
+        .from("jersey-photos")
+        .getPublicUrl(dosyaYolu);
+      guncelleme.photo_url = pub.publicUrl;
+    } else if (photoRaw === null) {
+      guncelleme.photo_url = null;
+    } else if (typeof photoRaw === "string" && /^https?:\/\//i.test(photoRaw.trim())) {
+      guncelleme.photo_url = photoRaw.trim().slice(0, 600);
+    }
+    // photoRaw file://… veya boşsa: ALAN ATLANIR (yerel yol asla yazılmaz).
+
+    if (Object.keys(guncelleme).length === 0) {
+      return reddet(400, "Güncellenecek geçerli bir alan bulunamadı.", "no_fields");
+    }
+
+    const { data: profilG, error: profilHata } = await supabase
+      .from("players")
+      .update(guncelleme)
+      .eq("id", sporcuKimligi)
+      .select("id, photo_url, avatar_url, card_title, card_motto")
+      .maybeSingle();
+    if (profilHata || !profilG) {
+      console.error("player/record: profil yazılamadı", profilHata?.message?.slice(0, 200));
+      return reddet(502, "Profil güncellenemedi.", "write_failed");
+    }
+    const g = (profilG ?? {}) as Record<string, unknown>;
+    return NextResponse.json({ ok: true, ...g });
+  }
+
+  // -----------------------------------------------------------------
+  // PIN değişimi — doğrulama + hashleme veritabanı tarafında (bcrypt):
+  // update_player_pin_rpc eski PIN'i doğrular, yeni PIN'i crypt() ile yazar.
+  if (islem === "pin") {
+    if (!sporcuKimligi) {
+      return reddet(403, "PIN değiştirmek için sporcu oturumu gerekir.", "player_only");
+    }
+    const pinLimit = sinirla(`pin:${sporcuKimligi}`, 5, 10 * 60 * 1000);
+    if (!pinLimit.izinli) {
+      return sinirYaniti(pinLimit, "PIN denemesi sınırı aşıldı. Lütfen bekleyin.");
+    }
+    const eski = metinTemizle(govde?.currentPin, 8);
+    const yeni = metinTemizle(govde?.newPin, 8);
+    if (!/^[0-9]{4,8}$/.test(yeni)) {
+      return reddet(400, "Yeni PIN 4-8 haneli rakamlardan oluşmalıdır.", "bad_pin");
+    }
+    const { data: pinSonuc, error: pinHata } = await supabase.rpc("update_player_pin_rpc", {
+      p_player_id: sporcuKimligi,
+      p_old_pin: eski,
+      p_new_pin: yeni,
+    });
+    if (pinHata) {
+      const kod = (pinHata as { code?: string }).code || "";
+      if (kod === "PGRST202" || /update_player_pin_rpc/.test(pinHata.message || "")) {
+        return reddet(
+          503,
+          "PIN güncelleme fonksiyonu veritabanında tanımlı değil — güvenlik faz-1 migration'ı uygulanmalı.",
+          "rpc_missing"
+        );
+      }
+      console.error("player/record: pin rpc hatası", kod, pinHata.message?.slice(0, 160));
+      return reddet(502, "PIN güncellenemedi.", "rpc_failed");
+    }
+    const son = (pinSonuc ?? {}) as { ok?: boolean; kod?: string; error?: string };
+    if (!son.ok) {
+      return reddet(son.kod === "wrong_pin" ? 401 : 400, son.error || "PIN güncellenemedi.", son.kod);
+    }
+    return NextResponse.json({ ok: true });
   }
 
   return reddet(400, `Bilinmeyen işlem: ${islem}`);

@@ -6,6 +6,8 @@ export const MAX_SQUAD_PLAYERS = 21;
 export const MIN_JERSEY_NUMBER = 1;
 export const MAX_JERSEY_NUMBER = 99;
 
+export type NationalityStatus = "yerli" | "yabanci_izinli" | "yabanci_izinsiz";
+
 export type SquadPlayer = Pick<
   Player,
   | "id"
@@ -18,6 +20,8 @@ export type SquadPlayer = Pick<
   | "photo_url"
 > & {
   own_category_matches_count?: number | null;
+  nationality_status?: NationalityStatus | null;
+  played_same_day_category?: string | null;
 };
 
 export const SQUAD_CATEGORIES = [
@@ -228,6 +232,14 @@ export type EligibilityResult = {
   reason?: string;
 };
 
+const SAME_DAY_RESTRICTED_CATEGORIES = new Set([
+  "Çorum Süper Amatör Ligi-U14",
+  "Çorum Süper Amatör Ligi-U15",
+  "Çorum Süper Amatör Ligi-U16",
+  "Çorum Süper Amatör Ligi-U17",
+  "Çorum Süper Amatör Ligi-U19",
+]);
+
 function normalizeCategoryKey(category: string): string {
   switch (category) {
     case "SAL":
@@ -282,6 +294,24 @@ export function getCategoryQuotaLimit(categoryKey: string): number | null {
   }
 }
 
+export function getForeignPlayerLimit(
+  categoryKey: string,
+  options?: { isGelisimLigi?: boolean }
+): number | null {
+  const norm = normalizeCategoryKey(categoryKey);
+  if (norm === "Çorum Süper Amatör Ligi-U19") return 3;
+  if (
+    options?.isGelisimLigi &&
+    (norm === "Çorum Süper Amatör Ligi-U17" ||
+      norm === "Çorum Süper Amatör Ligi-U16" ||
+      norm === "Çorum Süper Amatör Ligi-U15" ||
+      norm === "Çorum Süper Amatör Ligi-U14")
+  ) {
+    return 2;
+  }
+  return null;
+}
+
 export function checkPlayerEligibility(
   player: SquadPlayer,
   categoryKey: string
@@ -295,6 +325,23 @@ export function checkPlayerEligibility(
   }
   if (!d) {
     return { eligible: false, isQuota: false, reason: "Doğum tarihi girilmemiş" };
+  }
+
+  if (
+    SAME_DAY_RESTRICTED_CATEGORIES.has(normalized) &&
+    player.played_same_day_category
+  ) {
+    const prevCat = normalizeCategoryKey(player.played_same_day_category);
+    if (
+      SAME_DAY_RESTRICTED_CATEGORIES.has(prevCat) &&
+      prevCat !== normalized
+    ) {
+      return {
+        eligible: false,
+        isQuota: false,
+        reason: "Aynı gün içinde farklı bir yaş kategorisinde oynadı",
+      };
+    }
   }
 
   switch (normalized) {
@@ -314,13 +361,13 @@ export function checkPlayerEligibility(
         return {
           eligible: true,
           isQuota: true,
-          reason: "2007 Kontenjan (En fazla 3 oyuncu)",
+          reason: "2007 Kontenjan (Kaleci dahil en fazla 3 oyuncu)",
         };
       }
       return {
         eligible: false,
         isQuota: false,
-        reason: "U19 için 2008–2011 doğum aralığı (veya 2007 kontenjan) gerekir",
+        reason: "U19 için 01.01.2008–31.12.2011 doğum aralığı (veya 2007 kontenjan) gerekir",
       };
 
     case "Çorum Süper Amatör Ligi-U17":
@@ -346,19 +393,19 @@ export function checkPlayerEligibility(
           return {
             eligible: false,
             isQuota: false,
-            reason: "Kendi kategorisinde 6+ maç oynadığı için alt yaşta oynayamaz",
+            reason: "Kendi kategorisinde 6+ maçta oynadığı için alt yaşta oynayamaz",
           };
         }
         return {
           eligible: true,
           isQuota: true,
-          reason: "Ekim–Aralık 2011 Kontenjan (En fazla 2 oyuncu)",
+          reason: "01.10.2011–31.12.2011 Kontenjan (En fazla 2 oyuncu)",
         };
       }
       return {
         eligible: false,
         isQuota: false,
-        reason: "U15 için 01.01.2012 ve sonrası (veya 10–12.2011 kontenjan) gerekir",
+        reason: "U15 için 01.01.2012 ve sonrası (veya 01.10.2011–31.12.2011 kontenjan) gerekir",
       };
 
     case "Çorum Süper Amatör Ligi-U14":
@@ -370,19 +417,19 @@ export function checkPlayerEligibility(
           return {
             eligible: false,
             isQuota: false,
-            reason: "Kendi kategorisinde 6+ maç oynadığı için alt yaşta oynayamaz",
+            reason: "Kendi kategorisinde 6+ maçta oynadığı için alt yaşta oynayamaz",
           };
         }
         return {
           eligible: true,
           isQuota: true,
-          reason: "Ekim–Aralık 2012 Kontenjan (En fazla 2 oyuncu)",
+          reason: "01.10.2012–31.12.2012 Kontenjan (En fazla 2 oyuncu)",
         };
       }
       return {
         eligible: false,
         isQuota: false,
-        reason: "U14 için 01.01.2013 ve sonrası (veya 10–12.2012 kontenjan) gerekir",
+        reason: "U14 için 01.01.2013 ve sonrası (veya 01.10.2012–31.12.2012 kontenjan) gerekir",
       };
 
     case "Çorum Süper Amatör Ligi-U13":
@@ -401,6 +448,53 @@ export function checkPlayerEligibility(
     default:
       return { eligible: true, isQuota: false };
   }
+}
+
+export function validateSquadRoster(
+  players: SquadPlayer[],
+  categoryKey: string,
+  options?: { isGelisimLigi?: boolean }
+): { valid: boolean; errors: string[]; warnings: string[] } {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+
+  if (players.length > MAX_SQUAD_PLAYERS) {
+    errors.push(`Kadro en fazla ${MAX_SQUAD_PLAYERS} futbolcudan oluşabilir.`);
+  }
+
+  let quotaCount = 0;
+  let foreignCount = 0;
+
+  for (const p of players) {
+    const res = checkPlayerEligibility(p, categoryKey);
+    if (!res.eligible) {
+      errors.push(`${p.full_name}: ${res.reason || "Kategori uygun değil"}`);
+    } else if (res.isQuota) {
+      quotaCount += 1;
+    }
+
+    if (p.nationality_status === "yabanci_izinsiz") {
+      errors.push(`${p.full_name}: Yabancı uyruklu oyuncu için oturma izni/tescil koşulu sağlanmıyor.`);
+    } else if (p.nationality_status === "yabanci_izinli") {
+      foreignCount += 1;
+    }
+  }
+
+  const quotaLimit = getCategoryQuotaLimit(categoryKey);
+  if (quotaLimit !== null && quotaCount > quotaLimit) {
+    errors.push(`Kontenjan sınırı aşıldı (${quotaCount}/${quotaLimit}).`);
+  }
+
+  const foreignLimit = getForeignPlayerLimit(categoryKey, options);
+  if (foreignLimit !== null && foreignCount > foreignLimit) {
+    errors.push(`Yabancı uyruklu oyuncu sınırı aşıldı (${foreignCount}/${foreignLimit}).`);
+  }
+
+  if (normalizeCategoryKey(categoryKey) === "Çorum Süper Amatör Ligi-U19") {
+    warnings.push("Kemik yaşı itiraz/re'sen tespit halinde tıp fakültesi veya devlet hastanesi raporu gerekir.");
+  }
+
+  return { valid: errors.length === 0, errors, warnings };
 }
 
 export interface LineupPlayerRef {

@@ -19,11 +19,13 @@ import {
   checkPlayerEligibility,
   FORMATIONS,
   getCategoryQuotaLimit,
+  getForeignPlayerLimit,
   MAX_SQUAD_PLAYERS,
   MIN_SQUAD_PLAYERS,
   SQUAD_CATEGORIES,
   SquadPlayer,
   TACTIC_PLANS,
+  validateSquadRoster,
 } from "@/lib/squad-rules";
 
 const supabase = createClient();
@@ -66,6 +68,7 @@ export default function SquadBuilderPage() {
   );
   const [formationKey, setFormationKey] = useState<string>("4-3-3");
   const [tacticPlan, setTacticPlan] = useState<string>(TACTIC_PLANS[0]);
+  const [isGelisimLigi, setIsGelisimLigi] = useState<boolean>(false);
   const azaltilmis = useReducedMotion();
 
   const [isPlayerLoggedIn, setIsPlayerLoggedIn] = useState<boolean>(false);
@@ -150,7 +153,7 @@ export default function SquadBuilderPage() {
           );
         }
       } catch {
-        // Tarayıcı sürükleme verisi kısıtlarında sessizce devam et
+        // Tarayici surukleme verisi kisitlarinda sessizce devam et
       }
     },
     []
@@ -175,12 +178,38 @@ export default function SquadBuilderPage() {
       return;
     }
 
-    const { data } = await supabase
+    let { data, error } = await supabase
       .from("players")
       .select(
-        "id, player_code, full_name, age_group, birth_date, position, jersey_number, photo_url"
+        "id, player_code, full_name, age_group, birth_date, position, jersey_number, photo_url, own_category_matches_count, nationality_status"
       )
       .order("full_name", { ascending: true });
+
+    if (error) {
+      const fallback = await supabase
+        .from("players")
+        .select(
+          "id, player_code, full_name, age_group, birth_date, position, jersey_number, photo_url"
+        )
+        .order("full_name", { ascending: true });
+
+      if (fallback.error) {
+        setWarningMsg(`Sporcular yüklenemedi: ${fallback.error.message}`);
+        setClubPlayers([]);
+        return;
+      }
+
+      const mappedFallback: SquadPlayer[] = ((fallback.data as Array<Record<string, unknown>> | null) || []).map(
+        (row) => ({
+          ...(row as unknown as SquadPlayer),
+          own_category_matches_count: null,
+          nationality_status: null,
+        })
+      );
+      setClubPlayers(mappedFallback);
+      return;
+    }
+
     setClubPlayers((data as SquadPlayer[] | null) || []);
   }, []);
 
@@ -261,6 +290,48 @@ export default function SquadBuilderPage() {
 
   const totalAssignedCount = startingCount + benchPlayers.length;
 
+  const currentRosterPlayers = useMemo<SquadPlayer[]>(
+    () => [
+      ...slots.map((s) => s.player).filter((p): p is SquadPlayer => Boolean(p)),
+      ...benchPlayers,
+    ],
+    [slots, benchPlayers]
+  );
+
+  const rosterValidation = useMemo(
+    () =>
+      validateSquadRoster(currentRosterPlayers, selectedCategory, {
+        isGelisimLigi,
+      }),
+    [currentRosterPlayers, selectedCategory, isGelisimLigi]
+  );
+
+  const quotaLimit = useMemo(
+    () => getCategoryQuotaLimit(selectedCategory),
+    [selectedCategory]
+  );
+
+  const foreignLimit = useMemo(
+    () => getForeignPlayerLimit(selectedCategory, { isGelisimLigi }),
+    [selectedCategory, isGelisimLigi]
+  );
+
+  const currentQuotaUsed = useMemo(
+    () =>
+      currentRosterPlayers.filter(
+        (p) => checkPlayerEligibility(p, selectedCategory).isQuota
+      ).length,
+    [currentRosterPlayers, selectedCategory]
+  );
+
+  const currentForeignUsed = useMemo(
+    () =>
+      currentRosterPlayers.filter(
+        (p) => p.nationality_status === "yabanci_izinli"
+      ).length,
+    [currentRosterPlayers]
+  );
+
   function validatePlayerAddition(
     candidate: SquadPlayer,
     ignoreExistingPosition = false
@@ -292,20 +363,38 @@ export default function SquadBuilderPage() {
         return false;
       }
 
-      const quotaLimit = getCategoryQuotaLimit(selectedCategory);
       if (eligibility.isQuota && quotaLimit !== null) {
-        const currentQuotaCount = [
-          ...slots.map((s) => s.player).filter(Boolean),
-          ...benchPlayers,
-        ]
-          .filter((p): p is SquadPlayer => Boolean(p))
+        const otherQuotaCount = currentRosterPlayers
           .filter((p) => p.id !== candidate.id)
           .filter((p) => checkPlayerEligibility(p, selectedCategory).isQuota)
           .length;
 
-        if (currentQuotaCount >= quotaLimit) {
+        if (otherQuotaCount >= quotaLimit) {
           setWarningMsg(
             `Bu kategori için kontenjan sınırı (${quotaLimit} oyuncu) doldu.`
+          );
+          return false;
+        }
+      }
+
+      if (candidate.nationality_status === "yabanci_izinsiz") {
+        setWarningMsg(
+          `${candidate.full_name} için yabancı uyruk/oturma izni koşulu sağlanmıyor.`
+        );
+        return false;
+      }
+
+      if (
+        candidate.nationality_status === "yabanci_izinli" &&
+        foreignLimit !== null
+      ) {
+        const otherForeignCount = currentRosterPlayers
+          .filter((p) => p.id !== candidate.id)
+          .filter((p) => p.nationality_status === "yabanci_izinli").length;
+
+        if (otherForeignCount >= foreignLimit) {
+          setWarningMsg(
+            `Bu kategori için yabancı uyruklu oyuncu sınırı (${foreignLimit}) doldu.`
           );
           return false;
         }
@@ -427,32 +516,42 @@ export default function SquadBuilderPage() {
   function handleAutoFillSquad() {
     setWarningMsg("");
     const usedIds = new Set<string>();
-    const quotaLimit = isPlayerLoggedIn
-      ? getCategoryQuotaLimit(selectedCategory)
-      : null;
     let quotaUsed = 0;
+    let foreignUsed = 0;
 
     const eligibleList = availablePool.filter((p) => {
       if (!isPlayerLoggedIn) return true;
+      if (p.nationality_status === "yabanci_izinsiz") return false;
       return checkPlayerEligibility(p, selectedCategory).eligible;
     });
 
     const canPick = (p: SquadPlayer) => {
       if (usedIds.has(p.id)) return false;
-      if (isPlayerLoggedIn && quotaLimit !== null) {
-        const isQ = checkPlayerEligibility(p, selectedCategory).isQuota;
-        if (isQ && quotaUsed >= quotaLimit) return false;
+      if (isPlayerLoggedIn) {
+        if (quotaLimit !== null) {
+          const isQ = checkPlayerEligibility(p, selectedCategory).isQuota;
+          if (isQ && quotaUsed >= quotaLimit) return false;
+        }
+        if (
+          foreignLimit !== null &&
+          p.nationality_status === "yabanci_izinli" &&
+          foreignUsed >= foreignLimit
+        ) {
+          return false;
+        }
       }
       return true;
     };
 
     const markPicked = (p: SquadPlayer) => {
       usedIds.add(p.id);
-      if (
-        isPlayerLoggedIn &&
-        checkPlayerEligibility(p, selectedCategory).isQuota
-      ) {
-        quotaUsed += 1;
+      if (isPlayerLoggedIn) {
+        if (checkPlayerEligibility(p, selectedCategory).isQuota) {
+          quotaUsed += 1;
+        }
+        if (p.nationality_status === "yabanci_izinli") {
+          foreignUsed += 1;
+        }
       }
     };
 
@@ -582,7 +681,6 @@ export default function SquadBuilderPage() {
 
   return (
     <div className="bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors tabular-nums space-y-6">
-      {/* Sürükleme sırasında metin yerine görünen oyuncu kartı */}
       <div
         ref={dragGhostRef}
         aria-hidden="true"
@@ -613,56 +711,83 @@ export default function SquadBuilderPage() {
 
       <div className="max-w-7xl w-full mx-auto space-y-6">
         <Vitrin>
-          <div className="k-artik p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-            <div>
-              <label className="k-koz text-[10px] block mb-1.5">
-                Kategori / Statü
-              </label>
-              <select
-                value={selectedCategory}
-                onChange={(e) => setSelectedCategory(e.target.value)}
-                className="k-alan font-bold text-xs sm:text-sm"
-              >
-                {SQUAD_CATEGORIES.map((c) => (
-                  <option key={c.key} value={c.key}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
+          <div className="k-artik p-4 sm:p-5 space-y-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div>
+                <label className="k-koz text-[10px] block mb-1.5">
+                  Kategori / Statü
+                </label>
+                <select
+                  value={selectedCategory}
+                  onChange={(e) => setSelectedCategory(e.target.value)}
+                  className="k-alan font-bold text-xs sm:text-sm"
+                >
+                  {SQUAD_CATEGORIES.map((c) => (
+                    <option key={c.key} value={c.key}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="k-koz text-[10px] block mb-1.5">
+                  Diziliş (Formasyon)
+                </label>
+                <select
+                  value={formationKey}
+                  onChange={(e) => setFormationKey(e.target.value)}
+                  className="k-alan font-bold text-xs sm:text-sm"
+                >
+                  {Object.entries(FORMATIONS).map(([key, val]) => (
+                    <option key={key} value={key}>
+                      {val.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="k-koz text-[10px] block mb-1.5">
+                  Oyun Planı
+                </label>
+                <select
+                  value={tacticPlan}
+                  onChange={(e) => setTacticPlan(e.target.value)}
+                  className="k-alan font-bold text-xs sm:text-sm"
+                >
+                  {TACTIC_PLANS.map((tp) => (
+                    <option key={tp} value={tp}>
+                      {tp}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
-            <div>
-              <label className="k-koz text-[10px] block mb-1.5">
-                Diziliş (Formasyon)
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)] text-xs">
+              <label className="inline-flex items-center gap-2 font-semibold text-[var(--text-secondary)] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={isGelisimLigi}
+                  onChange={(e) => setIsGelisimLigi(e.target.checked)}
+                  className="rounded border-[var(--border-strong)]"
+                />
+                <span>Gelişim Ligi Statüsü (U14–U17 Yabancı Kuralı)</span>
               </label>
-              <select
-                value={formationKey}
-                onChange={(e) => setFormationKey(e.target.value)}
-                className="k-alan font-bold text-xs sm:text-sm"
-              >
-                {Object.entries(FORMATIONS).map(([key, val]) => (
-                  <option key={key} value={key}>
-                    {val.label}
-                  </option>
-                ))}
-              </select>
-            </div>
 
-            <div>
-              <label className="k-koz text-[10px] block mb-1.5">
-                Oyun Planı
-              </label>
-              <select
-                value={tacticPlan}
-                onChange={(e) => setTacticPlan(e.target.value)}
-                className="k-alan font-bold text-xs sm:text-sm"
-              >
-                {TACTIC_PLANS.map((tp) => (
-                  <option key={tp} value={tp}>
-                    {tp}
-                  </option>
-                ))}
-              </select>
+              <div className="flex flex-wrap items-center gap-2 font-bold text-[var(--text-secondary)]">
+                {quotaLimit !== null && (
+                  <span className="px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
+                    Kontenjan: {currentQuotaUsed}/{quotaLimit}
+                  </span>
+                )}
+                {foreignLimit !== null && (
+                  <span className="px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
+                    Yabancı: {currentForeignUsed}/{foreignLimit}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
         </Vitrin>
@@ -692,6 +817,20 @@ export default function SquadBuilderPage() {
             </motion.div>
           )}
         </AnimatePresence>
+
+        {!rosterValidation.valid && rosterValidation.errors.length > 0 && (
+          <div className="p-3.5 rounded-2xl bg-rose-500/10 text-rose-700 text-xs font-bold border border-rose-400/40 space-y-1">
+            {rosterValidation.errors.map((err, i) => (
+              <div key={i}>• {err}</div>
+            ))}
+          </div>
+        )}
+
+        {rosterValidation.warnings.length > 0 && (
+          <div className="p-3 rounded-2xl bg-amber-500/10 text-amber-800 text-xs font-semibold border border-amber-400/35">
+            {rosterValidation.warnings.join(" • ")}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-7 space-y-5">
@@ -1004,6 +1143,9 @@ export default function SquadBuilderPage() {
               {availablePool.map((item) => {
                 const isStarter = slots.some((s) => s.player?.id === item.id);
                 const isBench = benchPlayers.some((b) => b.id === item.id);
+                const elig = isPlayerLoggedIn
+                  ? checkPlayerEligibility(item, selectedCategory)
+                  : { eligible: true, isQuota: false };
 
                 return (
                   <div
@@ -1017,6 +1159,7 @@ export default function SquadBuilderPage() {
                       <div className="font-extrabold text-[var(--text-primary)] truncate">
                         {item.full_name}
                         {item.jersey_number ? ` #${item.jersey_number}` : ""}
+                        {elig.isQuota ? " • Kontenjan" : ""}
                       </div>
                       <div className="text-[11px] text-[var(--text-secondary)]">
                         {item.position || "Oyuncu"}

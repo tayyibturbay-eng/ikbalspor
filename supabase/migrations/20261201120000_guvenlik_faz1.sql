@@ -34,6 +34,128 @@ begin;
 create extension if not exists pgcrypto with schema extensions;
 
 -- ---------------------------------------------------------------------
+-- 1.5) GEREKLİ KOLONLAR + AKILLI BACKFILL
+--      Bu DB'de players.player_pin / pin_hash hiç yok; PIN'ler
+--      player_credentials içinde. Bu bölüm:
+--        a) eksik kolonları açar,
+--        b) credentials tablolarındaki PIN/hash sütunlarını INFORMATION_SCHEMA
+--           üzerinden KEŞFEDER (farklı adlandırma varyantlarına uyar),
+--        c) mevcut bcrypt hash'leri taşır, hash'siz PIN'leri hash'ler.
+--      Hiçbir PIN değiştirilmez; tümü idempotenttir.
+-- ---------------------------------------------------------------------
+alter table public.players add column if not exists player_pin  text;
+alter table public.players add column if not exists pin_hash    text;
+alter table public.players add column if not exists pin_changed boolean not null default false;
+alter table public.coaches add column if not exists pin         text;
+alter table public.coaches add column if not exists pin_hash    text;
+
+do $$
+declare
+  v_fk text; v_pin text; v_hash text;
+begin
+  -- ---------- SPORCULAR ----------
+  if to_regclass('public.player_credentials') is not null then
+    select column_name into v_fk
+      from information_schema.columns
+     where table_schema = 'public' and table_name = 'player_credentials'
+       and column_name in ('player_id', 'player', 'id_player')
+     limit 1;
+    select column_name into v_pin
+      from information_schema.columns
+     where table_schema = 'public' and table_name = 'player_credentials'
+       and column_name in ('pin', 'player_pin', 'pinn')
+     limit 1;
+    select column_name into v_hash
+      from information_schema.columns
+     where table_schema = 'public' and table_name = 'player_credentials'
+       and column_name in ('pin_hash', 'hash', 'pinhash')
+     limit 1;
+
+    if v_fk is null then
+      raise notice 'FAZ1: player_credentials FK sütunu bulunamadı — taşıma atlandı.';
+    else
+      if v_hash is not null then
+        execute format($f$
+          update public.players p
+             set pin_hash = c.%I
+            from public.player_credentials c
+           where c.%I = p.id
+             and coalesce(p.pin_hash, '') = ''
+             and coalesce(c.%I, '') like '$2%%'$f$, v_hash, v_fk, v_hash);
+      end if;
+      if v_pin is not null then
+        -- hash'i olmayan sporculara: düz PIN'i players'a kopyala + hash'le
+        execute format($f$
+          update public.players p
+             set player_pin = coalesce(nullif(p.player_pin, ''), c.%I::text),
+                 pin_hash   = extensions.crypt(c.%I::text, extensions.gen_salt('bf'))
+            from public.player_credentials c
+           where c.%I = p.id
+             and coalesce(p.pin_hash, '') = ''
+             and coalesce(c.%I::text, '') ~ '^[0-9]{4,8}$'$f$, v_pin, v_pin, v_fk, v_pin);
+      end if;
+    end if;
+  end if;
+
+  update public.players
+     set pin_hash = extensions.crypt(player_pin, extensions.gen_salt('bf'))
+   where coalesce(pin_hash, '') = ''
+     and coalesce(player_pin, '') ~ '^[0-9]{4,8}$';
+
+  -- ---------- ANTRENÖRLER ----------
+  if to_regclass('public.coach_credentials') is not null then
+    select column_name into v_fk
+      from information_schema.columns
+     where table_schema = 'public' and table_name = 'coach_credentials'
+       and column_name in ('coach_id', 'coach', 'id_coach')
+     limit 1;
+    select column_name into v_pin
+      from information_schema.columns
+     where table_schema = 'public' and table_name = 'coach_credentials'
+       and column_name in ('pin', 'coach_pin', 'pinn')
+     limit 1;
+    select column_name into v_hash
+      from information_schema.columns
+     where table_schema = 'public' and table_name = 'coach_credentials'
+       and column_name in ('pin_hash', 'hash', 'pinhash')
+     limit 1;
+
+    if v_fk is not null then
+      if v_hash is not null then
+        execute format($f$
+          update public.coaches k
+             set pin_hash = c.%I
+            from public.coach_credentials c
+           where c.%I = k.id
+             and coalesce(k.pin_hash, '') = ''
+             and coalesce(c.%I, '') like '$2%%'$f$, v_hash, v_fk, v_hash);
+      end if;
+      if v_pin is not null then
+        execute format($f$
+          update public.coaches k
+             set pin      = coalesce(nullif(k.pin, ''), c.%I::text),
+                 pin_hash = extensions.crypt(c.%I::text, extensions.gen_salt('bf'))
+            from public.coach_credentials c
+           where c.%I = k.id
+             and coalesce(k.pin_hash, '') = ''
+             and coalesce(c.%I::text, '') ~ '^[0-9]{4,8}$'$f$, v_pin, v_pin, v_fk, v_pin);
+      end if;
+    end if;
+  end if;
+
+  update public.coaches
+     set pin_hash = extensions.crypt(pin, extensions.gen_salt('bf'))
+   where coalesce(pin_hash, '') = ''
+     and coalesce(pin, '') ~ '^[0-9]{4,8}$';
+
+  raise notice 'FAZ1 backfill bitti — sporcu hash: %/%, antrenör hash: %/%',
+    (select count(*) from public.players  where coalesce(pin_hash, '') <> ''),
+    (select count(*) from public.players),
+    (select count(*) from public.coaches  where coalesce(pin_hash, '') <> ''),
+    (select count(*) from public.coaches);
+end $$;
+
+-- ---------------------------------------------------------------------
 -- 2) ÖN KONTROL — uyumsuz hash'i buradan görün; 0 çıkması beklenir
 --    (sıfır değil de sorun değil: RPC düz PIN'i doğrulayıp hash'i kendiliğinden yeniler)
 -- ---------------------------------------------------------------------

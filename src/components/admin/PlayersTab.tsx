@@ -293,6 +293,8 @@ export function PlayersTab({
       player_pin: autoPin,
       license_no: cleanLicense,
       skill_points: 20,
+      // Panel 20 puanı önden yüklüyor: 🎁 Hoş Geldin hediyesi de verilmiş sayılır
+      welcome_bonus_claimed: true,
       stat_pac: 20,
       stat_sho: 20,
       stat_pas: 20,
@@ -319,29 +321,40 @@ export function PlayersTab({
       `${cleanName} (${ageGroup}) eklendi. ID: ${autoCode} | Şifre: ${autoPin} | 20 Puan`
     );
 
-    const { data: eklenen, error } = await supabase
+    const yeniSatir: Record<string, unknown> = {
+      full_name: cleanName,
+      birth_date: optimisticRow.birth_date,
+      age_group: ageGroup,
+      secondary_age_group: secondGroup,
+      representative_group: "Tümü",
+      position: optimisticRow.position,
+      jersey_number: jerseyNum,
+      parent_phone: optimisticRow.parent_phone,
+      player_code: autoCode,
+      license_no: cleanLicense,
+      skill_points: 20,
+      welcome_bonus_claimed: true,
+      stat_pac: 20,
+      stat_sho: 20,
+      stat_pas: 20,
+      stat_dri: 20,
+      stat_def: 20,
+      stat_phy: 20,
+    };
+    let { data: eklenen, error } = await supabase
       .from("players")
-      .insert({
-        full_name: cleanName,
-        birth_date: optimisticRow.birth_date,
-        age_group: ageGroup,
-        secondary_age_group: secondGroup,
-        representative_group: "Tümü",
-        position: optimisticRow.position,
-        jersey_number: jerseyNum,
-        parent_phone: optimisticRow.parent_phone,
-        player_code: autoCode,
-        license_no: cleanLicense,
-        skill_points: 20,
-        stat_pac: 20,
-        stat_sho: 20,
-        stat_pas: 20,
-        stat_dri: 20,
-        stat_def: 20,
-        stat_phy: 20,
-      })
+      .insert(yeniSatir)
       .select("id")
       .single();
+    if (error && /welcome_bonus_claimed/i.test(error.message || "")) {
+      // hoş geldin migration'ı henüz çalışmamış: alanı düşürüp tekrar dene
+      delete yeniSatir.welcome_bonus_claimed;
+      ({ data: eklenen, error } = await supabase
+        .from("players")
+        .insert(yeniSatir)
+        .select("id")
+        .single());
+    }
 
     setAddingPlayer(false);
 
@@ -476,6 +489,28 @@ export function PlayersTab({
       return;
     }
 
+    const nextPin = updatedRecord.player_pin?.trim() || "";
+    if (nextPin) {
+      const { data: pinGuncelData, error: pinGuncelError } = await supabase.rpc(
+        "admin_reset_player_pin_rpc",
+        {
+          p_player_id: updatedRecord.id,
+          p_new_pin: nextPin,
+        }
+      );
+      const pinGuncelSonuc = (pinGuncelData ?? {}) as { ok?: boolean; error?: string };
+      if (pinGuncelError || !pinGuncelSonuc.ok) {
+        onFeedback(
+          `${updatedRecord.full_name} bilgileri guncellendi ancak PIN guncellenemedi: ${
+            pinGuncelSonuc.error ||
+            (pinGuncelError as { message?: string } | null)?.message ||
+            "bilinmeyen hata"
+          }`
+        );
+      } else {
+        onFeedback(`${updatedRecord.full_name} bilgileri ve PIN guncellendi.`);
+      }
+    }
     await onLogActivity(
       "Oyuncu Düzenleme",
       `${updatedRecord.full_name} (${updatedAgeGroup}${
