@@ -8,6 +8,7 @@ import { Iskelet, Vitrin } from "@/components/ikbal/Motion";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeClubLiveUpdates } from "@/lib/realtime-club";
 import { resolveTeamLogoUrl } from "@/lib/team-logo-matcher";
+import { yasGrubuKumesi } from "@/lib/club-sync";
 import { puanDurumu, type PuanMaaci } from "@/lib/puan-durumu";
 
 const supabase = createClient();
@@ -188,9 +189,20 @@ export default function FiksturPage() {
 
   const filteredMatches = useMemo(() => {
     if (selectedGroup === "Tümü") return matches;
-    return matches.filter(
-      (m) => normalizeGroupLabel(m.age_group) === selectedGroup
-    );
+    // Set mantığı (mobil club-sync.yasGrubuKumesi ile aynı): "U14-U15" gibi
+    // ORTAK lig etiketleri her iki çipte de görünmeli. normalizeGroupLabel
+    // tek etiket döndürdüğü için eski eşitlik kontrolü ortak maçları ikinci
+    // çipten (örn. U15 LİGİ) gizliyordu.
+    const secilenKume = yasGrubuKumesi(selectedGroup);
+    return matches.filter((m) => {
+      const kume = yasGrubuKumesi(m.age_group);
+      if (secilenKume.length > 0 && kume.length > 0) {
+        return kume.some((k) => secilenKume.includes(k));
+      }
+      // Set üretilemeyen serbest metinler (GENEL, "1. Amatör Küme", …):
+      // eski davranış — etiket eşitliği.
+      return normalizeGroupLabel(m.age_group) === selectedGroup;
+    });
   }, [matches, selectedGroup]);
 
   const logoCache = useMemo(() => {
