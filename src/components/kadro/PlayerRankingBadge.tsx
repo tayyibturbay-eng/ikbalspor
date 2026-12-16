@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { buildOverallLeaderboard, PlayerGoalStats } from "@/lib/goal-scoring";
 import { LeaderboardPodium } from "./LeaderboardPodium";

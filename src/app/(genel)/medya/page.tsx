@@ -14,6 +14,7 @@ import { createClient } from "@/lib/supabase/client";
 import { subscribeAllClubTables } from "@/lib/club-sync";
 import { Iskelet } from "@/components/ikbal/Motion";
 import { EASE, SPRING } from "@/lib/motion";
+import { isEnvanterMediaRow } from "@/lib/club-utils";
 
 const supabase = createClient();
 
@@ -44,11 +45,7 @@ function parseMediaRow(row: MediaMessageRow): ParsedMediaCard | null {
   // Envanter (Forma & Ekipman / Stok) panellerinden otomatik açılmış eski
   // "Medya • Envanter" kayıtları galeriye ait değildir; envanter artık
   // yalnızca kendi panelinde görünür.
-  if (
-    /\[MEDYA:\s*Envanter\]/i.test(combined) ||
-    /^Medya\s*•\s*Envanter\b/i.test(combined) ||
-    /^Medya\s*•\s*Envanter\b/i.test(ageGroup)
-  ) {
+  if (isEnvanterMediaRow(combined, ageGroup)) {
     return null;
   }
 

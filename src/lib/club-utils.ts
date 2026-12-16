@@ -1,5 +1,5 @@
 ﻿import { createClient } from "@/lib/supabase/client";
-import { Player, TR_MONTHS } from "@/types/club";
+import { Player } from "@/types/club";
 import { calcAgeGroupFromBirthDate } from "@/lib/age-groups";
 
 export { calcAgeGroupFromBirthDate };
@@ -15,21 +15,6 @@ export function formatDateTimeTR(isoStr?: string | null): string {
     minute: "2-digit",
   });
 }
-
-export function buildDueMonths(): string[] {
-  const startDate = new Date(2026, 10, 1); // Kasım 2026
-  const now = new Date();
-  const endDate = new Date(now.getFullYear(), now.getMonth() + 3, 1);
-  const list: string[] = [];
-  const cur = new Date(startDate);
-  while (cur <= endDate) {
-    list.push(`${TR_MONTHS[cur.getMonth()]} ${cur.getFullYear()}`);
-    cur.setMonth(cur.getMonth() + 1);
-  }
-  return list;
-}
-
-export const DUE_MONTHS = buildDueMonths();
 
 export function calcAgeFromBirthDate(birthDate: string): number | null {
   if (!birthDate) return null;
@@ -70,14 +55,6 @@ export function normalizeTr(s: string): string {
     .replace(/ç/g, "c")
     .replace(/\s+/g, " ")
     .trim();
-}
-
-export function cleanWaPhone(phone: string | null | undefined): string {
-  const digits = (phone || "").replace(/\D/g, "");
-  if (!digits) return "";
-  if (digits.startsWith("90")) return digits;
-  if (digits.startsWith("0")) return "9" + digits;
-  return "90" + digits;
 }
 
 export function defaultPinFromPhone(phone: string): string {
@@ -273,4 +250,23 @@ export async function sendPushViaApi(
       error: err instanceof Error ? err.message : "Ağ hatası",
     };
   }
+}
+
+/**
+ * Envanter (Forma & Ekipman / Stok) panelinden otomatik açılmış eski
+ * "Medya • Envanter" kayıtları medya galerisine ait değildir; arşivden
+ * hariç tutulur. Yalnızca kesin işaretçilere bakılır — başlığında
+ * "envanter" geçen gerçek medya kayıtları yanlışlıkla elenmez.
+ */
+export function isEnvanterMediaRow(
+  combinedText?: string | null,
+  ageGroup?: string | null
+): boolean {
+  const raw = (combinedText || "").trim();
+  const age = (ageGroup || "").trim();
+  return (
+    /\[MEDYA:\s*Envanter\]/i.test(raw) ||
+    /^Medya\s*•\s*Envanter\b/i.test(raw) ||
+    /^Medya\s*•\s*Envanter\b/i.test(age)
+  );
 }

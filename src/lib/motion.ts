@@ -13,21 +13,6 @@ export const SPRING = {
   yay: { type: "spring", stiffness: 420, damping: 26, mass: 0.7 },
 } satisfies Record<string, Transition>;
 
-export const SAHNE: Variants = {
-  initial: { opacity: 0, y: 16, scale: 0.995 },
-  animate: {
-    opacity: 1,
-    y: 0,
-    scale: 1,
-    transition: { duration: 0.58, ease: EASE.posta },
-  },
-  exit: {
-    opacity: 0,
-    y: -10,
-    transition: { duration: 0.2, ease: EASE.veda },
-  },
-};
-
 export function sekmeGecis(yon: number): Variants {
   return {
     initial: { opacity: 0, x: yon * 36 },
@@ -61,8 +46,3 @@ export const SIRA: Variants = {
 };
 
 export const KART_HOVER = { y: -4, scale: 1.008 } as const;
-
-export const VITRIN_PORT = {
-  once: true,
-  margin: "-56px 0px -28px 0px",
-} as const;

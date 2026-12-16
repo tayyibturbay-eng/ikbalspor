@@ -1,6 +1,6 @@
 "use client";
 
-import React, {
+import {
   useCallback,
   useEffect,
   useMemo,
@@ -13,6 +13,7 @@ import { createClient } from "@/lib/supabase/client";
 import { subscribeClubLiveUpdates } from "@/lib/realtime-club";
 import { isDateInCurrentWeek } from "@/lib/club-utils";
 import { yasGrubuKumesi } from "@/lib/club-sync";
+import { ikbalMacMi } from "@/lib/ikbal-mac";
 import { EASE } from "@/lib/motion";
 import { OTURUM_YOK_MESAJI, sporcuIstem } from "@/lib/player-api";
 
@@ -58,6 +59,8 @@ interface MatchTaskRow {
   match_time?: string | null;
   location?: string | null;
   created_at?: string | null;
+  home_team?: string | null;
+  away_team?: string | null;
 }
 
 interface MatchResultRow {
@@ -214,13 +217,15 @@ export function MatchPredictionCard({
 
   const loadData = useCallback(async () => {
     const [mRes, pRes, plRes, rRes] = await Promise.all([
+      // limit(120) eski → en eski 120 satırı getiriyordu; Corumfit lig
+      // genelinin tamamını yazdığı için yaklaşan maçlar kaybolabiliyordu.
+      // SüzgeçSİZ çekilir, aşağıda yalnız İKBAL MAÇLARI bırakılır.
       supabase
         .from("tasks_assignments")
         .select(
-          "id, title, age_group, task_type, event_date, match_time, location, created_at"
+          "id, title, age_group, task_type, event_date, match_time, location, created_at, home_team, away_team"
         )
-        .order("event_date", { ascending: true })
-        .limit(120),
+        .order("event_date", { ascending: true }),
       supabase
         .from("match_predictions")
         .select("*")
@@ -235,19 +240,21 @@ export function MatchPredictionCard({
       supabase.from("match_results").select("*"),
     ]);
 
+    // Tahmin listesi YALNIZ kulübümüzün maçları: Corumfit lig genelinin
+    // tamamını yazıyor; sporcu rakip takımların maçını tahmin edemez.
     const matchRows = ((mRes.data as MatchTaskRow[] | null) || []).filter(
       (m) => {
         const t = (m.task_type || "").toLowerCase();
         const title = (m.title || "").toLowerCase();
-        return (
+        const matchLike =
           t.includes("maç") ||
           t.includes("mac") ||
           t.includes("match") ||
           title.includes("maç") ||
           title.includes("vs") ||
           title.includes("-") ||
-          !m.task_type
-        );
+          !m.task_type;
+        return matchLike && ikbalMacMi(m);
       }
     );
 

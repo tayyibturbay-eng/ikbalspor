@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useOnay } from "@/components/ui/OnayDialog";
 import { Iskelet } from "@/components/ikbal/Motion";

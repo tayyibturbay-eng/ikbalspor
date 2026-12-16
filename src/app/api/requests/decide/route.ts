@@ -252,7 +252,6 @@ export async function POST(req: Request) {
       "player_insert_failed"
     );
   }
-  let pinKaydedildi = true;
   let pinHatasi: string | null = null;
   // Bu şemada PIN zaten players.player_pin'e yazıldı (login RPC'si oradan
   // doğrular). player_credentials bir ayna; kolon adları ortamdan ortama
@@ -279,7 +278,6 @@ export async function POST(req: Request) {
     ).error;
   }
   if (credHata) {
-    pinKaydedildi = false;
     pinHatasi = credHata.message || "PIN kimlik kaydi olusturulamadi";
     console.error("requests/decide: player_credentials kaydi basarisiz", {
       playerId: createdPlayer.id,

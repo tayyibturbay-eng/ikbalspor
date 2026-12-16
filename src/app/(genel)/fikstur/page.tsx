@@ -2,7 +2,7 @@
 
 export const dynamic = "force-dynamic";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { SayfaBasligi } from "@/components/ikbal/SayfaBasligi";
 import { Iskelet, Vitrin } from "@/components/ikbal/Motion";
 import { createClient } from "@/lib/supabase/client";

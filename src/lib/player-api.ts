@@ -36,8 +36,6 @@ export function oyuncuOturumu(): string | null {
   }
 }
 
-export const OTURUM_YOK_KODU = "player_session_missing";
-
 /** Sunucuya sporcu yazması gönderir. HTTP durumunu da taşır (401 → yeniden giriş). */
 export async function sporcuIstem(
   islem: string,

@@ -19,24 +19,6 @@ export interface RankedPlayer {
   rank: number;
 }
 
-export function calculateGoalPointsForScorer(
-  previousGoals: number,
-  isFirstMatchOfTeam = false
-): number {
-  if (isFirstMatchOfTeam) {
-    return 1;
-  }
-  if (previousGoals <= 0) {
-    return 3;
-  }
-  const raw = 3 - previousGoals * 0.5;
-  return Number(Math.max(1, Math.min(3, raw)).toFixed(2));
-}
-
-export function calculateCorrectScorerGuessBonus(isCorrectScorer: boolean): number {
-  return isCorrectScorer ? 1 : 0;
-}
-
 export function buildOverallLeaderboard(
   players: PlayerGoalStats[]
 ): RankedPlayer[] {

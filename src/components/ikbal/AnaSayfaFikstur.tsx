@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { TaskAssignment } from "@/types/club";
+import { ikbalMacMi } from "@/lib/ikbal-mac";
 import { resolveTeamLogoUrl } from "@/lib/team-logo-matcher";
 import { SPRING } from "@/lib/motion";
 
@@ -121,8 +122,10 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
     return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
   }, []);
 
+  // Ana sayfa fikstür/sonuç vitrini YALNIZ kulübümüzün maçlarını gösterir;
+  // Corumfit senkronu lig genelinin tamamını yazdığı için süzgeç şarttır.
   const matchTasks = useMemo(
-    () => tasks.filter((t) => isMatchTask(t.task_type)),
+    () => tasks.filter((t) => isMatchTask(t.task_type) && ikbalMacMi(t)),
     [tasks]
   );
 

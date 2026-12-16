@@ -199,8 +199,17 @@ export function TasksTab({
     return () => clearTimeout(timer);
   }, []);
 
+  // Corumfit senkronu lig genelinin TÜM maçlarını yazar (~374); bu sekme
+  // yalnız KULÜBÜMÜZÜN maçlarını + etkinlik/görev kayıtlarını listeler
+  // (~50). Puan durumu bu listeyi kullanmaz, lig geneliyle hesaplanmaya
+  // devam eder (fikstur sayfası).
   const visibleTasks = useMemo(
-    () => tasks.filter((t) => !deletedIds.includes(t.id)),
+    () =>
+      tasks.filter(
+        (t) =>
+          !deletedIds.includes(t.id) &&
+          (!macGoreviMi(t.task_type) || ikbalMacMi(t))
+      ),
     [tasks, deletedIds]
   );
 
@@ -422,7 +431,7 @@ export function TasksTab({
     }
     setSavingEdit(true);
     try {
-      const isMatch = t.task_type === "mac";
+      const isMatch = macGoreviMi(t.task_type);
       const newTitle = isMatch
         ? `${editForm.home_team.trim()} - ${editForm.away_team.trim()}`
             .replace(/^\s*-\s*|\s*-\s*$/g, "")

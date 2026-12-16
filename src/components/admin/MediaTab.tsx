@@ -5,6 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import { Coach, UserRole } from "@/types/club";
 import { EASE, SPRING } from "@/lib/motion";
+import { isEnvanterMediaRow } from "@/lib/club-utils";
 
 const supabase = createClient();
 
@@ -40,25 +41,6 @@ export function parseMediaCategory(raw?: string | null): MediaCategory | null {
     return "Antrenman";
   }
   return null;
-}
-
-/**
- * Envanter (Forma & Ekipman / Stok) panelinden otomatik açılmış eski
- * "Medya • Envanter" kayıtları medya galerisine ait değildir; arşivden
- * hariç tutulur. Yalnızca kesin işaretçilere bakılır — başlığında
- * "envanter" geçen gerçek medya kayıtları yanlışlıkla elenmez.
- */
-export function isEnvanterMediaRow(
-  body?: string | null,
-  ageGroup?: string | null
-): boolean {
-  const raw = (body || "").trim();
-  const age = (ageGroup || "").trim();
-  return (
-    /\[MEDYA:\s*Envanter\]/i.test(raw) ||
-    /^Medya\s*•\s*Envanter\b/i.test(raw) ||
-    /^Medya\s*•\s*Envanter\b/i.test(age)
-  );
 }
 
 export function extractMediaItemDetails(item: ClubMediaPost): {

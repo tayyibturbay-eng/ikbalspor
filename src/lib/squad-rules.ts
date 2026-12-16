@@ -3,8 +3,6 @@ import { calcAgeFromBirthDate } from "@/lib/club-utils";
 
 export const MIN_SQUAD_PLAYERS = 16;
 export const MAX_SQUAD_PLAYERS = 21;
-export const MIN_JERSEY_NUMBER = 1;
-export const MAX_JERSEY_NUMBER = 99;
 
 export type NationalityStatus = "yerli" | "yabanci_izinli" | "yabanci_izinsiz";
 
@@ -269,19 +267,6 @@ function normalizeCategoryKey(category: string): string {
   }
 }
 
-export function getRecommendedFormationGroup(
-  categoryKey: string
-): "11" | "altyapi" {
-  switch (normalizeCategoryKey(categoryKey)) {
-    case "Minikler":
-    case "U11":
-    case "U12":
-      return "altyapi";
-    default:
-      return "11";
-  }
-}
-
 export function getCategoryQuotaLimit(categoryKey: string): number | null {
   switch (normalizeCategoryKey(categoryKey)) {
     case "Çorum Süper Amatör Ligi-U19":
@@ -495,49 +480,4 @@ export function validateSquadRoster(
   }
 
   return { valid: errors.length === 0, errors, warnings };
-}
-
-export interface LineupPlayerRef {
-  id: string;
-  full_name: string;
-  jersey_number?: number | null;
-  position?: string | null;
-}
-
-export function isPlayerAlreadyInLineup<T extends LineupPlayerRef>(
-  lineup: Record<number, T | null | undefined>,
-  playerId: string,
-  targetSlotIndex: number
-): boolean {
-  return Object.entries(lineup).some(([slotKey, assigned]) => {
-    if (!assigned) return false;
-    return assigned.id === playerId && Number(slotKey) !== targetSlotIndex;
-  });
-}
-
-export function deduplicateLineupMap<T extends LineupPlayerRef>(
-  lineup: Record<number, T | null | undefined>
-): Record<number, T | null> {
-  const seenIds = new Set<string>();
-  const cleaned: Record<number, T | null> = {};
-
-  const sortedKeys = Object.keys(lineup)
-    .map((k) => Number(k))
-    .sort((a, b) => a - b);
-
-  for (const idx of sortedKeys) {
-    const item = lineup[idx];
-    if (!item) {
-      cleaned[idx] = null;
-      continue;
-    }
-    if (seenIds.has(item.id)) {
-      cleaned[idx] = null;
-      continue;
-    }
-    seenIds.add(item.id);
-    cleaned[idx] = item;
-  }
-
-  return cleaned;
 }

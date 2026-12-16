@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
 import { KayitBandi } from "@/components/ikbal/Motion";

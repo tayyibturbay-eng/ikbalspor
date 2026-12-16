@@ -1,15 +1,14 @@
 "use client";
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import { MembershipRequest, POSITIONS } from "@/types/club";
 import {
   calcAgeGroupFromBirthDate,
-  defaultPinFromPhone,
   formatDateTimeTR,
 } from "@/lib/club-utils";
-import { MEMBERSHIP_STATUS, isPendingStatus } from "@/lib/membership-status";
+import { isPendingStatus } from "@/lib/membership-status";
 import { SPRING } from "@/lib/motion";
 
 const supabase = createClient();
@@ -25,13 +24,6 @@ async function personelBasliklari(): Promise<Record<string, string>> {
   const token = data.session?.access_token;
   if (token) basliklar.Authorization = `Bearer ${token}`;
   return basliklar;
-}
-
-function generatePlayerCode(): string {
-  const arr = new Uint32Array(1);
-  crypto.getRandomValues(arr);
-  const num = 1000 + (arr[0] % 9000);
-  return `IKB-${num}`;
 }
 
 interface RequestsTabProps {

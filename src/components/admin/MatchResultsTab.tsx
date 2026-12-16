@@ -4,8 +4,15 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import { isDateInCurrentWeek } from "@/lib/club-utils";
+import { ikbalMacMi } from "@/lib/ikbal-mac";
 import { Player, TaskAssignment } from "@/types/club";
 import { EASE, SPRING } from "@/lib/motion";
+
+/** Corumfit "maç" yazar; "mac"/"match"/boş (eski) yazımlar da maç sayılır. */
+function macGoreviMi(taskType?: string | null): boolean {
+  const norm = (taskType || "mac").trim().toLocaleLowerCase("tr-TR");
+  return norm === "mac" || norm === "maç" || norm === "match";
+}
 
 const supabase = createClient();
 
@@ -49,12 +56,13 @@ export function MatchResultsTab({
 }: MatchResultsTabProps) {
   const azaltilmis = useReducedMotion();
 
-  const matchList = useMemo(() => {
-    const onlyMatches = tasks.filter(
-      (t) => String(t.task_type || "").toLowerCase() === "mac"
-    );
-    return onlyMatches.length > 0 ? onlyMatches : tasks;
-  }, [tasks]);
+  // SKOR GİRİŞİ YALNIZ KULÜBÜMÜZÜN MAÇLARI İÇİNDİR. Eski kontrol
+  // task_type === "mac" arıyordu ama Corumfit "maç" yazdığı için hiç
+  // eşleşmiyor, fallback tüm ligi (374 maç) listeye sızdırıyordu.
+  const matchList = useMemo(
+    () => tasks.filter((t) => macGoreviMi(t.task_type) && ikbalMacMi(t)),
+    [tasks]
+  );
 
   const [finalizedMatchIds, setFinalizedMatchIds] = useState<Set<string>>(
     () => new Set()

@@ -31,23 +31,6 @@ export type Player = {
   physical?: number | null;
 };
 
-export type MatchPrediction = {
-  id: string;
-  player_id: string;
-  age_group: string;
-  match_title: string;
-  home_score: number;
-  away_score: number;
-  first_scorer_name?: string | null;
-  scorer_multiplier?: number | null;
-  actual_home_score?: number | null;
-  actual_away_score?: number | null;
-  actual_scorer_name?: string | null;
-  awarded_points?: number | null;
-  points_earned?: number | null;
-  reward_claimed?: boolean | null;
-  created_at?: string;
-};
 
 export type Due = {
   id: string;
@@ -229,30 +212,5 @@ export type StockItemMini = {
   category: string;
   photo_url: string | null;
 };
-
-export interface JerseyPiece {
-  id: string;
-  number: number;
-  size: string;
-  is_goalkeeper: boolean;
-}
-
-export interface JerseySet {
-  id: string;
-  set_name: string;
-  kit_type: "Ev" | "Deplasman" | "Alternatif" | "Özel";
-  photo_url: string | null;
-  total_quantity: number;
-  items?: JerseyPiece[] | null;
-}
-
-export interface StockItem {
-  id: string;
-  product_name: string;
-  category: string;
-  stock_count: number;
-  photo_url?: string | null;
-  size_info?: string | null;
-}
 
 export const SIZE_OPTIONS = ["XS", "S", "M", "L", "XL", "2XL", "3XL"] as const;

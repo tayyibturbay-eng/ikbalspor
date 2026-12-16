@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import { useMemo } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { RankedPlayer } from "@/lib/goal-scoring";
 import { Metrik, Sira, SiraOgesi } from "@/components/ikbal/Motion";

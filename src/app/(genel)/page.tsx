@@ -25,11 +25,19 @@ import {
 } from "@/components/ikbal/Motion";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeAllClubTables } from "@/lib/club-sync";
+import { ikbalMacMi } from "@/lib/ikbal-mac";
 import { ANDROID_APP_CONFIG } from "@/lib/app-release-config";
 import { EASE, SPRING } from "@/lib/motion";
+import { isEnvanterMediaRow } from "@/lib/club-utils";
 
 const supabase = createClient();
 const CLUB_NAME = "Çorum İkbal Spor";
+
+/** Satır MAÇ satırı mı? Boş task_type eski kayıt → maç (AnaSayfaFikstur ile birebir). */
+function homeMacSatiriMi(taskType?: string | null): boolean {
+  const norm = (taskType || "mac").trim().toLocaleLowerCase("tr-TR");
+  return norm === "mac" || norm === "maç" || norm === "match";
+}
 
 const HERO_SLOGANLAR = [
   "ALT YAPI ✦ DİSİPLİN ✦ İNANÇ",
@@ -184,11 +192,7 @@ function parseHomeMediaItem(
 
   // Envanter (Forma & Ekipman / Stok) kayıtları medya galerisine ait değildir;
   // envanter yalnızca kendi panelinde görünür.
-  if (
-    /\[MEDYA:\s*Envanter\]/i.test(combined) ||
-    /^Medya\s*•\s*Envanter\b/i.test(combined) ||
-    /^Medya\s*•\s*Envanter\b/i.test(ageGroup)
-  ) {
+  if (isEnvanterMediaRow(combined, ageGroup)) {
     return null;
   }
 
@@ -322,11 +326,14 @@ export default function HomePage() {
 
   const loadHomeSummaryData = useCallback(async () => {
     const [tasksRes, resultsRes, msgsRes, playersCountRes] = await Promise.all([
+      // Eski limit(30) EN ESKİ 30 satırı getiriyordu; Corumfit lig genelinin
+      // tamamını yazdığı için vitrin diğer takımların maçlarıyla doluyordu.
+      // Artık tüm satırlar çekilir ve yalnız İKBAL MAÇLARI state'e girer
+      // (ikbalMacMi). Puan durumu hesabı bu sayfayı kullanmaz.
       supabase
         .from("tasks_assignments")
         .select("*")
-        .order("event_date", { ascending: true })
-        .limit(30),
+        .order("event_date", { ascending: true }),
       supabase
         .from("match_results")
         .select("match_id, home_goals, away_goals, is_finalized"),
@@ -338,7 +345,14 @@ export default function HomePage() {
       supabase.from("players").select("id", { count: "exact", head: true }),
     ]);
 
-    if (tasksRes.data) setAllTasks(tasksRes.data as HomeTaskRow[]);
+    if (tasksRes.data) {
+      // Vitrin yalnız KULÜBÜMÜZÜN maçlarını gösterir: Corumfit lig genelinin
+      // tamamını yazar; etkinlik satırları + diğer takımların maçları elenir.
+      const ikbalSatirlar = (tasksRes.data as HomeTaskRow[]).filter(
+        (t) => homeMacSatiriMi(t.task_type) && ikbalMacMi(t)
+      );
+      setAllTasks(ikbalSatirlar);
+    }
 
     if (resultsRes.data) {
       const nextMap: Record<string, MatchResultRecord> = {};

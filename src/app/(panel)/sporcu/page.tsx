@@ -6,6 +6,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Iskelet, Metrik, Sira, SiraOgesi, Vitrin } from "@/components/ikbal/Motion";
 import { EASE, SPRING, sekmeGecis } from "@/lib/motion";
 import { createClient } from "@/lib/supabase/client";
+import { ikbalMacMi } from "@/lib/ikbal-mac";
 import {
   normalizeDueRecord,
   normalizeEquipmentLog,
@@ -36,6 +37,16 @@ import { PlayerRankingBadge } from "@/components/kadro/PlayerRankingBadge";
 const supabase = createClient();
 const PLAYER_SESSION_KEY = "ikbal_logged_player_id";
 const SPORCU_TAB_KEY = "ikbal_sporcu_tab";
+
+/**
+ * Görev MAÇ mı? (Corumfit "maç" yazar; "mac"/"match"/boş eski kayıt da maç.)
+ * Program listesi yalnız KULÜBÜMÜZÜN maçlarını gösterir; etkinlik/görev
+ * kayıtları olduğu gibi kalır. İkbal süzgeci: ikbalMacMi().
+ */
+function macGoreviMi(taskType?: string | null): boolean {
+  const norm = (taskType || "mac").trim().toLocaleLowerCase("tr-TR");
+  return norm === "mac" || norm === "maç" || norm === "match";
+}
 
 type SporcuProfile = Player & {
   skill_points?: number | null;
@@ -134,11 +145,13 @@ export default function SporcuPage() {
           .select("*")
           .eq("player_id", playerId)
           .order("created_at", { ascending: false }),
+        // limit YOK: Corumfit lig genelinin tamamını yazıyor; eski limit(40)
+        // en eski 40 satırı getirip sporcunun programını OTHER teams' maçlarıyla
+        // dolduruyordu. Liste tarafında macGoreviMi+ikbalMacMi süzülüyor.
         supabase
           .from("tasks_assignments")
           .select("*")
-          .order("event_date", { ascending: true })
-          .limit(40),
+          .order("event_date", { ascending: true }),
         supabase
           .from("trainings")
           .select("*")
@@ -288,6 +301,9 @@ export default function SporcuPage() {
   const playerTasks = useMemo(() => {
     if (!player) return [];
     return tasks.filter((tk) => {
+      // Lig genelinin maçları sporcunun programı değil: yalnız İkbal'in
+      // maçları (etkinlik/görev kayıtları yine yaş grubuna göre geçer).
+      if (macGoreviMi(tk.task_type) && !ikbalMacMi(tk)) return false;
       if (!tk.age_group || tk.age_group === "Tümü" || tk.age_group === "Genel") {
         return true;
       }
