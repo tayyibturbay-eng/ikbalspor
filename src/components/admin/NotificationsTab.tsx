@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { AGE_GROUPS, Coach, UserRole } from "@/types/club";
 import { sendPushViaApi } from "@/lib/club-utils";
 import { SPRING } from "@/lib/motion";
+import { useOnay } from "@/components/ui/OnayDialog";
 
 const supabase = createClient();
 const DEFAULT_CLUB_LOGO_URL = "https://www.ikbalspor.com/logo-square.png";
@@ -64,6 +65,7 @@ export function NotificationsTab({
   onFeedback,
   onLogActivity,
 }: NotificationsTabProps) {
+  const { onay } = useOnay();
   const [notifTargetGroups, setNotifTargetGroups] = useState<string[]>(["Tümü"]);
   const [notifTitle, setNotifTitle] = useState("");
   const [notifBody, setNotifBody] = useState("");
@@ -300,6 +302,13 @@ export function NotificationsTab({
   }
 
   async function handleDeleteMessage(id: string) {
+    // Yıkıcı işlem: OnaySaglayıcı (useOnay) deseni — PlayersTab örneği.
+    const tamam = await onay("Bu bildirim/duyuru kalıcı olarak silinsin mi?", {
+      baslik: "Bildirimi Sil",
+      olumluMetin: "Evet, Sil",
+    });
+    if (!tamam) return;
+
     const snapshot = historyMessages;
     setHistoryMessages((prev) => prev.filter((m) => m.id !== id));
     onFeedback("Bildirim silindi.");
@@ -315,6 +324,14 @@ export function NotificationsTab({
 
   async function handleClearAllMessages() {
     if (historyMessages.length === 0) return;
+
+    // Toplu temizlik geri alınamaz — önce onay sorulur.
+    const tamam = await onay(
+      `Geçmişteki tüm bildirim/duyurular (${historyMessages.length} kayıt) kalıcı olarak silinecek. Onaylıyor musunuz?`,
+      { baslik: "Tümünü Temizle", olumluMetin: `Evet, ${historyMessages.length} kaydı sil` }
+    );
+    if (!tamam) return;
+
     const snapshot = historyMessages;
     const ids = historyMessages.map((m) => m.id);
 

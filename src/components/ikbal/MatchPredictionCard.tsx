@@ -10,7 +10,7 @@ import {
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
-import { subscribeClubLiveUpdates } from "@/lib/realtime-club";
+import { subscribeClubTables } from "@/lib/realtime-club";
 import { isDateInCurrentWeek } from "@/lib/club-utils";
 import { yasGrubuKumesi } from "@/lib/club-sync";
 import { ikbalMacMi } from "@/lib/ikbal-mac";
@@ -286,13 +286,21 @@ export function MatchPredictionCard({
 
     const clockInterval = window.setInterval(syncClock, 15000);
 
-    const unsubscribe = subscribeClubLiveUpdates(
+    // DAR abone: yalnız bu kartın yüklediği 4 tablo. (Eski
+    // subscribeClubLiveUpdates club_messages + prayer_attendance'a da
+    // aboneydi, match_results'a ise hiç abone değildi — skor değişimi
+    // tahmin kartını tazelemiyordu.) Burst'ler helper'da tek reload'a iner.
+    const unsubscribe = subscribeClubTables({
       supabase,
-      () => {
+      tables: ["tasks_assignments", "match_predictions", "players", "match_results"],
+      channelName: "web-match-predictions-live",
+      onEvents: () => {
         void loadData();
       },
-      "web-match-predictions-live"
-    );
+      onReload: () => {
+        void loadData();
+      },
+    });
 
     return () => {
       window.clearTimeout(initTimer);

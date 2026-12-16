@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Suspense,
   useCallback,
   useEffect,
   useRef,
@@ -8,6 +9,8 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { SPRING, sekmeGecis } from "@/lib/motion";
 import { createClient } from "@/lib/supabase/client";
@@ -27,21 +30,91 @@ import {
   UserRole,
 } from "@/types/club";
 import { AdminLogin } from "@/components/admin/AdminLogin";
-import { PlayersTab } from "@/components/admin/PlayersTab";
-import { RequestsTab } from "@/components/admin/RequestsTab";
-import { TrainingsTab } from "@/components/admin/TrainingsTab";
-import { DuesTab } from "@/components/admin/DuesTab";
-import { InventoryManager } from "@/components/admin/inventory/InventoryManager";
-import { TasksTab } from "@/components/admin/TasksTab";
-import { MatchResultsTab } from "@/components/admin/MatchResultsTab";
-import { NotificationsTab } from "@/components/admin/NotificationsTab";
-import { MediaTab } from "@/components/admin/MediaTab";
-import { QrAttendanceTab } from "@/components/admin/QrAttendanceTab";
-import { CoachesTab } from "@/components/admin/CoachesTab";
-import { SponsorsTab } from "@/components/admin/SponsorsTab";
-import { DocumentsTab } from "@/components/admin/DocumentsTab";
-import { ActivityLogsTab } from "@/components/admin/ActivityLogsTab";
 import { OnaySaglayici } from "@/components/ui/OnayDialog";
+
+/**
+ * 14 yönetim sekmesi artık LAZY yükleniyor (next/dynamic, ssr:false): açılışta
+ * yalnız oturum + aktif sekme bundle'ı iner; antrenör paneli InventoryManager
+ * veya qrcode.react indirmez. Yükleme sırasında AdminShellSkeleton deseniyle
+ * uyumlu bir iskelet gösterilir. (Login ekranı ilk izlenim olduğu için statik kaldı.)
+ */
+const tabYukleyici = () => <TabYukleniyorIskeleti />;
+const dinamikSecenekler = { ssr: false, loading: tabYukleyici } as const;
+
+const PlayersTab = dynamic(
+  () => import("@/components/admin/PlayersTab").then((m) => ({ default: m.PlayersTab })),
+  dinamikSecenekler
+);
+const RequestsTab = dynamic(
+  () => import("@/components/admin/RequestsTab").then((m) => ({ default: m.RequestsTab })),
+  dinamikSecenekler
+);
+const TrainingsTab = dynamic(
+  () => import("@/components/admin/TrainingsTab").then((m) => ({ default: m.TrainingsTab })),
+  dinamikSecenekler
+);
+const DuesTab = dynamic(
+  () => import("@/components/admin/DuesTab").then((m) => ({ default: m.DuesTab })),
+  dinamikSecenekler
+);
+const InventoryManager = dynamic(
+  () =>
+    import("@/components/admin/inventory/InventoryManager").then((m) => ({
+      default: m.InventoryManager,
+    })),
+  dinamikSecenekler
+);
+const TasksTab = dynamic(
+  () => import("@/components/admin/TasksTab").then((m) => ({ default: m.TasksTab })),
+  dinamikSecenekler
+);
+const MatchResultsTab = dynamic(
+  () =>
+    import("@/components/admin/MatchResultsTab").then((m) => ({
+      default: m.MatchResultsTab,
+    })),
+  dinamikSecenekler
+);
+const NotificationsTab = dynamic(
+  () =>
+    import("@/components/admin/NotificationsTab").then((m) => ({
+      default: m.NotificationsTab,
+    })),
+  dinamikSecenekler
+);
+const MediaTab = dynamic(
+  () => import("@/components/admin/MediaTab").then((m) => ({ default: m.MediaTab })),
+  dinamikSecenekler
+);
+const QrAttendanceTab = dynamic(
+  () =>
+    import("@/components/admin/QrAttendanceTab").then((m) => ({
+      default: m.QrAttendanceTab,
+    })),
+  dinamikSecenekler
+);
+const CoachesTab = dynamic(
+  () => import("@/components/admin/CoachesTab").then((m) => ({ default: m.CoachesTab })),
+  dinamikSecenekler
+);
+const SponsorsTab = dynamic(
+  () => import("@/components/admin/SponsorsTab").then((m) => ({ default: m.SponsorsTab })),
+  dinamikSecenekler
+);
+const DocumentsTab = dynamic(
+  () =>
+    import("@/components/admin/DocumentsTab").then((m) => ({
+      default: m.DocumentsTab,
+    })),
+  dinamikSecenekler
+);
+const ActivityLogsTab = dynamic(
+  () =>
+    import("@/components/admin/ActivityLogsTab").then((m) => ({
+      default: m.ActivityLogsTab,
+    })),
+  dinamikSecenekler
+);
 
 const supabase = createClient();
 const ADMIN_TAB_KEY = "ikbal_admin_tab";
@@ -92,6 +165,25 @@ function getSavedAdminTab(): AdminTab | null {
   return null;
 }
 
+/** Derin bağlantı: /admin?sekme=aidat (sekme artık URL'de yaşıyor). */
+function getTabFromUrl(): AdminTab | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = new URLSearchParams(window.location.search).get(
+      "sekme"
+    ) as AdminTab | null;
+    if (raw && VALID_ADMIN_TABS.includes(raw)) return raw;
+  } catch {
+    // yoksay
+  }
+  return null;
+}
+
+/** Öncelik: URL parametresi → localStorage yedeği → null (varsayılan). */
+function getInitialAdminTab(): AdminTab | null {
+  return getTabFromUrl() ?? getSavedAdminTab();
+}
+
 function AdminShellSkeleton() {
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -108,6 +200,28 @@ function AdminShellSkeleton() {
         <div className="h-24 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]" />
         <div className="h-80 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]" />
       </div>
+    </div>
+  );
+}
+
+/** next/dynamic sekmeleri yüklenirken AdminShellSkeleton deseniyle uyumlu iskelet. */
+function TabYukleniyorIskeleti() {
+  return (
+    <div
+      className="space-y-4 animate-pulse"
+      role="status"
+      aria-label="Sekme yükleniyor"
+    >
+      <div className="h-20 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]" />
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+        {[1, 2, 3].map((n) => (
+          <div
+            key={n}
+            className="h-24 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]"
+          />
+        ))}
+      </div>
+      <div className="h-80 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]" />
     </div>
   );
 }
@@ -288,7 +402,13 @@ function DahaFazlaMenu({
   );
 }
 
-export default function AdminPage() {
+function AdminPanel() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  // Derin bağlantı: ?sekme=aidat&sporcu=<id> — sporcu ID'si ilgili sekmelere iletilir.
+  const sporcuParam = searchParams.get("sporcu");
+
   const [role, setRole] = useState<UserRole>("none");
   const [adminName, setAdminName] = useState("");
   const [activeCoach, setActiveCoach] = useState<Coach | null>(null);
@@ -320,11 +440,41 @@ export default function AdminPage() {
     }
     setTabState(nextTab);
     try {
+      // localStorage YEDEK olarak dolmaya devam eder (URL'suz eski akışlar).
       localStorage.setItem(ADMIN_TAB_KEY, nextTab);
     } catch {
       // yoksay
     }
+    // Sekme durumu artık URL'de: paylaşılabilir/yenilenebilir derin bağlantı.
+    try {
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("sekme", nextTab);
+      router.replace(`${pathname || "/admin"}?${params.toString()}`, {
+        scroll: false,
+      });
+    } catch {
+      // yoksay — URL senkronu konfor amaçlı, akışı bozmamalı
+    }
   }
+
+  // Dışarıdan gelen URL değişiklikleri (geri/ileri tuşu, elle değiştirilen
+  // ?sekme=) sekmeye yansıtılır.
+  useEffect(() => {
+    const urlTab = searchParams.get("sekme") as AdminTab | null;
+    if (urlTab && VALID_ADMIN_TABS.includes(urlTab) && urlTab !== tab) {
+      setYon(
+        VALID_ADMIN_TABS.indexOf(urlTab) >= VALID_ADMIN_TABS.indexOf(tab)
+          ? 1
+          : -1
+      );
+      setTabState(urlTab);
+      try {
+        localStorage.setItem(ADMIN_TAB_KEY, urlTab);
+      } catch {
+        // yoksay
+      }
+    }
+  }, [searchParams, tab]);
 
   const refreshPlayers = useCallback(async () => {
     const { data } = await supabase
@@ -443,7 +593,7 @@ export default function AdminPage() {
         const { data } = await supabase.auth.getSession();
         if (!active) return;
 
-        const savedTab = getSavedAdminTab();
+        const savedTab = getInitialAdminTab();
 
         if (data.session) {
           setRole("admin");
@@ -536,13 +686,13 @@ export default function AdminPage() {
         onAdminSuccess={async (name) => {
           setRole("admin");
           setAdminName(name);
-          setTab(getSavedAdminTab() || "oyuncular");
+          setTab(getInitialAdminTab() || "oyuncular");
           await loadAll();
         }}
         onCoachSuccess={async (coach) => {
           setActiveCoach(coach);
           setRole("coach");
-          setTab(getSavedAdminTab() || "antrenmanlar");
+          setTab(getInitialAdminTab() || "antrenmanlar");
           await loadAll();
         }}
       />
@@ -889,6 +1039,7 @@ export default function AdminPage() {
                   onFeedback={setFeedback}
                   onLogActivity={logActivity}
                   onRefreshPlayers={refreshPlayers}
+                  initialPlayerId={sporcuParam || undefined}
                 />
               )}
 
@@ -926,6 +1077,7 @@ export default function AdminPage() {
                   onFeedback={setFeedback}
                   onLogActivity={logActivity}
                   onRefreshDues={refreshDues}
+                  initialPlayerId={sporcuParam || undefined}
                 />
               )}
 
@@ -1022,5 +1174,17 @@ export default function AdminPage() {
         </div>
       </div>
     </OnaySaglayici>
+  );
+}
+
+/**
+ * useSearchParams kullanan içerik, Next'in statik prerender'ı için gerekli
+ * Suspense sınırıyla sarılır; fallback admin iskeletidir.
+ */
+export default function AdminPage() {
+  return (
+    <Suspense fallback={<AdminShellSkeleton />}>
+      <AdminPanel />
+    </Suspense>
   );
 }

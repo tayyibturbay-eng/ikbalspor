@@ -14,7 +14,7 @@ import { SquadShareBar } from "@/components/kadro/SquadShareBar";
 import { Vitrin } from "@/components/ikbal/Motion";
 import { EASE, SPRING } from "@/lib/motion";
 import { createClient } from "@/lib/supabase/client";
-import { subscribeClubLiveUpdates } from "@/lib/realtime-club";
+import { subscribeClubTables } from "@/lib/realtime-club";
 import {
   checkPlayerEligibility,
   FORMATIONS,
@@ -223,13 +223,20 @@ export default function SquadBuilderPage() {
     };
     window.addEventListener("ikbal-auth-changed", handleAuthChanged);
 
-    const unsubscribe = subscribeClubLiveUpdates(
+    // Bu sayfanın tek canlı verisi kadro (players). Eski
+    // subscribeClubLiveUpdates 5 tabloya aboneydi; club_messages/prayer/…
+    // değişiklikleri boşuna players listelerini yeniden çekiyordu.
+    const unsubscribe = subscribeClubTables({
       supabase,
-      () => {
+      tables: ["players"],
+      channelName: "web-squad-builder-live",
+      onEvents: () => {
         void syncLoginAndPlayers();
       },
-      "web-squad-builder-live"
-    );
+      onReload: () => {
+        void syncLoginAndPlayers();
+      },
+    });
 
     return () => {
       window.clearTimeout(timer);

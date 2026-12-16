@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { motion, useReducedMotion } from "framer-motion";
+import SmartImage from "@/components/ui/SmartImage";
 import { RankedPlayer } from "@/lib/goal-scoring";
 import { Metrik, Sira, SiraOgesi } from "@/components/ikbal/Motion";
 import { KART_HOVER, SPRING } from "@/lib/motion";
@@ -43,9 +44,12 @@ function PlayerAvatar({
 
   if (photo) {
     return (
-      <img
+      <SmartImage
         src={photo}
         alt={item.full_name}
+        width={88}
+        height={88}
+        sizes="88px"
         className={`${sizeClass} rounded-full object-cover border-2 border-white/80 bg-slate-900 shrink-0 shadow-2xs`}
       />
     );

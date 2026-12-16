@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Player } from "@/types/club";
 import { DueDisplayItem } from "./PlayerDuesTab";
 import { aidatDonemEtiketi } from "@/lib/aidat";
+import SmartImage from "@/components/ui/SmartImage";
 
 const supabase = createClient();
 
@@ -179,9 +180,12 @@ export function PlayerProfileTab({
           <div className="flex items-center gap-4">
             <div className="w-20 h-20 rounded-2xl bg-[var(--brand-navy)] text-white overflow-hidden flex items-center justify-center border-2 border-[var(--border-subtle)] shadow-md shrink-0">
               {player.photo_url ? (
-                <img
+                <SmartImage
                   src={player.photo_url}
                   alt={player.full_name}
+                  width={80}
+                  height={80}
+                  sizes="80px"
                   className="w-full h-full object-cover"
                 />
               ) : (
@@ -247,9 +251,12 @@ export function PlayerProfileTab({
                       : "bg-[var(--bg-surface)] border-[var(--border-subtle)] hover:border-[var(--brand-navy)]"
                   }`}
                 >
-                  <img
+                  <SmartImage
                     src={av.url}
                     alt={av.label}
+                    width={48}
+                    height={48}
+                    sizes="48px"
                     className="w-12 h-12 rounded-full"
                   />
                   <span className="text-[11px] font-extrabold text-[var(--text-primary)]">

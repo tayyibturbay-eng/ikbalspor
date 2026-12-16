@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { motion } from "framer-motion";
 import { TaskAssignment } from "@/types/club";
 import { ikbalMacMi } from "@/lib/ikbal-mac";
@@ -95,9 +96,12 @@ function TeamCrest({ name }: { name: string }) {
   const logoUrl = resolveTeamLogoUrl(name);
   if (logoUrl) {
     return (
-      <img
+      <Image
         src={logoUrl}
         alt={name}
+        width={56}
+        height={56}
+        sizes="(min-width: 640px) 56px, 48px"
         className="w-12 h-12 sm:w-14 sm:h-14 object-contain mx-auto bg-white rounded-xl p-1 border border-[var(--border-subtle)]"
       />
     );

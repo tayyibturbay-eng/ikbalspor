@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { EquipmentLog, JerseySetMini, StockItemMini } from "@/types/club";
 import { SPRING } from "@/lib/motion";
+import SmartImage from "@/components/ui/SmartImage";
 
 interface PlayerEquipmentTabProps {
   equipmentLogs: EquipmentLog[];
@@ -112,9 +113,12 @@ export function PlayerEquipmentTab({
                       className="relative group w-full h-44 bg-[var(--bg-subtle)] overflow-hidden cursor-pointer"
                       title="Büyütmek için tıklayın"
                     >
-                      <img
+                      <SmartImage
                         src={photoUrl}
                         alt={eq.item_name}
+                        width={560}
+                        height={352}
+                        sizes="(min-width: 768px) 33vw, 100vw"
                         className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                       />
                       <span className="absolute bottom-2 right-2 px-2.5 py-1 rounded-lg bg-black/65 text-white text-[10px] font-bold backdrop-blur-xs">
@@ -212,9 +216,12 @@ export function PlayerEquipmentTab({
                 </button>
               </div>
               <div className="bg-[var(--bg-subtle)] p-2 flex items-center justify-center">
-                <img
+                <SmartImage
                   src={previewPhoto.url}
                   alt={previewPhoto.title}
+                  width={1200}
+                  height={900}
+                  sizes="(min-width: 1024px) 1024px, 100vw"
                   className="max-h-[75vh] w-auto object-contain rounded-2xl"
                 />
               </div>

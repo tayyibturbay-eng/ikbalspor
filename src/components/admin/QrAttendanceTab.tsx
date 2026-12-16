@@ -10,6 +10,7 @@ import {
   UserRole,
 } from "@/types/club";
 import { AttendanceReport } from "@/components/admin/AttendanceReport";
+import { PlayerSearchInput } from "@/components/admin/PlayerPicker";
 import { QRCodeSVG } from "qrcode.react";
 import { useOnay } from "@/components/ui/OnayDialog";
 
@@ -356,11 +357,12 @@ export function QrAttendanceTab({
                 Yoklama Listesi ({checkedInIds.size} / {players.length})
               </h3>
             </div>
-            <input
-              placeholder="İsim ara..."
+            {/* ORTAK arama kutusu (PlayerPicker modülü); liste filtresi aynı kalır */}
+            <PlayerSearchInput
               value={qrSearch}
-              onChange={(e) => setQrSearch(e.target.value)}
-              className="k-alan !w-44 !py-1.5 text-xs"
+              onChange={setQrSearch}
+              placeholder="İsim ara..."
+              className="!w-44 !py-1.5 text-xs"
             />
           </div>
           <div className="space-y-1.5 max-h-96 overflow-y-auto">

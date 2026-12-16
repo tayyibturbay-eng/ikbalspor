@@ -11,8 +11,8 @@ import {
   normalizeDueRecord,
   normalizeEquipmentLog,
   playerMatchesAgeGroup,
-  subscribeAllClubTables,
 } from "@/lib/club-sync";
+import { subscribeClubTables, type ClubTableEvent } from "@/lib/realtime-club";
 import {
   Due,
   EquipmentLog,
@@ -33,6 +33,7 @@ import { DueDisplayItem, PlayerDuesTab } from "@/components/sporcu/PlayerDuesTab
 import { PlayerProfileTab } from "@/components/sporcu/PlayerProfileTab";
 import { MatchPredictionCard } from "@/components/ikbal/MatchPredictionCard";
 import { PlayerRankingBadge } from "@/components/kadro/PlayerRankingBadge";
+import SmartImage from "@/components/ui/SmartImage";
 
 const supabase = createClient();
 const PLAYER_SESSION_KEY = "ikbal_logged_player_id";
@@ -136,10 +137,28 @@ export default function SporcuPage() {
     }
   };
 
+  // FAZ 1 — önce sporcunun kendisi: is_representative bilgisine göre
+  // prayer_attendance sorgusu aşağıda ya FİLTRELİ (normal sporcu: yalnız
+  // kendi katılımları) ya da tam (saha görevlisi takım arkadaşlarının
+  // katılımını da göstermek zorunda) çekilir. Eski hâlde filtresiz
+  // "select *" tüm kulübün katılım tablolarını her açılışta indiriyordu.
   const loadPlayerData = useCallback(async (playerId: string) => {
-    const [pRes, dRes, tRes, trRes, sRes, aRes, tpRes, eqRes, jsRes, stRes] =
+    const pRes = await supabase
+      .from("players")
+      .select("*")
+      .eq("id", playerId)
+      .maybeSingle();
+
+    if (!pRes.data) {
+      setPlayer(null);
+      return;
+    }
+    const profile = pRes.data as SporcuProfile;
+    setPlayer(profile);
+
+    // FAZ 2 — panelin kalan verileri.
+    const [dRes, tRes, trRes, sRes, aRes, tpRes, eqRes, jsRes, stRes] =
       await Promise.all([
-        supabase.from("players").select("*").eq("id", playerId).maybeSingle(),
         supabase
           .from("dues")
           .select("*")
@@ -161,7 +180,12 @@ export default function SporcuPage() {
           .select("*")
           .order("created_at", { ascending: false })
           .limit(50),
-        supabase.from("prayer_attendance").select("*"),
+        profile.is_representative
+          ? supabase.from("prayer_attendance").select("*")
+          : supabase
+              .from("prayer_attendance")
+              .select("*")
+              .eq("player_id", playerId),
         supabase
           .from("players")
           .select(
@@ -177,12 +201,6 @@ export default function SporcuPage() {
           .from("equipment_stock")
           .select("id, product_name, category, photo_url"),
       ]);
-
-    if (pRes.data) {
-      setPlayer(pRes.data as SporcuProfile);
-    } else {
-      setPlayer(null);
-    }
 
     setDues((dRes.data as Due[] | null) || []);
     setTasks((tRes.data as TaskAssignment[] | null) || []);
@@ -206,6 +224,143 @@ export default function SporcuPage() {
     setJerseySets((jsRes.data as JerseySetMini[] | null) || []);
     setStockItems((stRes.data as StockItemMini[] | null) || []);
   }, []);
+
+  // Realtime gelen satırları ilgili state listesine yerleştirir
+  // (upsert/remove + sıralı kalır). Eskiden TEK satır değişince 10
+  // sorguluk loadPlayerData'nın tamamı yeniden atılıyordu.
+  const applySporcuEvents = useCallback(
+    (events: ClubTableEvent[], pid: string) => {
+      const merge = <T extends { id: string }>(
+        setter: React.Dispatch<React.SetStateAction<T[]>>,
+        ups: Map<string, T>,
+        dels: Set<string>,
+        sort?: (a: T, b: T) => number
+      ) => {
+        if (ups.size === 0 && dels.size === 0) return;
+        setter((prev) => {
+          const next = dels.size
+            ? prev.filter((x) => !dels.has(x.id))
+            : prev.slice();
+          for (const r of ups.values()) {
+            const i = next.findIndex((x) => x.id === r.id);
+            if (i >= 0) next[i] = r;
+            else next.push(r);
+          }
+          if (sort) next.sort(sort);
+          return next;
+        });
+      };
+      // EkipmanLog tipinde created_at görünmediği için broad imzalı sıralayıcı.
+      const byCreatedDesc = (a: { [k: string]: unknown }, b: { [k: string]: unknown }) =>
+        String(b.created_at || b.display_date || "").localeCompare(
+          String(a.created_at || a.display_date || "")
+        );
+
+      const duesUp = new Map<string, Due>();
+      const duesDel = new Set<string>();
+      const taskUp = new Map<string, TaskAssignment>();
+      const taskDel = new Set<string>();
+      const trainUp = new Map<string, Training>();
+      const trainDel = new Set<string>();
+      const sessUp = new Map<string, PrayerSession>();
+      const sessDel = new Set<string>();
+      const attUp = new Map<string, PrayerAttendance>();
+      const attDel = new Set<string>();
+      const eqUp = new Map<string, EquipmentLog>();
+      const eqDel = new Set<string>();
+      const jsUp = new Map<string, JerseySetMini>();
+      const jsDel = new Set<string>();
+      const stUp = new Map<string, StockItemMini>();
+      const stDel = new Set<string>();
+      let playerPatch: SporcuProfile | null = null;
+      let fullReload = false;
+
+      for (const e of events) {
+        const raw = (e.eventType === "DELETE" ? e.old : e.new) as Record<
+          string,
+          unknown
+        > & { id?: string };
+        const isDel = e.eventType === "DELETE";
+        switch (e.table) {
+          case "players":
+            // Yalnız KENDİ satırımız ilgi alanımızda; kadro güncellemeleri
+            // eski davranışta 10 sorgu tetikliyordu artık tetiklemesin.
+            if (raw?.id === pid && !isDel) {
+              playerPatch = raw as unknown as SporcuProfile;
+            } else if (raw?.id === pid && isDel) {
+              fullReload = true;
+            }
+            break;
+          case "dues":
+            if (!raw?.id) fullReload = true;
+            else if (isDel) duesDel.add(raw.id);
+            else duesUp.set(raw.id, raw as unknown as Due);
+            break;
+          case "tasks_assignments":
+            if (!raw?.id) fullReload = true;
+            else if (isDel) taskDel.add(raw.id);
+            else taskUp.set(raw.id, raw as unknown as TaskAssignment);
+            break;
+          case "trainings":
+            if (!raw?.id) fullReload = true;
+            else if (isDel) trainDel.add(raw.id);
+            else trainUp.set(raw.id, raw as unknown as Training);
+            break;
+          case "prayer_sessions":
+            if (!raw?.id) fullReload = true;
+            else if (isDel) sessDel.add(raw.id);
+            else sessUp.set(raw.id, raw as unknown as PrayerSession);
+            break;
+          case "prayer_attendance":
+            if (!raw?.id) fullReload = true;
+            else if (isDel) attDel.add(raw.id);
+            else attUp.set(raw.id, raw as unknown as PrayerAttendance);
+            break;
+          case "equipment_logs":
+            if (!raw?.id) fullReload = true;
+            else if (isDel) eqDel.add(raw.id);
+            else
+              eqUp.set(
+                raw.id,
+                normalizeEquipmentLog(
+                  raw as unknown as Parameters<typeof normalizeEquipmentLog>[0]
+                ) as unknown as EquipmentLog
+              );
+            break;
+          case "jersey_sets":
+            if (!raw?.id) fullReload = true;
+            else if (isDel) jsDel.add(raw.id);
+            else jsUp.set(raw.id, raw as unknown as JerseySetMini);
+            break;
+          case "equipment_stock":
+            if (!raw?.id) fullReload = true;
+            else if (isDel) stDel.add(raw.id);
+            else stUp.set(raw.id, raw as unknown as StockItemMini);
+            break;
+          default:
+            break; // aboneliği olmayan tablo olayı — yoksay
+        }
+      }
+
+      if (playerPatch) {
+        const patch = playerPatch;
+        setPlayer((prev) => (prev ? { ...prev, ...patch } : prev));
+      }
+      merge(setDues, duesUp, duesDel, byCreatedDesc);
+      merge(setTasks, taskUp, taskDel, (a, b) =>
+        String(a.event_date || "").localeCompare(String(b.event_date || ""))
+      );
+      merge(setTrainings, trainUp, trainDel, byCreatedDesc);
+      merge(setSessions, sessUp, sessDel, byCreatedDesc);
+      merge(setAttendances, attUp, attDel);
+      merge(setEquipmentLogs, eqUp, eqDel, byCreatedDesc);
+      merge(setJerseySets, jsUp, jsDel);
+      merge(setStockItems, stUp, stDel);
+
+      if (fullReload) void loadPlayerData(pid);
+    },
+    [loadPlayerData]
+  );
 
   useEffect(() => {
     let active = true;
@@ -231,14 +386,34 @@ export default function SporcuPage() {
 
   useEffect(() => {
     if (!player?.id) return;
-    return subscribeAllClubTables(
+    const pid = player.id;
+    const rep = Boolean(player.is_representative);
+    // DAR abone listesi: panelin beslendiği tablolar + satır filtreleri.
+    // Eskiden 17 tablonun HERhangi birindeki HER satır 10 sorgu atıyordu.
+    return subscribeClubTables({
       supabase,
-      () => {
-        void loadPlayerData(player.id);
+      channelName: `web-sporcu-${pid}`,
+      tables: [
+        "players",
+        { table: "dues", filter: `player_id=eq.${pid}` },
+        "tasks_assignments",
+        "trainings",
+        "prayer_sessions",
+        // Temsilci takım arkadaşlarının katılımını da gördüğü için onun
+        // aboneliği filtresiz; normal sporcu yalnız kendi satırlarını alır.
+        rep
+          ? "prayer_attendance"
+          : { table: "prayer_attendance", filter: `player_id=eq.${pid}` },
+        { table: "equipment_logs", filter: `player_id=eq.${pid}` },
+        "jersey_sets",
+        "equipment_stock",
+      ],
+      onEvents: (events) => applySporcuEvents(events, pid),
+      onReload: () => {
+        void loadPlayerData(pid);
       },
-      `web-sporcu-${player.id}`
-    );
-  }, [player?.id, loadPlayerData]);
+    });
+  }, [player?.id, player?.is_representative, applySporcuEvents, loadPlayerData]);
 
   function handleLogout() {
     try {
@@ -365,9 +540,12 @@ export default function SporcuPage() {
         >
           <div className="flex items-center gap-4 min-w-0">
             {player.photo_url ? (
-              <img
+              <SmartImage
                 src={player.photo_url}
                 alt={player.full_name}
+                width={80}
+                height={80}
+                sizes="(min-width: 640px) 80px, 64px"
                 className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover border-2 border-white/35 bg-white shrink-0 shadow-lg"
               />
             ) : (

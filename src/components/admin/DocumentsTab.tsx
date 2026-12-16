@@ -6,7 +6,7 @@
 // Tüm okuma/yazma /api/documents üzerinden (staff çerezi otomatik gider);
 // tablolarda anon erişim olmadığı için burada doğrudan supabase yazma KULLANILMAZ.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
   DOC_CATALOG,
@@ -16,6 +16,7 @@ import {
   type DocumentRequest,
   type PlayerDocument,
 } from "@/lib/documents";
+import { PlayerPicker } from "@/components/admin/PlayerPicker";
 
 interface DocumentsTabProps {
   onFeedback: (msg: string) => void;
@@ -104,8 +105,7 @@ export function DocumentsTab({ onFeedback, onLogActivity }: DocumentsTabProps) {
   const [durum, setDurum] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Yeni talep formu
-  const [sporcuAra, setSporcuAra] = useState("");
+  // Yeni talep formu (sporcuAra/filtre artık ORTAK PlayerPicker içinde)
   const [sporcuId, setSporcuId] = useState("");
   const [kategori, setKategori] = useState<string>(DOC_CATEGORIES[0].key);
   const [docSecim, setDocSecim] = useState<string[]>([...DOC_CATEGORIES[0].docKeys]);
@@ -137,18 +137,6 @@ export function DocumentsTab({ onFeedback, onLogActivity }: DocumentsTabProps) {
   useEffect(() => {
     void yukle();
   }, [yukle]);
-
-  const filtreliSporcular = useMemo(() => {
-    const q = sporcuAra.trim().toLocaleLowerCase("tr-TR");
-    const liste = q
-      ? sporcular.filter(
-          (s) =>
-            s.full_name.toLocaleLowerCase("tr-TR").includes(q) ||
-            (s.age_group || "").toLocaleLowerCase("tr-TR").includes(q)
-        )
-      : sporcular;
-    return liste.slice(0, 8);
-  }, [sporcular, sporcuAra]);
 
   const bekleyenTalepler = talepler.filter((t) => t.status === "bekliyor");
   const incelemeBekleyen = belgeler.filter((b) => b.status === "yuklendi");
@@ -223,34 +211,15 @@ export function DocumentsTab({ onFeedback, onLogActivity }: DocumentsTabProps) {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
-            <label className="k-koz text-[10px] block mb-1">Sporcu Ara</label>
-            <input
-              value={sporcuAra}
-              onChange={(e) => setSporcuAra(e.target.value)}
+            <label className="k-koz text-[10px] block mb-1">Sporcu Seç</label>
+            {/* ORTAK PlayerPicker (eski: el yazımı arama + 8'li çip listesi) */}
+            <PlayerPicker
+              players={sporcular}
+              value={sporcuId}
+              onChange={setSporcuId}
               placeholder="isim veya yaş grubu..."
-              className="k-alan font-semibold"
+              className="w-full"
             />
-            <div className="flex flex-wrap gap-1.5 mt-2">
-              {filtreliSporcular.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setSporcuId(s.id)}
-                  className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold border transition-colors cursor-pointer ${
-                    sporcuId === s.id
-                      ? "bg-[var(--brand-navy)] text-white border-[var(--brand-navy)]"
-                      : "bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--brand-navy)]"
-                  }`}
-                >
-                  {s.full_name} ({s.age_group})
-                </button>
-              ))}
-              {sporcular.length > 0 && filtreliSporcular.length === 0 ? (
-                <span className="text-[10px] font-bold text-[var(--text-muted)]">
-                  Eşleşen sporcu yok
-                </span>
-              ) : null}
-            </div>
           </div>
           <div>
             <label className="k-koz text-[10px] block mb-1">Kategori</label>

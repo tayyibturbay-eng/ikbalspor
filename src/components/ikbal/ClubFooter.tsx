@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { motion, useReducedMotion } from "framer-motion";
 import { KayitBandi } from "@/components/ikbal/Motion";
 import { SPRING } from "@/lib/motion";
@@ -82,12 +83,14 @@ export function ClubFooter() {
       </div>
 
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 pt-12 sm:pt-16 pb-8 space-y-10 sm:space-y-12">
-        <img
+        <Image
           src="/logo-square.png"
           alt=""
           aria-hidden="true"
-          decoding="async"
-          className="pointer-events-none absolute -right-8 -bottom-10 w-56 sm:w-72 opacity-[0.06] select-none rotate-[-6deg]"
+          width={288}
+          height={288}
+          sizes="(min-width: 640px) 288px, 224px"
+          className="pointer-events-none absolute -right-8 -bottom-10 w-56 sm:w-72 h-auto opacity-[0.06] select-none rotate-[-6deg]"
         />
 
         {/* Editoryal büyük logotip + azıcık daha yukarı alınmış gri konturlu alt katman */}
@@ -133,10 +136,12 @@ export function ClubFooter() {
         <div className="relative grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-8 lg:gap-10">
           <div className="lg:col-span-5 space-y-3">
             <div className="flex items-center gap-3">
-              <img
+              <Image
                 src="/logo.png"
                 alt="Çorum İkbal Spor Kulübü"
-                decoding="async"
+                width={44}
+                height={44}
+                sizes="44px"
                 className="w-11 h-11 rounded-xl bg-white p-1 object-contain border border-amber-300/40 shadow-lg"
               />
               <div>

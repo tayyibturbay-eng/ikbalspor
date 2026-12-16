@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 
 const BOLUMLER = [
   { label: "ANA SAYFA", href: "/" },
@@ -27,9 +28,12 @@ export default function NotFound() {
 
       <div className="relative z-10 w-full max-w-2xl flex flex-col items-center text-center">
         <div className="mb-6 h-24 w-24 rounded-full border-2 border-amber-400/50 bg-[#0b2545] p-2 shadow-xl shadow-black/50 flex items-center justify-center overflow-hidden">
-          <img
+          <Image
             src="/logo-square.png"
             alt="Çorum İkbal Spor Kulübü Arması"
+            width={88}
+            height={88}
+            sizes="88px"
             className="h-full w-full object-contain rounded-full"
           />
         </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Image from "next/image";
 import { motion, useReducedMotion } from "framer-motion";
 import { EASE } from "@/lib/motion";
 
@@ -22,12 +23,14 @@ export function SayfaBasligi({
   return (
     <section className="k-sahne text-white py-10 sm:py-14 px-5 sm:px-7 rounded-3xl border-b-4 border-[var(--brand-red)] shadow-lg">
       {/* Filigran arma — dekoratif */}
-      <img
+      <Image
         src="/logo-square.png"
         alt=""
         aria-hidden="true"
-        decoding="async"
-        className="pointer-events-none absolute -right-6 -bottom-12 w-52 sm:w-72 opacity-[0.07] select-none rotate-[-8deg]"
+        width={288}
+        height={288}
+        sizes="(min-width: 640px) 288px, 208px"
+        className="pointer-events-none absolute -right-6 -bottom-12 w-52 sm:w-72 h-auto opacity-[0.07] select-none rotate-[-8deg]"
       />
       {/* Yumuşak ışık gözü — dekoratif */}
       <span

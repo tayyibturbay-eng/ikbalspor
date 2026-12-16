@@ -14,6 +14,7 @@ import {
 } from "@/types/club";
 import { sendPushViaApi } from "@/lib/club-utils";
 import { useOnay } from "@/components/ui/OnayDialog";
+import { PlayerPicker } from "@/components/admin/PlayerPicker";
 import { EASE, SPRING } from "@/lib/motion";
 
 const supabase = createClient();
@@ -87,7 +88,6 @@ export function TrainingsTab({
 
   const [saving, setSaving] = useState(false);
   const [deletedIds, setDeletedIds] = useState<string[]>([]);
-  const [extraPlayerSearch, setExtraPlayerSearch] = useState("");
   const [lastWaBroadcast, setLastWaBroadcast] = useState<{
     message: string;
     targetPlayers: Player[];
@@ -647,50 +647,21 @@ export function TrainingsTab({
                   Grup Dışından Bireysel Oyuncu Ekle (Seçili:{" "}
                   {trainingForm.extra_player_ids.length})
                 </label>
-                <input
+                {/* ORTAK PlayerPicker (multiple): eski arama-kutusu + çip
+                    listesi deseni tek bileşene taşındı, davranış aynı. */}
+                <PlayerPicker
+                  multiple
+                  players={players}
+                  value={trainingForm.extra_player_ids}
+                  onChange={(ids) =>
+                    setTrainingForm({
+                      ...trainingForm,
+                      extra_player_ids: ids,
+                    })
+                  }
                   placeholder="Oyuncu ismi ara..."
-                  value={extraPlayerSearch}
-                  onChange={(e) => setExtraPlayerSearch(e.target.value)}
-                  className="k-alan w-full md:w-72 !py-1.5 text-xs"
+                  className="max-w-md"
                 />
-                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pt-1">
-                  {players
-                    .filter((p) =>
-                      p.full_name
-                        .toLowerCase()
-                        .includes(extraPlayerSearch.toLowerCase())
-                    )
-                    .slice(0, 30)
-                    .map((p) => {
-                      const selected = trainingForm.extra_player_ids.includes(
-                        p.id
-                      );
-                      return (
-                        <button
-                          type="button"
-                          key={p.id}
-                          onClick={() =>
-                            setTrainingForm({
-                              ...trainingForm,
-                              extra_player_ids: selected
-                                ? trainingForm.extra_player_ids.filter(
-                                    (id) => id !== p.id
-                                  )
-                                : [...trainingForm.extra_player_ids, p.id],
-                            })
-                          }
-                          className={`px-3 py-1 rounded-full text-xs font-bold border cursor-pointer transition ${
-                            selected
-                              ? "bg-emerald-600 text-white border-emerald-600 shadow-2xs"
-                              : "bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--brand-navy)]"
-                          }`}
-                        >
-                          {selected ? "✓ " : "+ "}
-                          {p.full_name} ({p.age_group})
-                        </button>
-                      );
-                    })}
-                </div>
               </div>
 
               <motion.button

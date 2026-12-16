@@ -13,6 +13,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { Player } from "@/types/club";
 import { EASE, SPRING } from "@/lib/motion";
+import SmartImage from "@/components/ui/SmartImage";
 import {
   KART_MOTTOLARI,
   KUME_ETIKET,
@@ -996,9 +997,12 @@ export function PlayerCardSection({
 
           <div className="relative z-10 flex flex-col items-center text-center space-y-2 py-1">
             {player.photo_url ? (
-              <img
+              <SmartImage
                 src={player.photo_url}
                 alt={player.full_name}
+                width={96}
+                height={96}
+                sizes="96px"
                 className="w-24 h-24 rounded-2xl object-cover border-2 border-white shadow-lg bg-slate-900"
               />
             ) : (

@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { subscribeClubLiveUpdates } from "@/lib/realtime-club";
 import { AGE_GROUPS, Player } from "@/types/club";
 import { useOnay } from "@/components/ui/OnayDialog";
+import { PlayerPicker } from "@/components/admin/PlayerPicker";
 
 const supabase = createClient();
 
@@ -1305,17 +1306,15 @@ export function InventoryManager({
             <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
               Sporcu *
             </label>
-            <select
+            {/* ORTAK PlayerPicker (yaş grubu filtresi üstteki seçicide kaldı;
+                STOK/katalog akışı aynen korunur) */}
+            <PlayerPicker
+              players={filteredPlayers}
               value={selectedPlayerId}
-              onChange={(e) => setSelectedPlayerId(e.target.value)}
-              className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-2.5 text-xs sm:text-sm font-bold text-[var(--text-primary)] min-h-[42px]"
-            >
-              {filteredPlayers.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.full_name} ({p.age_group})
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedPlayerId}
+              placeholder="Sporcu ismi ara..."
+              className="w-full"
+            />
           </div>
 
           {panelTab === "forma" ? (

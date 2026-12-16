@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import { AGE_GROUPS, POSITIONS, Player, UserRole } from "@/types/club";
@@ -28,6 +28,8 @@ interface PlayersTabProps {
   onFeedback: (msg: string) => void;
   onLogActivity: (action: string, details: string) => Promise<void>;
   onRefreshPlayers: () => Promise<void>;
+  /** URL'deki ?sporcu=<id> derin bağlantısı: bulunca arama kutusuna yazar. */
+  initialPlayerId?: string;
 }
 
 export function PlayersTab({
@@ -37,12 +39,24 @@ export function PlayersTab({
   onFeedback,
   onLogActivity,
   onRefreshPlayers,
+  initialPlayerId,
 }: PlayersTabProps) {
   const { onay } = useOnay();
   const azaltilmis = useReducedMotion();
 
   const [addPlayerTabOpen, setAddPlayerTabOpen] = useState(false);
   const [playerSearch, setPlayerSearch] = useState("");
+  // ?sporcu=<id> derin bağlantısı: sporcu listede bulunur bulunmaz adı aramaya
+  // yazılır (tek seferlik; kullanıcının sonraki aramasına dokunulmaz).
+  const derinBaglantiUygulandi = useRef(false);
+  useEffect(() => {
+    if (derinBaglantiUygulandi.current || !initialPlayerId) return;
+    const hedef = players.find((p) => p.id === initialPlayerId);
+    if (hedef) {
+      setPlayerSearch(hedef.full_name);
+      derinBaglantiUygulandi.current = true;
+    }
+  }, [initialPlayerId, players]);
   const [selectedGroupFilter, setSelectedGroupFilter] = useState<string>("Tümü");
   const [pointStep, setPointStep] = useState<number>(5);
   const [addingPlayer, setAddingPlayer] = useState(false);

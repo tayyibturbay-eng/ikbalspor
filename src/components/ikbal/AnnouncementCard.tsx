@@ -2,21 +2,14 @@
 
 import { motion, useReducedMotion } from "framer-motion";
 import { KART_HOVER, SPRING } from "@/lib/motion";
+import SmartImage from "@/components/ui/SmartImage";
 
-export interface AnnouncementItem {
-  id: string;
-  title?: string | null;
-  body?: string | null;
-  message_text?: string | null;
-  message?: string | null;
-  age_group?: string | null;
-  target_group?: string | null;
-  sender_name?: string | null;
-  image_url?: string | null;
-  photo_url?: string | null;
-  imageUrl?: string | null;
-  created_at?: string | null;
-}
+import type { AnnouncementItem } from "@/lib/announcements";
+
+// Tip eskiden burada tanımlıydı; RSC veri katmanının da (sunucu tarafı)
+// kullanması için src/lib/announcements.ts'e taşındı. Mevcut import
+// yolları bozulmasın diye yeniden dışa aktarılıyor.
+export type { AnnouncementItem };
 
 interface AnnouncementCardProps {
   announcement: AnnouncementItem;
@@ -144,9 +137,12 @@ export function AnnouncementCard({
         className="flex items-center gap-3.5 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-3.5 transition hover:border-[var(--brand-red)]/50"
       >
         <div className="shrink-0 w-14 h-14 rounded-2xl overflow-hidden bg-[var(--brand-red)] border-2 border-[var(--brand-red)] shadow-xs">
-          <img
+          <SmartImage
             src={imgSrc}
             alt={cleanedTitle || groupLabel}
+            width={56}
+            height={56}
+            sizes="56px"
             onError={(e) => {
               const target = e.currentTarget;
               if (!target.src.endsWith("/icon.png")) {
@@ -187,9 +183,12 @@ export function AnnouncementCard({
       className="k-artik k-kart p-4 sm:p-5 flex items-start gap-4"
     >
       <div className="shrink-0 w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden bg-[var(--brand-red)] border-2 border-[var(--brand-red)] shadow-xs">
-        <img
+        <SmartImage
           src={imgSrc}
           alt={cleanedTitle || groupLabel}
+          width={80}
+          height={80}
+          sizes="(min-width: 640px) 80px, 64px"
           onError={(e) => {
             const target = e.currentTarget;
             if (!target.src.endsWith("/icon.png")) {

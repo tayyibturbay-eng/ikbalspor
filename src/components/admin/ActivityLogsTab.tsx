@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import { ActivityLog } from "@/types/club";
 import { SPRING } from "@/lib/motion";
+import { useOnay } from "@/components/ui/OnayDialog";
 
 const supabase = createClient();
 
@@ -14,6 +15,7 @@ interface ActivityLogsTabProps {
 }
 
 export function ActivityLogsTab({ logs, onLogsChange }: ActivityLogsTabProps) {
+  const { onay } = useOnay();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkDeleting, setBulkDeleting] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<string>("");
@@ -33,6 +35,13 @@ export function ActivityLogsTab({ logs, onLogsChange }: ActivityLogsTabProps) {
   };
 
   async function handleDeleteSingle(id: string) {
+    // Yıkıcı işlem: OnaySaglayıcı (useOnay) deseni — PlayersTab örneği.
+    const tamam = await onay(
+      "Bu işlem kaydı kalıcı olarak silinsin mi? Denetim geçmişi geri alınamaz.",
+      { baslik: "Kaydı Sil", olumluMetin: "Evet, Sil" }
+    );
+    if (!tamam) return;
+
     setFeedback("");
     const snapshot = logs;
     const updated = logs.filter((l) => l.id !== id);
@@ -50,6 +59,19 @@ export function ActivityLogsTab({ logs, onLogsChange }: ActivityLogsTabProps) {
 
   async function handleDeleteBatch(ids: string[], modeLabel: string) {
     if (ids.length === 0) return;
+
+    // Toplu/tümünü silme de onaya bağlandı (useOnay deseni).
+    const tamam = await onay(
+      modeLabel === "Tüm İşlemler"
+        ? `Tüm işlem kayıtları (${ids.length} kayıt) kalıcı olarak silinecek. Denetim geçmişi kaybolur. Onaylıyor musunuz?`
+        : `${ids.length} seçili işlem kaydı kalıcı olarak silinecek. Onaylıyor musunuz?`,
+      {
+        baslik: modeLabel === "Tüm İşlemler" ? "Tümünü Temizle" : "Seçilenleri Sil",
+        olumluMetin: `Evet, ${ids.length} kaydı sil`,
+      }
+    );
+    if (!tamam) return;
+
     setFeedback("");
     const snapshot = logs;
     const updated = logs.filter((l) => !ids.includes(l.id));

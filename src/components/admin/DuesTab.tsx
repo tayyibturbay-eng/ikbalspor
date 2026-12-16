@@ -1,11 +1,19 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import { AGE_GROUPS, Due, Player } from "@/types/club";
 import { EASE, SPRING } from "@/lib/motion";
 import { aidatDonemEtiketi, simdininDonemi } from "@/lib/aidat";
+import { useOnay } from "@/components/ui/OnayDialog";
+import { PlayerPicker } from "@/components/admin/PlayerPicker";
 
 const supabase = createClient();
 
@@ -29,6 +37,8 @@ interface DuesTabProps {
   onFeedback?: (msg: string) => void;
   onLogActivity?: (action: string, details: string) => Promise<void> | void;
   onRefreshDues?: () => Promise<void> | void;
+  /** URL'deki ?sporcu=<id> derin bağlantısı: ödeme hedefini ön-seçer. */
+  initialPlayerId?: string;
 }
 
 type DueRecordExt = Due & {
@@ -89,7 +99,9 @@ export function DuesTab({
   onFeedback,
   onLogActivity,
   onRefreshDues,
+  initialPlayerId,
 }: DuesTabProps) {
+  const { onay } = useOnay();
   const azaltilmis = useReducedMotion();
 
   const [selectedMonth, setSelectedMonth] = useState<string>(() =>
@@ -109,6 +121,8 @@ export function DuesTab({
   const [note, setNote] = useState<string>("");
   const [savingPayment, setSavingPayment] = useState<boolean>(false);
   const [deletingMonth, setDeletingMonth] = useState<boolean>(false);
+  const [bulkMarking, setBulkMarking] = useState<boolean>(false);
+  const derinBaglantiUygulandi = useRef(false);
 
   const [reminderGroup, setReminderGroup] = useState<string>("Tümü");
   const [reminderText, setReminderText] = useState<string>(
@@ -127,6 +141,16 @@ export function DuesTab({
       setSelectedPlayerId(players[0].id);
     }
   }, [players, selectedPlayerId]);
+
+  // ?sporcu=<id> derin bağlantısı: ödeme hedefini bir kez ön-seçer (kadro
+  // yüklemesi gecikebileceği için players geldikçe denenir, tek sefer uygulanır).
+  useEffect(() => {
+    if (derinBaglantiUygulandi.current || !initialPlayerId) return;
+    if (players.some((p) => p.id === initialPlayerId)) {
+      setSelectedPlayerId(initialPlayerId);
+      derinBaglantiUygulandi.current = true;
+    }
+  }, [initialPlayerId, players]);
 
   const availableMonths = useMemo(() => {
     const nowYm = simdininDonemi();
@@ -229,7 +253,8 @@ export function DuesTab({
       effectiveDate: string,
       customNote?: string
     ) => {
-      if (!pid || !numAmount || numAmount <= 0 || savingPayment) return;
+      // true = ödeme kaydı oluştu (toplu işaretleme sayacı bunu kullanır).
+      if (!pid || !numAmount || numAmount <= 0 || savingPayment) return false;
       const targetMonth = effectiveDate.slice(0, 7) || selectedMonth;
       const hedefEtiket = aidatDonemEtiketi(targetMonth);
       const ciftUyari = `Bu sporcunun ${hedefEtiket} döneminde zaten ödenmiş aidatı var.`;
@@ -246,7 +271,7 @@ export function DuesTab({
       );
       if (mevcutOdeme) {
         onFeedback?.(ciftUyari);
-        return;
+        return false;
       }
 
       const cleanNote = (customNote || "").trim() || `${hedefEtiket} aidatı`;
@@ -283,7 +308,7 @@ export function DuesTab({
                 ? ciftUyari
                 : "Ödeme kaydedilemedi: " + error.message
             );
-            return;
+            return false;
           }
           if (data && setDues) {
             setDues((prev) => [data as Due, ...prev]);
@@ -297,6 +322,7 @@ export function DuesTab({
 
         setNote("");
         await onRefreshDues?.();
+        return true;
       } finally {
         setSavingPayment(false);
       }
@@ -322,6 +348,13 @@ export function DuesTab({
       onFeedback?.(`${seciliEtiket} ayına ait silinecek aidat kaydı bulunamadı.`);
       return;
     }
+
+    // Yıkıcı işlem: tahsilat geçmişi silinmeden önce onay sorulur (useOnay).
+    const tamam = await onay(
+      `${seciliEtiket} dönemine ait ${targetRecords.length} aidat kaydı kalıcı olarak silinecek. Ödeme geçmişi kaybolur. Onaylıyor musunuz?`,
+      { baslik: "Dönem Kayıtlarını Sil", olumluMetin: "Evet, Tümünü Sil" }
+    );
+    if (!tamam) return;
 
     setDeletingMonth(true);
     try {
@@ -440,6 +473,127 @@ export function DuesTab({
 
   const defaultPayAmount = Math.max(1, Number(amount || monthlyFee || 500) || 500);
 
+  /**
+   * Kadro/grup bazlı TOPLU "Ödendi" işaretleme: her sporcu için mevcut
+   * recordPaymentForPlayer döngüyle çağrılır — çift-ödeme kilidi (:235-250)
+   * ve sunucudaki dues_tek_aidat_odeyen indeksi aynen korunur.
+   */
+  async function handleBulkMarkGroupPaid(
+    groupName: string,
+    groupList: Player[]
+  ) {
+    if (bulkMarking || savingPayment) return;
+    const hedefler = groupList.filter((p) => !isPlayerPaidForSelectedMonth(p));
+    const etiket = aidatDonemEtiketi(selectedMonth);
+    if (hedefler.length === 0) {
+      onFeedback?.(`${groupName} grubunda ${etiket} dönemi için bekleyen aidat yok.`);
+      return;
+    }
+
+    const tamam = await onay(
+      `${groupName} grubundaki ${hedefler.length} sporcunun ${etiket} aidatı varsayılan tutar (${defaultPayAmount} TL) üzerinden "Ödendi" olarak işaretlenecek. Ödemesi zaten olanlar atlanır. Devam edilsin mi?`,
+      {
+        baslik: "Toplu Ödeme İşaretleme",
+        olumluMetin: `Evet, ${hedefler.length} kişiyi işaretle`,
+      }
+    );
+    if (!tamam) return;
+
+    setBulkMarking(true);
+    let kaydedilen = 0;
+    try {
+      for (const p of hedefler) {
+        // Sıra beklenir: tek tek kayıt, onay + tekilleştirme güvenliği için.
+        // eslint-disable-next-line no-await-in-loop
+        const ok = await recordPaymentForPlayer(
+          p.id,
+          defaultPayAmount,
+          paymentDate || `${selectedMonth}-01`
+        );
+        if (ok) kaydedilen += 1;
+      }
+    } finally {
+      setBulkMarking(false);
+    }
+    onFeedback?.(
+      kaydedilen === hedefler.length
+        ? `${groupName}: ${kaydedilen} sporcunun ${etiket} aidatı ödendi olarak işaretlendi.`
+        : `${groupName}: ${kaydedilen}/${hedefler.length} kayıt oluştu (ödenmişleri atlandı).`
+    );
+  }
+
+  const odemeyenSporcular = useMemo(
+    () => players.filter((p) => !isPlayerPaidForSelectedMonth(p)),
+    [players, isPlayerPaidForSelectedMonth]
+  );
+
+  function csvAlan(v: unknown): string {
+    return `"${String(v ?? "").replace(/"/g, '""')}"`;
+  }
+
+  /** Ödemeyenler listesi → CSV indirme (BOM: Excel Türkçe karakter düzgün açsın). */
+  function handleExportUnpaidCsv() {
+    if (odemeyenSporcular.length === 0) {
+      onFeedback?.(`${seciliEtiket} döneminde ödemesi bekleyen sporcu yok.`);
+      return;
+    }
+    const satirlar = [
+      ["Ad Soyad", "Yaş Grubu", "Sporcu Kodu", "Veli Telefonu", "Dönem"]
+        .map(csvAlan)
+        .join(";"),
+      ...odemeyenSporcular.map((p) =>
+        [
+          p.full_name,
+          p.age_group || "",
+          p.player_code || "",
+          p.parent_phone || "",
+          seciliEtiket,
+        ]
+          .map(csvAlan)
+          .join(";")
+      ),
+    ];
+    // U+FEFF BOM: Excel Türkçe karakterleri doğru açsın.
+    const bom = String.fromCharCode(0xfeff);
+    const blob = new Blob([bom + satirlar.join("\r\n")], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `ikbal-aidat-odemeyenler-${selectedMonth}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    onFeedback?.(
+      `${seciliEtiket}: ${odemeyenSporcular.length} ödemeyen sporcunun listesi CSV olarak indirildi.`
+    );
+  }
+
+  /** Ödemeyenler listesi → WhatsApp'a yapıştırılacak metni panoya kopyala. */
+  async function handleCopyUnpaidWhatsappText() {
+    if (odemeyenSporcular.length === 0) {
+      onFeedback?.(`${seciliEtiket} döneminde ödemesi bekleyen sporcu yok.`);
+      return;
+    }
+    const metin = [
+      `Çorum İkbal Spor — ${seciliEtiket} Aidat Takibi`,
+      `Ödemesi bekleyen sporcular (${odemeyenSporcular.length}):`,
+      ...odemeyenSporcular.map(
+        (p, i) => `${i + 1}. ${p.full_name}${p.age_group ? ` (${p.age_group})` : ""}`
+      ),
+    ].join("\n");
+    try {
+      await navigator.clipboard.writeText(metin);
+      onFeedback?.(
+        `${odemeyenSporcular.length} kişilik ödemeyenler listesi kopyalandı — WhatsApp'a yapıştırabilirsiniz.`
+      );
+    } catch {
+      onFeedback?.("Panoya kopyalanamadı (tarayıcı izni gerekli).");
+    }
+  }
+
   return (
     <div className="flex flex-col space-y-6 text-[var(--text-primary)] tabular-nums min-w-0">
       <div className="order-1 k-artik p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
@@ -507,18 +661,15 @@ export function DuesTab({
           </h3>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <select
-            value={selectedPlayerId || players[0]?.id || ""}
-            onChange={(e) => setSelectedPlayerId(e.target.value)}
-            className="k-alan font-bold min-h-[42px]"
-          >
-            {players.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.full_name} ({p.age_group})
-              </option>
-            ))}
-          </select>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 items-start gap-3">
+          {/* ORTAK PlayerPicker (eski: tüm kadroyu listeleyen <select>) */}
+          <PlayerPicker
+            players={players}
+            value={selectedPlayerId}
+            onChange={setSelectedPlayerId}
+            placeholder="Ödeme hedefi sporcu ara..."
+            className="w-full"
+          />
 
           <input
             type="number"
@@ -609,18 +760,37 @@ export function DuesTab({
           ))}
         </div>
 
-        {groupedPlayers.map(([groupName, groupList]) => (
+        {groupedPlayers.map(([groupName, groupList]) => {
+          const bekleyenInGroup = groupList.filter(
+            (p) => !isPlayerPaidForSelectedMonth(p)
+          ).length;
+          return (
           <section
             key={groupName}
             className="k-artik p-4 sm:p-5 space-y-3 min-w-0"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="k-posta text-base sm:text-lg text-[var(--text-primary)]">
                 {groupName} ({seciliEtiket})
               </h3>
-              <span className="k-etiket k-etiket--lacivert shrink-0">
-                {groupList.length} Sporcu
-              </span>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <span className="k-etiket k-etiket--lacivert">
+                  {groupList.length} Sporcu
+                </span>
+                {/* TOPLU İŞARETLEME: tek tek kayıt yerine grup bazlı "Ödendi" */}
+                {bekleyenInGroup > 0 && (
+                  <button
+                    type="button"
+                    disabled={bulkMarking || savingPayment}
+                    onClick={() => void handleBulkMarkGroupPaid(groupName, groupList)}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer transition disabled:opacity-50"
+                  >
+                    {bulkMarking
+                      ? "İşleniyor..."
+                      : `Toplu Ödendi Yap (${bekleyenInGroup})`}
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="divide-y divide-[var(--border-subtle)]">
@@ -671,7 +841,35 @@ export function DuesTab({
               })}
             </div>
           </section>
-        ))}
+          );
+        })}
+
+        {/* Ödemeyenler dışa aktarma: CSV indirme + WhatsApp metni kopyalama */}
+        <div className="k-artik px-4 py-3 flex flex-wrap items-center justify-between gap-2 min-w-0">
+          <span className="text-xs font-bold text-[var(--text-secondary)]">
+            {seciliEtiket} döneminde ödemesi bekleyen{" "}
+            <span className="font-black text-[var(--text-primary)]">
+              {odemeyenSporcular.length}
+            </span>{" "}
+            sporcu var.
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportUnpaidCsv}
+              className="k-buton k-buton--lacivert !py-1.5 !px-3.5 !text-xs"
+            >
+              Ödemeyenler CSV İndir
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCopyUnpaidWhatsappText()}
+              className="k-buton !bg-emerald-600 hover:!bg-emerald-700 !text-white !py-1.5 !px-3.5 !text-xs"
+            >
+              WhatsApp Metni Kopyala
+            </button>
+          </div>
+        </div>
       </div>
 
       <form

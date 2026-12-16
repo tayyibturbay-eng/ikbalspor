@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { isDateInCurrentWeek } from "@/lib/club-utils";
 import { ikbalMacMi } from "@/lib/ikbal-mac";
 import { Player, TaskAssignment } from "@/types/club";
+import { PlayerPicker } from "@/components/admin/PlayerPicker";
 import { EASE, SPRING } from "@/lib/motion";
 
 /** Corumfit "maç" yazar; "mac"/"match"/boş (eski) yazımlar da maç sayılır. */
@@ -124,6 +125,8 @@ export function MatchResultsTab({
   );
   const [homeGoalsInput, setHomeGoalsInput] = useState<string>("0");
   const [awayGoalsInput, setAwayGoalsInput] = useState<string>("0");
+  // Kadro dışı eklenen oyuncular artık ORTAK PlayerPicker ile seçiliyor
+  // (eski: el yazımı extraSearchQuery + 6 satırlık arama listesi).
   const [extraSquadIds, setExtraSquadIds] = useState<string[]>([]);
   const [selectedScorerId, setSelectedScorerId] = useState<string>("");
   const [scorerGoalCountInput, setScorerGoalCountInput] = useState<string>("1");
@@ -134,7 +137,6 @@ export function MatchResultsTab({
   const [saving, setSaving] = useState(false);
 
   const [showExtraSearch, setShowExtraSearch] = useState(false);
-  const [extraSearchQuery, setExtraSearchQuery] = useState("");
 
   const activeMatch =
     visibleMatches.find((m) => m.id === selectedMatchId) ||
@@ -227,32 +229,19 @@ export function MatchResultsTab({
       : matchPlayers[0].id;
   }, [matchPlayers, selectedScorerId]);
 
-  const searchedOutsidePlayers = useMemo(() => {
-    const q = extraSearchQuery.trim().toLocaleLowerCase("tr-TR");
-    const currentIds = new Set(matchPlayers.map((p) => p.id));
-    const candidates = players.filter((p) => !currentIds.has(p.id));
-
-    if (!q) return candidates.slice(0, 6);
-    return candidates
-      .filter(
-        (p) =>
-          p.full_name.toLocaleLowerCase("tr-TR").includes(q) ||
-          (p.age_group || "").toLocaleLowerCase("tr-TR").includes(q)
-      )
-      .slice(0, 6);
-  }, [players, matchPlayers, extraSearchQuery]);
-
   function handleSelectMatch(matchId: string) {
     setSelectedMatchId(matchId);
     setExtraSquadIds([]);
     setShowExtraSearch(false);
-    setExtraSearchQuery("");
   }
 
-  function handlePickExtraPlayer(p: Player) {
-    setExtraSquadIds((prev) => (prev.includes(p.id) ? prev : [...prev, p.id]));
-    setSelectedScorerId(p.id);
-    setExtraSearchQuery("");
+  /** PlayerPicker'ın kadro-dışı seçimi: sporcuyu kadroya ekler + golcü yapar. */
+  function handlePickExtraPlayer(playerId: string) {
+    if (!playerId) return;
+    setExtraSquadIds((prev) =>
+      prev.includes(playerId) ? prev : [...prev, playerId]
+    );
+    setSelectedScorerId(playerId);
     setShowExtraSearch(false);
   }
 
@@ -639,19 +628,16 @@ export function MatchResultsTab({
       </div>
 
       <div className="rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-3.5 sm:p-4 space-y-3">
-        <div className="flex flex-col sm:flex-row gap-2">
-          <select
-            disabled={formLocked}
+        <div className="flex flex-col sm:flex-row gap-2 items-start">
+          {/* ORTAK PlayerPicker: eski kadro <select>'i yerine aranabilir seçim */}
+          <PlayerPicker
+            players={matchPlayers}
             value={effectiveScorerId}
-            onChange={(e) => setSelectedScorerId(e.target.value)}
-            className="flex-1 k-alan font-bold min-h-[40px] text-xs sm:text-sm disabled:opacity-60"
-          >
-            {matchPlayers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.full_name} ({p.age_group})
-              </option>
-            ))}
-          </select>
+            onChange={setSelectedScorerId}
+            disabled={formLocked}
+            placeholder="Golcü ara..."
+            className="flex-1 min-w-0 w-full"
+          />
 
           <div className="flex gap-2">
             <input
@@ -704,37 +690,20 @@ export function MatchResultsTab({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.2, ease: EASE.yumusak }}
-              className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-2.5 space-y-2"
+              className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-2.5"
             >
-              <input
-                type="text"
-                value={extraSearchQuery}
-                onChange={(e) => setExtraSearchQuery(e.target.value)}
+              {/* ORTAK PlayerPicker: kadro dışı oyuncu araması (eski: özel
+                  6 satırlık arama listesi + "Seç" butonları) */}
+              <PlayerPicker
+                players={players}
+                value=""
+                onChange={handlePickExtraPlayer}
+                excludeIds={matchPlayers.map((p) => p.id)}
                 placeholder="Oyuncu veya yaş grubu ara..."
-                className="k-alan min-h-[38px] text-xs"
+                autoFocus
+                disabled={formLocked}
+                className="w-full"
               />
-              <div className="max-h-36 overflow-y-auto divide-y divide-[var(--border-subtle)]">
-                {searchedOutsidePlayers.map((p) => (
-                  <div
-                    key={p.id}
-                    className="py-1.5 flex items-center justify-between gap-2 text-xs"
-                  >
-                    <span className="font-bold truncate">
-                      {p.full_name}{" "}
-                      <span className="text-[var(--text-muted)]">
-                        ({p.age_group})
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handlePickExtraPlayer(p)}
-                      className="k-buton k-buton--kirmizi min-h-[30px] !py-0.5 !px-2.5 !text-[11px] shrink-0"
-                    >
-                      Seç
-                    </button>
-                  </div>
-                ))}
-              </div>
             </motion.div>
           )}
         </AnimatePresence>
