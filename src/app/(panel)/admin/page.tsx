@@ -39,81 +39,80 @@ import { OnaySaglayici } from "@/components/ui/OnayDialog";
  * uyumlu bir iskelet gösterilir. (Login ekranı ilk izlenim olduğu için statik kaldı.)
  */
 const tabYukleyici = () => <TabYukleniyorIskeleti />;
-const dinamikSecenekler = { ssr: false, loading: tabYukleyici } as const;
 
 const PlayersTab = dynamic(
   () => import("@/components/admin/PlayersTab").then((m) => ({ default: m.PlayersTab })),
-  dinamikSecenekler
+  { ssr: false, loading: tabYukleyici }
 );
 const RequestsTab = dynamic(
   () => import("@/components/admin/RequestsTab").then((m) => ({ default: m.RequestsTab })),
-  dinamikSecenekler
+  { ssr: false, loading: tabYukleyici }
 );
 const TrainingsTab = dynamic(
   () => import("@/components/admin/TrainingsTab").then((m) => ({ default: m.TrainingsTab })),
-  dinamikSecenekler
+  { ssr: false, loading: tabYukleyici }
 );
 const DuesTab = dynamic(
   () => import("@/components/admin/DuesTab").then((m) => ({ default: m.DuesTab })),
-  dinamikSecenekler
+  { ssr: false, loading: tabYukleyici }
 );
 const InventoryManager = dynamic(
   () =>
     import("@/components/admin/inventory/InventoryManager").then((m) => ({
       default: m.InventoryManager,
     })),
-  dinamikSecenekler
+  { ssr: false, loading: tabYukleyici }
 );
 const TasksTab = dynamic(
   () => import("@/components/admin/TasksTab").then((m) => ({ default: m.TasksTab })),
-  dinamikSecenekler
+  { ssr: false, loading: tabYukleyici }
 );
 const MatchResultsTab = dynamic(
   () =>
     import("@/components/admin/MatchResultsTab").then((m) => ({
       default: m.MatchResultsTab,
     })),
-  dinamikSecenekler
+  { ssr: false, loading: tabYukleyici }
 );
 const NotificationsTab = dynamic(
   () =>
     import("@/components/admin/NotificationsTab").then((m) => ({
       default: m.NotificationsTab,
     })),
-  dinamikSecenekler
+  { ssr: false, loading: tabYukleyici }
 );
 const MediaTab = dynamic(
   () => import("@/components/admin/MediaTab").then((m) => ({ default: m.MediaTab })),
-  dinamikSecenekler
+  { ssr: false, loading: tabYukleyici }
 );
 const QrAttendanceTab = dynamic(
   () =>
     import("@/components/admin/QrAttendanceTab").then((m) => ({
       default: m.QrAttendanceTab,
     })),
-  dinamikSecenekler
+  { ssr: false, loading: tabYukleyici }
 );
 const CoachesTab = dynamic(
   () => import("@/components/admin/CoachesTab").then((m) => ({ default: m.CoachesTab })),
-  dinamikSecenekler
+  { ssr: false, loading: tabYukleyici }
 );
 const SponsorsTab = dynamic(
   () => import("@/components/admin/SponsorsTab").then((m) => ({ default: m.SponsorsTab })),
-  dinamikSecenekler
+  { ssr: false, loading: tabYukleyici }
 );
 const DocumentsTab = dynamic(
   () =>
     import("@/components/admin/DocumentsTab").then((m) => ({
       default: m.DocumentsTab,
     })),
-  dinamikSecenekler
+  { ssr: false, loading: tabYukleyici }
 );
 const ActivityLogsTab = dynamic(
   () =>
     import("@/components/admin/ActivityLogsTab").then((m) => ({
       default: m.ActivityLogsTab,
     })),
-  dinamikSecenekler
+  { ssr: false, loading: tabYukleyici }
 );
 
 const supabase = createClient();
