@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/auto-notify",
+      "schedule": "0 17 * * *"
+    }
+  ]
+}
