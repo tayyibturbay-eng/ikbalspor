@@ -365,6 +365,46 @@ export default function FiksturView({
     r.team.toLocaleLowerCase("tr-TR").includes("ikbal")
   );
 
+  // SEKME YAPISI — puan durumu artık listenin altında değil, üçüncü sekme:
+  // "Program | Sonuçlar | Puan Durumu". Varsayılan: yaklaşan maç varsa Program,
+  // yoksa (varsa) Puan Durumu; kullanıcı seçimi her zaman önceliklidir.
+  // (İki uç birlikte: mobil PlayerFixturesScreen de aynı "Maçlar | Puan Durumu"
+  // segmentini kullanır.)
+  const [sekme, setSekme] = useState<"program" | "sonuclar" | "puan" | null>(
+    null
+  );
+
+  // Skorlu/skosuz ayrımı: skor çözümü aşağıdaki satır kartıyla birebir aynı
+  // (önce match_results, yoksa görevin kendi skor kolonları).
+  const { programMaclari, sonucMaclari } = useMemo(() => {
+    const program: FixtureRow[] = [];
+    const sonuc: FixtureRow[] = [];
+    for (const m of filteredMatches) {
+      const sc = scoresMap[m.id];
+      const hg = sc?.home_goals ?? m.home_goals;
+      const ag = sc?.away_goals ?? m.away_goals;
+      (hg !== null && hg !== undefined && ag !== null && ag !== undefined
+        ? sonuc
+        : program
+      ).push(m);
+    }
+    // Sonuçlar en yeniden eskiye; program zaten tarih artan sırada gelir.
+    sonuc.sort((a, b) =>
+      String(b.event_date || "").localeCompare(String(a.event_date || ""))
+    );
+    return { programMaclari: program, sonucMaclari: sonuc };
+  }, [filteredMatches, scoresMap]);
+
+  const aktifSekme: "program" | "sonuclar" | "puan" =
+    sekme ??
+    (programMaclari.length > 0
+      ? "program"
+      : puanSatirlari.length > 0
+        ? "puan"
+        : "sonuclar");
+  const listelenenMaclar =
+    aktifSekme === "sonuclar" ? sonucMaclari : programMaclari;
+
   return (
     <div className="bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors tabular-nums space-y-8">
       <SayfaBasligi
@@ -400,15 +440,65 @@ export default function FiksturView({
             })}
           </div>
 
-          {loading ? (
+          {/* Görünüm segmenti: puan durumu listenin altına gömülmez, tek
+              dokunuşla erişilen üçüncü sekmedir. */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: "program", label: "Program", n: programMaclari.length },
+                { id: "sonuclar", label: "Sonuçlar", n: sonucMaclari.length },
+                { id: "puan", label: "Puan Durumu", n: puanSatirlari.length },
+              ] as const
+            ).map((t) => {
+              const aktif = aktifSekme === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setSekme(t.id)}
+                  aria-pressed={aktif}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
+                    aktif
+                      ? "bg-[var(--brand-navy)] text-white"
+                      : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:border-[var(--brand-navy)]"
+                  }`}
+                >
+                  {t.label}
+                  <span
+                    className={`ml-1.5 text-[10px] font-black ${
+                      aktif ? "text-amber-200" : "text-[var(--text-muted)]"
+                    }`}
+                  >
+                    {t.n}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {aktifSekme === "puan" ? (
+            <p className="text-[11px] font-semibold text-[var(--text-muted)]">
+              Lig sıralaması aşağıdaki tabloda • grup ve lig seçimi tabloda.
+            </p>
+          ) : (
+            <p className="text-[11px] font-semibold text-[var(--text-muted)]">
+              {aktifSekme === "program"
+                ? "Yaklaşan ve oynanmamış müsabakalar."
+                : "Tamamlanan müsabakalar (en yeniden eskiye)."}
+            </p>
+          )}
+
+          {aktifSekme === "puan" ? null : loading ? (
             <div className="space-y-3">
               {[1, 2, 3].map((n) => (
                 <Iskelet key={n} className="h-16 w-full" radius={16} />
               ))}
             </div>
-          ) : filteredMatches.length === 0 ? (
+          ) : listelenenMaclar.length === 0 ? (
             <div className="rounded-2xl bg-[var(--bg-subtle)] border border-dashed border-[var(--border-strong)] p-8 text-center text-xs sm:text-sm font-bold text-[var(--text-secondary)]">
-              Seçili filtre için maç kaydı bulunmuyor.
+              {aktifSekme === "sonuclar"
+                ? "Seçili filtre için oynanmış maç kaydı bulunmuyor."
+                : "Seçili filtre için yaklaşan maç kaydı bulunmuyor."}
             </div>
           ) : (
             <div>
@@ -423,7 +513,7 @@ export default function FiksturView({
               </div>
 
               <div className="divide-y divide-[var(--border-subtle)]">
-                {filteredMatches.map((m, idx) => {
+                {listelenenMaclar.map((m, idx) => {
                   const { home, away } = parseMatchSides(m);
                   const sc = scoresMap[m.id];
 
@@ -504,7 +594,7 @@ export default function FiksturView({
           )}
         </section>
 
-        {puanSatirlari.length > 0 ? (
+        {aktifSekme === "puan" && puanSatirlari.length > 0 ? (
           <section className="k-artik p-5 sm:p-7 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -568,11 +658,30 @@ export default function FiksturView({
               </div>
             ) : null}
 
+            {/*
+              HİZALAMA: table-fixed + colgroup ile kolon genişlikleri sabit;
+              takım sola, sayısal kolonlar (O G B M A.Gol Y.Gol AV P) sağa
+              hizalı, rozet kolonu ortalanmış. k-sayi → font-variant-numeric:
+              tabular-nums (sayılar aynı genişlikte, kolonlar kaymaz).
+            */}
             <div className="max-h-[32rem] overflow-auto -mx-1 px-1">
-              <table className="w-full min-w-[560px] border-separate border-spacing-0">
+              <table className="w-full min-w-[620px] table-fixed border-separate border-spacing-0">
+                <colgroup>
+                  <col className="w-9" />
+                  <col />
+                  <col className="w-10" />
+                  <col className="w-10" />
+                  <col className="w-10" />
+                  <col className="w-10" />
+                  <col className="w-12" />
+                  <col className="w-12" />
+                  <col className="w-12" />
+                  <col className="w-11" />
+                  <col className="w-20" />
+                </colgroup>
                 <thead>
                   <tr className="k-koz text-[9px] !text-[var(--text-muted)]">
-                    <th className="sticky top-0 z-10 text-left font-extrabold py-2 px-2 w-8 bg-[var(--bg-surface)] border-b border-[var(--border-strong)]">
+                    <th className="sticky top-0 z-10 text-center font-extrabold py-2 px-2 bg-[var(--bg-surface)] border-b border-[var(--border-strong)]">
                       #
                     </th>
                     <th className="sticky top-0 z-10 text-left font-extrabold py-2 px-2 bg-[var(--bg-surface)] border-b border-[var(--border-strong)]">
@@ -581,44 +690,45 @@ export default function FiksturView({
                     {["O", "G", "B", "M", "A.Gol", "Y.Gol", "AV", "P"].map((k) => (
                       <th
                         key={k}
-                        className={`sticky top-0 z-10 text-center font-extrabold py-2 px-2 bg-[var(--bg-surface)] border-b border-[var(--border-strong)] ${
-                          k === "P" ? "w-10" : "w-9"
-                        }`}
+                        className="sticky top-0 z-10 text-right font-extrabold py-2 px-2 bg-[var(--bg-surface)] border-b border-[var(--border-strong)] k-sayi"
                       >
                         {k}
                       </th>
                     ))}
+                    <th className="sticky top-0 z-10 text-center font-extrabold py-2 px-2 bg-[var(--bg-surface)] border-b border-[var(--border-strong)]">
+                      Playoff
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
                   {puanSatirlari.map((s, i) => {
                     const ikbalMi = i === ikbalSira;
                     const toplam = puanSatirlari.length;
-                    const ustBant = toplam >= 5 && i < 4;
-                    const dusmeBant = toplam >= 6 && i >= toplam - 2;
+                    // BANT KURALI (İKİ UÇ BİRLİKTE — mobil PuanDurumuCard.tsx
+                    // aynı kuralı uygular): her grubun İLK 2 TAKIMI yeşil =
+                    // PLAYOFF. Düşme bandı (kırmızı, son 2) tamamen kalktı:
+                    // iki kümeden 2şer takım play-off oynuyor, ligde düşme yok.
+                    const playoffMi = toplam >= 4 && i < 2;
                     const kenar = ikbalMi
                       ? "border-l-[3px] border-l-[var(--brand-red)]"
-                      : dusmeBant
-                        ? "border-l-[3px] border-l-red-500"
-                        : ustBant
-                          ? "border-l-[3px] border-l-emerald-500"
-                          : "border-l-[3px] border-l-transparent";
+                      : playoffMi
+                        ? "border-l-[3px] border-l-emerald-500"
+                        : "border-l-[3px] border-l-transparent";
                     const zemin = ikbalMi
                       ? "bg-[var(--brand-navy-soft)]"
-                      : dusmeBant
-                        ? "bg-red-500/[0.07]"
-                        : ustBant
-                          ? "bg-emerald-500/[0.07]"
-                          : i % 2 === 1
-                            ? "bg-[var(--bg-subtle)]"
-                            : "";
+                      : playoffMi
+                        ? "bg-emerald-500/[0.07]"
+                        : i % 2 === 1
+                          ? "bg-[var(--bg-subtle)]"
+                          : "";
                     const tdTaban = "py-2 px-2 border-b border-[var(--border-subtle)]";
+                    const sayiHucre = `${tdTaban} text-right text-xs font-bold text-[var(--text-secondary)] k-sayi`;
                     return (
                       <tr
                         key={s.team}
                         className={`transition-colors hover:bg-[var(--brand-navy-soft)] last:[&>td]:border-b-0 ${zemin}`}
                       >
-                        <td className={`${tdTaban} ${kenar} text-[11px] font-bold text-[var(--text-muted)] k-sayi`}>
+                        <td className={`${tdTaban} ${kenar} text-center text-[11px] font-bold text-[var(--text-muted)] k-sayi`}>
                           {i + 1}
                         </td>
                         <td className={`${tdTaban} ${ikbalMi ? "font-extrabold" : ""}`}>
@@ -638,16 +748,23 @@ export default function FiksturView({
                             ) : null}
                           </div>
                         </td>
-                        <td className={`${tdTaban} text-center text-xs font-bold text-[var(--text-secondary)] k-sayi`}>{s.played}</td>
-                        <td className={`${tdTaban} text-center text-xs font-bold text-[var(--text-secondary)] k-sayi`}>{s.won}</td>
-                        <td className={`${tdTaban} text-center text-xs font-bold text-[var(--text-secondary)] k-sayi`}>{s.drawn}</td>
-                        <td className={`${tdTaban} text-center text-xs font-bold text-[var(--text-secondary)] k-sayi`}>{s.lost}</td>
-                        <td className={`${tdTaban} text-center text-xs font-bold text-[var(--text-secondary)] k-sayi`}>{s.goalsFor}</td>
-                        <td className={`${tdTaban} text-center text-xs font-bold text-[var(--text-secondary)] k-sayi`}>{s.goalsAgainst}</td>
-                        <td className={`${tdTaban} text-center text-xs font-bold text-[var(--text-secondary)] k-sayi`}>
+                        <td className={sayiHucre}>{s.played}</td>
+                        <td className={sayiHucre}>{s.won}</td>
+                        <td className={sayiHucre}>{s.drawn}</td>
+                        <td className={sayiHucre}>{s.lost}</td>
+                        <td className={sayiHucre}>{s.goalsFor}</td>
+                        <td className={sayiHucre}>{s.goalsAgainst}</td>
+                        <td className={sayiHucre}>
                           {s.goalDiff > 0 ? `+${s.goalDiff}` : s.goalDiff}
                         </td>
-                        <td className={`${tdTaban} text-center text-sm font-black text-[var(--text-primary)] k-sayi`}>{s.points}</td>
+                        <td className={`${tdTaban} text-right text-sm font-black text-[var(--text-primary)] k-sayi`}>{s.points}</td>
+                        <td className={`${tdTaban} text-center`}>
+                          {playoffMi ? (
+                            <span className="inline-block px-1.5 py-0.5 rounded-md bg-emerald-600/15 border border-emerald-600/40 text-emerald-700 text-[9px] font-black whitespace-nowrap">
+                              PLAYOFF
+                            </span>
+                          ) : null}
+                        </td>
                       </tr>
                     );
                   })}
@@ -656,14 +773,12 @@ export default function FiksturView({
             </div>
 
             <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[10px] font-bold text-[var(--text-muted)]">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500/70 inline-block" aria-hidden="true" />
-                İlk 4 sıra
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm bg-red-500/70 inline-block" aria-hidden="true" />
-                Son 2 — düşme hattı
-              </span>
+              {puanSatirlari.length >= 4 ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500/70 inline-block" aria-hidden="true" />
+                  İlk 2 — Playoff'a yükselir
+                </span>
+              ) : null}
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-sm bg-[var(--brand-navy-soft)] border border-[var(--border-strong)] inline-block" aria-hidden="true" />
                 Kulübümüz
@@ -673,7 +788,8 @@ export default function FiksturView({
               Sıralamada eşitlik bozma önceliği: puan → ikili averaj (kendi aralarındaki maçlar) →
               genel averaj → atılan gol. Skorlar Corumfit senkronu ve panel girişleriyle otomatik
               güncellenir. A/B grupları oynanan maçların bağlantısından otomatik ayrıştırılır;
-              lig tek küme oynuyorsa tek tablo gösterilir.
+              lig tek küme oynuyorsa tek tablo gösterilir. Gruplarını ilk 2 sırada bitiren
+              takımlar play-off oynar; ligde düşme hattı yoktur.
             </p>
           </section>
         ) : null}
