@@ -6,6 +6,9 @@ import { istemciIp, metinTemizle, sinirla, sinirYaniti } from "@/lib/rate-limit"
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+// Receipt yoklaması gönderime ~5-7 sn ekler; Vercel'in varsayılan (10 sn)
+// zaman aşımına takılmaması için açıkça yükseltilir (Hobi planı üst sınırı).
+export const maxDuration = 60;
 
 export async function POST(req: Request) {
   const yetki = await personeliDogrula(req);
@@ -128,6 +131,9 @@ export async function POST(req: Request) {
     removedInvalid: sonuc.removedInvalid,
     failed: sonuc.failed,
     rejected: sonuc.rejected,
+    delivered: sonuc.delivered ?? 0,
+    undelivered: sonuc.undelivered ?? 0,
+    pendingReceipt: sonuc.pendingReceipt ?? 0,
     ...(sonuc.uyari ? { uyari: sonuc.uyari } : {}),
   });
 }

@@ -342,7 +342,9 @@ export async function POST(req: Request) {
       pace: { varsayilan: 20 },
       shooting: { varsayilan: 20 },
       passing: { varsayilan: 20 },
-      dribbling: { varsayilan: 40 }, // web ile aynı taban (PlayerCardSection.tsx:210)
+      // TÜM statların tabanı 20 (kullanıcı kuralı 2026-12-16; dripling eskiden
+      // 40'tı). Web PlayerCardSection ve mobil tabanDeger ile birebir.
+      dribbling: { varsayilan: 20 },
       defending: { varsayilan: 20 },
       physical: { varsayilan: 20 },
     };

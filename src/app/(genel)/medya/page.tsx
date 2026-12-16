@@ -36,10 +36,21 @@ interface ParsedMediaCard {
 
 function parseMediaRow(row: MediaMessageRow): ParsedMediaCard | null {
   const combined = `${row.body || ""} ${row.message_text || ""}`.trim();
+  const ageGroup = String(row.age_group || "");
   const isMedia =
-    combined.includes("[MEDYA:") ||
-    String(row.age_group || "").startsWith("Medya •");
+    combined.includes("[MEDYA:") || ageGroup.startsWith("Medya •");
   if (!isMedia) return null;
+
+  // Envanter (Forma & Ekipman / Stok) panellerinden otomatik açılmış eski
+  // "Medya • Envanter" kayıtları galeriye ait değildir; envanter artık
+  // yalnızca kendi panelinde görünür.
+  if (
+    /\[MEDYA:\s*Envanter\]/i.test(combined) ||
+    /^Medya\s*•\s*Envanter\b/i.test(combined) ||
+    /^Medya\s*•\s*Envanter\b/i.test(ageGroup)
+  ) {
+    return null;
+  }
 
   const bracketUrlMatch = combined.match(/\[MEDYA:\s*(https?:\/\/[^\]]+)\]/i);
   const labeledUrlMatch = combined.match(
@@ -133,19 +144,11 @@ export default function MedyaPage() {
 
   const loadMedia = useCallback(async () => {
     try {
-      const [res, bucketRes] = await Promise.all([
-        supabase
-          .from("club_messages")
-          .select("id, body, message_text, age_group, image_url, created_at")
-          .order("created_at", { ascending: false })
-          .limit(60),
-        fetch("/api/admin/media")
-          .then((r) => r.json())
-          .catch(() => null) as Promise<{
-          ok?: boolean;
-          gorseller?: { yol: string; url: string; ad?: string }[];
-        } | null>,
-      ]);
+      const res = await supabase
+        .from("club_messages")
+        .select("id, body, message_text, age_group, image_url, created_at")
+        .order("created_at", { ascending: false })
+        .limit(60);
 
       let rows = res.data as MediaMessageRow[] | null;
       if (res.error) {
@@ -163,24 +166,6 @@ export default function MedyaPage() {
         if (item) parsed.push(item);
       }
 
-      // Envanter/Stok panellerinden bucket'a yüklenen görseller de akışa düşsün
-      // (URL bazında mükerrer gösterim engellenir).
-      const mevcutUrl = new Set(parsed.map((p) => p.url));
-      for (const g of bucketRes?.ok ? bucketRes.gorseller || [] : []) {
-        if (!g?.url || mevcutUrl.has(g.url)) continue;
-        mevcutUrl.add(g.url);
-        const ms = /^(\d{10,})/.exec(g.yol || "");
-        const dateStr = ms
-          ? new Date(Number(ms[1])).toISOString().slice(0, 10)
-          : "";
-        parsed.push({
-          id: `bucket-${g.yol}`,
-          url: g.url,
-          caption: "Envanter Görseli",
-          category: "Envanter",
-          dateStr,
-        });
-      }
       parsed.sort((a, b) =>
         String(b.dateStr || "").localeCompare(String(a.dateStr || ""))
       );
@@ -239,7 +224,7 @@ export default function MedyaPage() {
             GÖRSELLER ({filteredItems.length})
           </span>
           <div className="flex flex-wrap gap-1.5">
-            {["Tümü", "Antrenman", "Maç Günü", "Envanter"].map((cat) => (
+            {["Tümü", "Antrenman", "Maç Günü"].map((cat) => (
               <button
                 key={cat}
                 type="button"

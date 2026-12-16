@@ -4,13 +4,16 @@
  * iki tarafta da aynı sıra/istatistik üretilsin diye ortaklaştırıldı.
  *
  * Oynanmış maçlardan (her iki skor da sayı) standart sıra üretir.
- * 3 puanlı sistem. Eşitlik bozma sırası (TFF ikili averaj önceliğiyle):
+ * 3 puanlı sistem. Eşitlik bozma sırası (TFF ikili averaj önceliyle):
  *   1) Toplam puan
  *   2) Eşit puanlı grupların KENDİ ARASINDAKİ maçlarının puanı (ikili averaj)
  *   3) Kendi aralarındaki maçların averajı
  *   4) Genel averaj
  *   5) Atılan gol
  *   6) İsim (tr-TR)
+ *
+ * Ligin A/B gibi ALT GRUPLARI olabiliyor: puanDurumuGruplari() maçları
+ * gruplara ayırıp her grup için AYNI sıralama mantığıyla ayrı tablo üretir.
  */
 
 export type PuanMaaci = {
@@ -18,6 +21,12 @@ export type PuanMaaci = {
   away: string;
   homeGoals: number;
   awayGoals: number;
+  /**
+   * A/B gibi alt grup etiketi. Corumfit parse'ında grup adı yakalanıyor ama
+   * tasks_assignments'a YAZILMIYOR; bugün boş gelir. Boş geldikçe gruplar
+   * oynanan maçların bağlantısından türetilir (puanDurumuGruplari'na bakın).
+   */
+  grup?: string | null;
 };
 
 export type PuanSatiri = {
@@ -150,4 +159,153 @@ export function puanDurumu(meslar: PuanMaaci[]): PuanSatiri[] {
 export function kulupSiraBul(rows: PuanSatiri[], isimArama: string): number {
   const needle = isimArama.toLocaleLowerCase("tr-TR");
   return rows.findIndex((r) => r.team.toLocaleLowerCase("tr-TR").includes(needle));
+}
+
+/** Grup bazlı puan durumu çıktısı: grup adı ("", tek grupsa) + tablo. */
+export type PuanGrubu = {
+  ad: string;
+  takimSayisi: number;
+  macAdedi: number;
+  satirlar: PuanSatiri[];
+};
+
+const GRUP_HARFLERI = ["A", "B", "C", "D", "E", "F", "G", "H"];
+
+/**
+ * Bir ligin maçlarını A/B gibi ALT GRUPLARA böler; her grup için ayrı tablo
+ * üretir (puanDurumu aynı, TFF ikili averaj dahil — bozulmaz).
+ *
+ * Grup karar sırası:
+ *  1) TÜM geçerli maçlarda `grup` etiketi doluySA etikete göre bölünür.
+ *     (Corumfit parse'ı "A GRUBU" başlığını yakalıyor ama tasks_assignments
+ *     kolonu olmadığı için bugün boş; kolon gelirse kendiliğinden devreye girer.)
+ *  2) Etiket yoksa gruplar OYNANAN maçların BAĞLANTI GRAFİĞİNDEN türetilir:
+ *     kendi arasında oynayan takımlar birbirine bağlıdır; lig ikiye bölünmüşse
+ *     grafiğin iki ayrı kümesi çıkar (Aralık 2026 verisinde U17 ve 1. Amatör
+ *     gerçekten ikişer kümeye ayrılıyor, U14 tek küme). Bölme yalnız HER küme
+ *     en az MIN_BILESSEN_TAKIM takım içerirse uygulanır — sezon başındaki
+ *     geçici kopukluklar grup sanılmaz; iki küme playoff'ta karşılaşırsa
+ *     bileşenler birleşir ve tek genel tablo doğru davranış olur.
+ *  3) Bölünecek bir şey yoksa TEK tablo döner (ad: "").
+ *
+ * Yalnız skorlu maçlar kullanılır; oynanmamış maç ne tabloya ne grup kararına
+ * girer. Bileşenler takım sayısına göre büyükten küçüğe, eşitlikte ilk takım
+ * adına göre sıralanır ve "A GRUBU", "B GRUBU"… diye adlandırılır (etiket
+ * türetilmiştir, Corumfit'in A/B eşleşmesiyle birebir olmak ZORUNDA değildir).
+ */
+const MIN_BILESSEN_TAKIM = 3;
+
+export function puanDurumuGruplari(meslar: PuanMaaci[]): PuanGrubu[] {
+  const gecerli = meslar.filter(
+    (m) =>
+      m.home.trim() &&
+      m.away.trim() &&
+      m.home.trim() !== m.away.trim() &&
+      Number.isFinite(m.homeGoals) &&
+      Number.isFinite(m.awayGoals)
+  );
+  if (gecerli.length === 0) return [];
+
+  const tabloYap = (ad: string, altMeslar: PuanMaaci[]): PuanGrubu => {
+    const satirlar = puanDurumu(altMeslar);
+    return {
+      ad,
+      takimSayisi: satirlar.length,
+      macAdedi: altMeslar.length,
+      satirlar,
+    };
+  };
+
+  // 1) Etiketli gruplar.
+  const hepsiGruplu = gecerli.every((m) => (m.grup || "").trim().length > 0);
+  if (hepsiGruplu) {
+    const kovalar = new Map<string, PuanMaaci[]>();
+    for (const m of gecerli) {
+      const ad = (m.grup || "").trim().toLocaleUpperCase("tr-TR");
+      const arr = kovalar.get(ad) ?? [];
+      arr.push(m);
+      kovalar.set(ad, arr);
+    }
+    if (kovalar.size > 1) {
+      return Array.from(kovalar.keys())
+        .sort((a, b) => a.localeCompare(b, "tr"))
+        .map((ad) => tabloYap(ad, kovalar.get(ad) ?? []));
+    }
+  }
+
+  // 2) Birleşen-kümeler (union-find) — oynanan maçların bağlantı grafiği.
+  const parent = new Map<string, string>();
+  const kokBul = (x: string): string => {
+    let kok = x;
+    let p = parent.get(kok);
+    while (p !== undefined && p !== kok) {
+      kok = p;
+      p = parent.get(kok);
+    }
+    parent.set(x, kok);
+    return kok;
+  };
+  for (const m of gecerli) {
+    const h = m.home.trim();
+    const d = m.away.trim();
+    if (!parent.has(h)) parent.set(h, h);
+    if (!parent.has(d)) parent.set(d, d);
+    const kh = kokBul(h);
+    const kd = kokBul(d);
+    if (kh !== kd) parent.set(kh, kd);
+  }
+  const kumeler = new Map<string, string[]>();
+  for (const takim of parent.keys()) {
+    const kok = kokBul(takim);
+    const arr = kumeler.get(kok) ?? [];
+    arr.push(takim);
+    kumeler.set(kok, arr);
+  }
+  const kumeListesi = Array.from(kumeler.values());
+
+  const bolunebilir =
+    kumeListesi.length > 1 &&
+    kumeListesi.every((k) => k.length >= MIN_BILESSEN_TAKIM);
+  if (!bolunebilir) {
+    return [tabloYap("", gecerli)];
+  }
+
+  kumeListesi.sort((a, b) => {
+    if (a.length !== b.length) return b.length - a.length;
+    const an = [...a].sort((x, y) => x.localeCompare(y, "tr"))[0] ?? "";
+    const bn = [...b].sort((x, y) => x.localeCompare(y, "tr"))[0] ?? "";
+    return an.localeCompare(bn, "tr");
+  });
+
+  return kumeListesi.map((takimlar, i) => {
+    const ad = `${GRUP_HARFLERI[i] ?? String(i + 1)} GRUBU`;
+    const adSet = new Set(takimlar);
+    const altMeslar = gecerli.filter(
+      (m) => adSet.has(m.home.trim()) && adSet.has(m.away.trim())
+    );
+    return tabloYap(ad, altMeslar);
+  });
+}
+
+/**
+ * Fikstür satırının yaş-grubu alanını puan durumu LİG kovası etiketine
+ * çevirir ("U14" → "U14 LİGİ", "SÜPER AMATÖR…" → "SÜPER AMATÖR LİGİ"…).
+ * Web fikstür sayfası ile mobil puan kartı AYNI kovaları kullansın diye
+ * bu kütüphanede durur.
+ */
+export function puanLigEtiketi(raw?: string | null): string {
+  const cleaned = (raw || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLocaleUpperCase("tr-TR");
+  if (!cleaned) return "GENEL";
+  if (/\bU14\b/.test(cleaned)) return "U14 LİGİ";
+  if (/\bU15\b/.test(cleaned)) return "U15 LİGİ";
+  if (/\bU17\b/.test(cleaned)) return "U17 LİGİ";
+  if (/\bU19\b/.test(cleaned)) return "U19 LİGİ";
+  if (/\bU13\b/.test(cleaned)) return "U13 LİGİ";
+  if (/\bU11\b/.test(cleaned)) return "U11 LİGİ";
+  if (/SÜPER\s+AMATÖR/.test(cleaned)) return "SÜPER AMATÖR LİGİ";
+  if (/1\s*\.\s*AMATÖR/.test(cleaned)) return "1. AMATÖR KÜME";
+  return cleaned;
 }

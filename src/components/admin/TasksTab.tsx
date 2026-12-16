@@ -12,9 +12,19 @@ import {
   UserRole,
 } from "@/types/club";
 import { buildSympatheticMatchMessage, sendPushViaApi } from "@/lib/club-utils";
+import { ikbalMacMi } from "@/lib/ikbal-mac";
 import { resolveTeamLogoUrl } from "@/lib/team-logo-matcher";
 import { useOnay } from "@/components/ui/OnayDialog";
 import { EASE, SPRING } from "@/lib/motion";
+
+/**
+ * Görev MAÇ mı? Corumfit senkronu task_type="maç" yazar; elle eklenen
+ * "mac"/"match" ve boş (eski) kayıtlar da maç sayılır.
+ */
+function macGoreviMi(taskType?: string | null): boolean {
+  const norm = (taskType || "mac").trim().toLocaleLowerCase("tr-TR");
+  return norm === "mac" || norm === "maç" || norm === "match";
+}
 
 const supabase = createClient();
 const DEFAULT_FIXTURE_URL = "https://corumfit.org/index.asp?id=fikstur";

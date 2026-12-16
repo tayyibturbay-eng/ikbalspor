@@ -1,6 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
+const EXPO_RECEIPT_URL = "https://exp.host/--/api/v2/push/getReceipts";
+// Makbuzlar Expo'ya FCM/APNs'ten birkaç saniyede döner; iki kısa yoklama
+// yapılır, sonrası "bilinmeyen" sayılır (fonksiyon süresini şişirmemek için).
+const RECEIPT_PARTI = 300;
+const RECEIPT_BEKLEME_MS_1 = 2500;
+const RECEIPT_BEKLEME_MS_2 = 4000;
 const DUYURU_KANALI = "ikbal-duyuru-default";
 const SAL_GRUP = "Çorum Süper Amatör Ligi";
 
@@ -63,6 +69,7 @@ type ExpoYanitSatiri = {
   status?: string;
   message?: string;
   details?: { error?: string };
+  ticket?: string;
 };
 
 function maskele(yazi: string): string {
@@ -98,6 +105,12 @@ export interface KulupPushSonuc {
   removedInvalid: number;
   failed: number;
   rejected: number;
+  /** Receipt'ta "ok" dönen (cihaza gerçekten teslim edilen) mesaj sayısı. */
+  delivered?: number;
+  /** Receipt'te hata dönen (ör. MessageDeviceNotRegistered) mesaj sayısı. */
+  undelivered?: number;
+  /** Bekleme penceresi içinde makbuzu henüz gelmemiş mesaj sayısı. */
+  pendingReceipt?: number;
   error?: string;
   uyari?: string;
 }
@@ -194,6 +207,49 @@ export async function kulupPushGonder(
       hedefGrubu.set(t, typeof r.age_group === "string" ? r.age_group : null);
     }
   }
+
+  // Personel cihazları (antrenör/yönetici) admin_push_tokens'a kaydediliyor
+  // ama buraya kadar bu tablo hiç okunmuyordu: personel telefonu KULÜP
+  // GENELİ dahil hiçbir duyuru alamıyordu (test eden yönetici/antrenör
+  // "bildirim gelmiyor" diyordu). Artık kulüp personeli TÜM duyuruları alır
+  // — yaş grubu filtresi personel satırlarına uygulanmaz.
+  for (let ofset = 0; ; ofset += SAYFA_BOYU) {
+    const { data: admSayfa, error: admHata } = await supabase
+      .from("admin_push_tokens")
+      .select("expo_push_token")
+      .order("expo_push_token", { ascending: true })
+      .range(ofset, ofset + SAYFA_BOYU - 1);
+
+    if (admHata) {
+      const sqlstate = admHata.code || "bilinmeyen";
+      console.error({
+        kod: sqlstate,
+        mesaj: maskele(admHata.message || "personel push hedef sorgusu başarısız"),
+      });
+      if (!uyari) {
+        uyari =
+          "Personel cihaz kayıtları okunamadı; duyuru yalnızca sporcu cihazlarına gönderildi.";
+      }
+      break;
+    }
+
+    const satirlar = (admSayfa || []) as { expo_push_token?: string | null }[];
+    for (const satir of satirlar) {
+      const t =
+        typeof satir.expo_push_token === "string"
+          ? satir.expo_push_token.trim()
+          : "";
+      if (
+        (t.startsWith("ExponentPushToken") || t.startsWith("ExpoPushToken")) &&
+        !hedefGrubu.has(t)
+      ) {
+        hedefGrubu.set(t, null);
+      }
+    }
+    if (satirlar.length < SAYFA_BOYU) break;
+    if (hedefGrubu.size >= MAKS_HEDEF) break;
+  }
+
   const tokens = Array.from(hedefGrubu.keys());
 
   if (tokens.length === 0) {
@@ -235,6 +291,7 @@ export async function kulupPushGonder(
   let failed = 0;
   let rejected = 0;
   const gecersizHedef = new Set<string>();
+  const billette: { ticket: string; hedef: string }[] = [];
 
   for (let i = 0; i < tokens.length; i += PARTI_BOYU) {
     const dilim = tokens.slice(i, i + PARTI_BOYU);
@@ -242,11 +299,17 @@ export async function kulupPushGonder(
 
     let res: Response;
     try {
+      // EXPO_ACCESS_TOKEN tanımlıysa kimlikli gönderim: tanımsız Expo servis
+      // ~6 istek/dk oranında sınırlar ve büyük kitlelere bildirim sessizce
+      // gecikir/red alır. Vercel'de Expo hesabından alınan access token'ı
+      // EXPO_ACCESS_TOKEN olarak tanımla.
+      const expoToken = (process.env.EXPO_ACCESS_TOKEN || "").trim();
       res = await fetch(EXPO_PUSH_URL, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Accept: "application/json",
+          ...(expoToken ? { Authorization: `Bearer ${expoToken}` } : {}),
         },
         body: JSON.stringify(govde),
       });
@@ -260,6 +323,10 @@ export async function kulupPushGonder(
     }
     if (!res.ok) {
       failed += dilim.length;
+      if (res.status === 429) {
+        uyari =
+          "Expo push hız sınırına takıldı (HTTP 429). Vercel'e EXPO_ACCESS_TOKEN tanımlarsan sınır kalkar.";
+      }
       console.error({
         kod: `push_http_${res.status}`,
         mesaj: `Expo push ${dilim.length} cihazlık partiyi reddetti (HTTP ${res.status})`,
@@ -297,6 +364,9 @@ export async function kulupPushGonder(
       }
       if (satir.status === "ok") {
         sentCount += 1;
+        if (hedef && typeof satir.ticket === "string" && satir.ticket) {
+          billette.push({ ticket: satir.ticket, hedef });
+        }
         return;
       }
       if (gecersizTokenMi(satir) && hedef) {
@@ -313,19 +383,106 @@ export async function kulupPushGonder(
     for (let j = satirlar.length; j < dilim.length; j += 1) failed += 1;
   }
 
+  // ---------------------------------------------------------------
+  // RECEIPT (teslimat makbuzu) — ticket'ın "ok" olması mesajın Expo'dan
+  // çıktığını söyler; FCM/APNs'in reddi (ör. MessageDeviceNotRegistered —
+  // silinen uygulama, yeni IMEI/PSM, Android "App idle" temizliği) SADECE
+  // makbuzda görünür. Makbuz sorulmadan "gönderildi" sanılan sessiz ölümler
+  // buradan yakalanır ve ölü token'lar temizliğe eklenir.
+  // ---------------------------------------------------------------
+  let delivered = 0;
+  let undelivered = 0;
+  let pendingReceipt = 0;
+  if (billette.length > 0) {
+    const expoToken = (process.env.EXPO_ACCESS_TOKEN || "").trim();
+    let bekleyen = billette;
+    for (const bekleMs of [RECEIPT_BEKLEME_MS_1, RECEIPT_BEKLEME_MS_2]) {
+      if (bekleyen.length === 0) break;
+      await new Promise((r) => setTimeout(r, bekleMs));
+      const kalan: typeof bekleyen = [];
+      for (let i = 0; i < bekleyen.length; i += RECEIPT_PARTI) {
+        const dilim = bekleyen.slice(i, i + RECEIPT_PARTI);
+        let harita: Record<string, ExpoYanitSatiri> | undefined;
+        try {
+          const res = await fetch(EXPO_RECEIPT_URL, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+              ...(expoToken ? { Authorization: `Bearer ${expoToken}` } : {}),
+            },
+            body: JSON.stringify({ ids: dilim.map((b) => b.ticket) }),
+          });
+          if (!res.ok) {
+            console.error({
+              kod: `receipt_http_${res.status}`,
+              mesaj: `Expo receipt sorgusu HTTP ${res.status} (${dilim.length} ticket)`,
+            });
+            kalan.push(...dilim);
+            continue;
+          }
+          const yanit = (await res.json()) as {
+            data?: Record<string, ExpoYanitSatiri>;
+          };
+          harita = yanit?.data || {};
+        } catch (e) {
+          console.error({
+            kod: "receipt_ag_hatasi",
+            mesaj: maskele(e instanceof Error ? e.message : String(e)),
+          });
+          kalan.push(...dilim);
+          continue;
+        }
+        for (const b of dilim) {
+          const makbuz = harita[b.ticket];
+          if (!makbuz) {
+            kalan.push(b);
+            continue;
+          }
+          if (makbuz.status === "ok") {
+            delivered += 1;
+            continue;
+          }
+          undelivered += 1;
+          if (gecersizTokenMi(makbuz)) {
+            gecersizHedef.add(b.hedef);
+          }
+          console.error({
+            kod: maskele(makbuz.details?.error || "receipt_hatasi"),
+            mesaj: maskele(makbuz.message || "Mesaj cihaz tarafından alınmadı (makbuz)"),
+          });
+        }
+      }
+      bekleyen = kalan;
+    }
+    pendingReceipt = bekleyen.length;
+    if (delivered === 0 && (undelivered > 0 || pendingReceipt > 0)) {
+      uyari =
+        uyari ||
+        "Expo mesajları kabul etti ama hiçbir cihazın teslim makbuzu 'ok' dönmedi — gönderim gerçekten ulaşmıyor olabilir (Vercel loglarındaki receipt kodlarına bakın).";
+    }
+  }
+
   let removedInvalid = 0;
   if (gecersizHedef.size > 0) {
     const invalidList = Array.from(gecersizHedef);
     for (let i = 0; i < invalidList.length; i += PARTI_BOYU) {
       const dilim = invalidList.slice(i, i + PARTI_BOYU);
+      // Token her iki tabloda da bulunabilir (aynı cihazda sporcu + personel
+      // oturumu); ikisinden de temizle.
       const { error: silmeHata } = await supabase
         .from("player_push_tokens")
         .delete()
         .in("expo_push_token", dilim);
-      if (silmeHata) {
+      const { error: admSilmeHata } = await supabase
+        .from("admin_push_tokens")
+        .delete()
+        .in("expo_push_token", dilim);
+      const hata = silmeHata || admSilmeHata;
+      if (hata) {
         console.error({
-          kod: silmeHata.code || "bilinmeyen",
-          mesaj: maskele(silmeHata.message || "ölü token temizliği başarısız"),
+          kod: hata.code || "bilinmeyen",
+          mesaj: maskele(hata.message || "ölü token temizliği başarısız"),
         });
         uyari = "Ölü cihaz kayıtlarının tamamı temizlenemedi.";
       } else {
@@ -340,6 +497,9 @@ export async function kulupPushGonder(
     removedInvalid,
     failed,
     rejected,
+    delivered,
+    undelivered,
+    pendingReceipt,
     ...(uyari ? { uyari } : {}),
   };
 }

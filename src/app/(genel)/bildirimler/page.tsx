@@ -45,6 +45,7 @@ export default function BildirimlerPage() {
         if (!txt) return false;
         if (txt.startsWith("İletişim Mesajı")) return false;
         if (txt.includes("[MEDYA:")) return false;
+        if (txt.startsWith("Medya •")) return false;
         return true;
       });
 

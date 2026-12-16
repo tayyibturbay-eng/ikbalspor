@@ -30,15 +30,44 @@ async function documentsIstem<T extends Record<string, unknown> = Record<string,
   islem: string,
   veri: Record<string, unknown> = {}
 ): Promise<T & { ok: boolean; error?: string }> {
+  // personeliDogrula üç kimliği de kabul eder: ikbal_staff çerezi (cookie),
+  // x-staff-session ve Supabase Bearer. Masaüstü admin girişi SADECE Supabase
+  // tarayıcı oturumu açar (ikbal_staff çerezi YOK) — bu yüzden Bearer şarttır;
+  // TasksTab ile aynı desen kullanılır.
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  try {
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    if (token) headers.Authorization = `Bearer ${token}`;
+  } catch {
+    // oturum yok; aşağıdaki x-staff-session veya çerezi dener
+  }
+  try {
+    const rawCoach = localStorage.getItem("ikbal_coach");
+    if (rawCoach) {
+      const parsed = JSON.parse(rawCoach) as { staffSession?: string; staffToken?: string };
+      const st = parsed.staffSession || parsed.staffToken;
+      if (st) headers["x-staff-session"] = st;
+    }
+  } catch {
+    // yoksay
+  }
   const res = await fetch("/api/documents", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     credentials: "include",
     body: JSON.stringify({ islem, ...veri }),
   });
   const data = (await res.json().catch(() => null)) as
     | (T & { ok: boolean; error?: string })
     | null;
+  if (res.status === 401) {
+    return {
+      ok: false,
+      error:
+        "Oturum süresi dolmuş. Sayfayı yenileyip yönetim paneline tekrar giriş yaptıktan sonra bir kez daha deneyin.",
+    } as never;
+  }
   return data ?? ({ ok: false, error: `Sunucu yanıt vermedi (HTTP ${res.status}).` } as never);
 }
 

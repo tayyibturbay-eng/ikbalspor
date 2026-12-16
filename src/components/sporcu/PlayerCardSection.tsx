@@ -198,7 +198,9 @@ export function PlayerCardSection({
   const initialPace = Number(playerExt.pace ?? 20);
   const initialShooting = Number(playerExt.shooting ?? 20);
   const initialPassing = Number(playerExt.passing ?? 20);
-  const initialDribbling = Number(playerExt.dribbling ?? 40);
+  // Tüm statlar 20 tabanından başlar (kullanıcı kuralı 2026-12-16; dripling
+  // eskiden 40'tı — mobil tabanDeger ve sunucu KART_STATLERI ile birebir).
+  const initialDribbling = Number(playerExt.dribbling ?? 20);
   const initialDefending = Number(playerExt.defending ?? 20);
   const initialPhysical = Number(playerExt.physical ?? 20);
 

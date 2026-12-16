@@ -9,13 +9,19 @@ import { createClient } from "@/lib/supabase/client";
 import { subscribeClubLiveUpdates } from "@/lib/realtime-club";
 import { resolveTeamLogoUrl } from "@/lib/team-logo-matcher";
 import { yasGrubuKumesi } from "@/lib/club-sync";
-import { puanDurumu, type PuanMaaci } from "@/lib/puan-durumu";
+import { ikbalMacMi } from "@/lib/ikbal-mac";
+import {
+  puanDurumuGruplari,
+  puanLigEtiketi,
+  type PuanMaaci,
+} from "@/lib/puan-durumu";
 
 const supabase = createClient();
 
 interface FixtureRow {
   id: string;
   title?: string | null;
+  task_type?: string | null;
   age_group?: string | null;
   event_date?: string | null;
   match_time?: string | null;
@@ -44,21 +50,19 @@ function formatDateTR(raw?: string | null, timeStr?: string | null): string {
   return cleanTime ? `${formatted} • ${cleanTime}` : formatted;
 }
 
+/** Tek kaynak: puan-durumu kütüphanesindeki lig kovası etiketi. */
 function normalizeGroupLabel(raw?: string | null): string {
-  const cleaned = (raw || "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLocaleUpperCase("tr-TR");
-  if (!cleaned) return "GENEL";
-  if (/\bU14\b/.test(cleaned)) return "U14 LİGİ";
-  if (/\bU15\b/.test(cleaned)) return "U15 LİGİ";
-  if (/\bU17\b/.test(cleaned)) return "U17 LİGİ";
-  if (/\bU19\b/.test(cleaned)) return "U19 LİGİ";
-  if (/\bU13\b/.test(cleaned)) return "U13 LİGİ";
-  if (/\bU11\b/.test(cleaned)) return "U11 LİGİ";
-  if (/SÜPER\s+AMATÖR/.test(cleaned)) return "SÜPER AMATÖR LİGİ";
-  if (/1\s*\.\s*AMATÖR/.test(cleaned)) return "1. AMATÖR KÜME";
-  return cleaned;
+  return puanLigEtiketi(raw);
+}
+
+/**
+ * Satır MAÇ satırı mı? Etkinlik/görev satırları fikstür listesinde ve puan
+ * durumunda yeri yok. Boş task_type eski kayıt → maç sayılır (web'in
+ * AnaSayfaFikstur.isMatchTask / mobil club-utils.maçGöreviMi kararıyla birebir).
+ */
+function macSatiriMi(taskType?: string | null): boolean {
+  const norm = (taskType || "mac").trim().toLocaleLowerCase("tr-TR");
+  return norm === "mac" || norm === "maç" || norm === "match";
 }
 
 function parseMatchSides(row: FixtureRow): { home: string; away: string } {
@@ -137,20 +141,32 @@ export default function FiksturPage() {
   const loadFixtures = useCallback(async (isInitial = false) => {
     if (isInitial) setLoading(true);
     try {
-      const [tasksRes, scoresRes] = await Promise.all([
-        supabase
-          .from("tasks_assignments")
-          .select("*")
-          .order("event_date", { ascending: true })
-          .limit(120),
+      // PUAN DURUMU LİG GENELİNİN TÜM MAÇLARINA MUHTAÇ: Corumfit senkronu
+      // 350+ maç yazar, Supabase tek istekte ~1000 satır döner; yine de
+      // sabit limit yerine sayfalarca çekiyoruz ki sezon büyüse de tablo
+      // eksik hesaplanmasın. Liste tarafında ikbalMacMi() süzgeci çalışır.
+      const [tumSatirlar, scoresRes] = await Promise.all([
+        (async () => {
+          const birikim: FixtureRow[] = [];
+          for (let from = 0; from < 5000; from += 500) {
+            const { data, error } = await supabase
+              .from("tasks_assignments")
+              .select("*")
+              .order("event_date", { ascending: true })
+              .order("id", { ascending: true })
+              .range(from, from + 499);
+            if (error || !data) break;
+            birikim.push(...(data as FixtureRow[]));
+            if (data.length < 500) break;
+          }
+          return birikim;
+        })(),
         supabase
           .from("match_results")
           .select("match_id, home_goals, away_goals"),
       ]);
 
-      if (tasksRes.data) {
-        setMatches(tasksRes.data as FixtureRow[]);
-      }
+      setMatches(tumSatirlar);
 
       if (scoresRes.data) {
         const nextMap: Record<string, MatchScoreRow> = {};
@@ -178,23 +194,33 @@ export default function FiksturPage() {
     };
   }, [loadFixtures]);
 
+  // FİKS TÜR LİSTESİ YALNIZ KULÜBÜMÜZÜN MAÇLARINI GÖSTERİR. Corumfit senkronu
+  // lig genelinin tamamını yazar (puan durumu buna muhtaç); ikbalMacMi()
+  // süzgeci listeyi 350+ satırdan ~50 İkbal maçına indirir. Etkinlik/görev
+  // satırları maç olmadığı için bu listede hiç gösterilmez — puan durumu
+  // hesabıysa aşağıda süzgeçSİZ tüm maçlarla çalışmaya devam eder.
+  const ikbalMaclar = useMemo(
+    () => matches.filter((m) => macSatiriMi(m.task_type) && ikbalMacMi(m)),
+    [matches]
+  );
+
   const ageGroups = useMemo(() => {
     const set = new Set<string>(["Tümü"]);
-    for (const m of matches) {
+    for (const m of ikbalMaclar) {
       const label = normalizeGroupLabel(m.age_group);
       if (label) set.add(label);
     }
     return Array.from(set);
-  }, [matches]);
+  }, [ikbalMaclar]);
 
   const filteredMatches = useMemo(() => {
-    if (selectedGroup === "Tümü") return matches;
+    if (selectedGroup === "Tümü") return ikbalMaclar;
     // Set mantığı (mobil club-sync.yasGrubuKumesi ile aynı): "U14-U15" gibi
     // ORTAK lig etiketleri her iki çipte de görünmeli. normalizeGroupLabel
     // tek etiket döndürdüğü için eski eşitlik kontrolü ortak maçları ikinci
     // çipten (örn. U15 LİGİ) gizliyordu.
     const secilenKume = yasGrubuKumesi(selectedGroup);
-    return matches.filter((m) => {
+    return ikbalMaclar.filter((m) => {
       const kume = yasGrubuKumesi(m.age_group);
       if (secilenKume.length > 0 && kume.length > 0) {
         return kume.some((k) => secilenKume.includes(k));
@@ -203,7 +229,7 @@ export default function FiksturPage() {
       // eski davranış — etiket eşitliği.
       return normalizeGroupLabel(m.age_group) === selectedGroup;
     });
-  }, [matches, selectedGroup]);
+  }, [ikbalMaclar, selectedGroup]);
 
   const logoCache = useMemo(() => {
     const map = new Map<string, string | null>();
@@ -215,12 +241,14 @@ export default function FiksturPage() {
     return map;
   }, [filteredMatches]);
 
-  // PUAN DURUMU — skorlu tüm maçlardan hesaplanır (lig bazında).
-  // Corumfit senkronu ya da panelden girilen skor match_results'ı güncellediği
-  // an realtime abonesi sayfayı tazeler; tablo kendiliğinden yenilenir.
+  // PUAN DURUMU — skorlu TÜM maçlardan hesaplanır (lig bazında, ikbal
+  // süzgeci YOK: tablo lig genelinin tamamına muhtaç). Corumfit senkronu ya
+  // da panelden girilen skor match_results'ı güncellediği an realtime abonesi
+  // sayfayı tazeler; tablo kendiliğinden yenilenir.
   const puanLigleri = useMemo(() => {
     const byLig = new Map<string, PuanMaaci[]>();
     for (const m of matches) {
+      if (!macSatiriMi(m.task_type)) continue;
       const sc = scoresMap[m.id];
       const hg =
         sc?.home_goals !== null && sc?.home_goals !== undefined ? sc.home_goals : m.home_goals;
@@ -236,21 +264,52 @@ export default function FiksturPage() {
     return byLig;
   }, [matches, scoresMap]);
 
+  // İkbal'in oynadığı ligler öne gelsin: etiketler alfabetik ama VARSAYILAN
+  // seçim İkbal'li lig.
   const puanLigEtiketleri = useMemo(
     () => Array.from(puanLigleri.keys()).sort((a, b) => a.localeCompare(b, "tr")),
     [puanLigleri]
   );
+  const varsayilanPuanLigi = useMemo(() => {
+    const ikballi = puanLigEtiketleri.find((lig) =>
+      (puanLigleri.get(lig) ?? []).some(
+        (m) =>
+          m.home.toLocaleLowerCase("tr-TR").includes("ikbal") ||
+          m.away.toLocaleLowerCase("tr-TR").includes("ikbal")
+      )
+    );
+    return ikballi ?? (puanLigEtiketleri[0] ?? null);
+  }, [puanLigEtiketleri, puanLigleri]);
   const [puanLigiSecim, setPuanLigiSecim] = useState<string | null>(null);
   const aktifPuanLigi =
     selectedGroup !== "Tümü" && puanLigleri.has(selectedGroup)
       ? selectedGroup
       : puanLigiSecim && puanLigleri.has(puanLigiSecim)
         ? puanLigiSecim
-        : (puanLigEtiketleri[0] ?? null);
-  const puanSatirlari = useMemo(
-    () => (aktifPuanLigi ? puanDurumu(puanLigleri.get(aktifPuanLigi) ?? []) : []),
+        : varsayilanPuanLigi;
+
+  // A/B GRUPLARI: grup etiketi DB'de tutulmuyor; puanDurumuGruplari() oynanan
+  // maçların bağlantısından ayırıyor (U17 ve 1. Amatör'de gerçek ikişer grup,
+  // U14 tek grup — Aralık 2026 verisiyle doğrulandı). Tek grublu ligde tek
+  // tablo, etiket çipi ÇIKMAZ.
+  const puanGruplari = useMemo(
+    () => (aktifPuanLigi ? puanDurumuGruplari(puanLigleri.get(aktifPuanLigi) ?? []) : []),
     [aktifPuanLigi, puanLigleri]
   );
+  const [grupSecim, setGrupSecim] = useState<string | null>(null);
+  const aktifGrup = useMemo(() => {
+    if (puanGruplari.length === 0) return null;
+    const secili = grupSecim
+      ? puanGruplari.find((g) => g.ad === grupSecim)
+      : undefined;
+    if (secili) return secili;
+    return (
+      puanGruplari.find((g) =>
+        g.satirlar.some((s) => s.team.toLocaleLowerCase("tr-TR").includes("ikbal"))
+      ) ?? puanGruplari[0]
+    );
+  }, [puanGruplari, grupSecim]);
+  const puanSatirlari = aktifGrup?.satirlar ?? [];
   const ikbalSira = puanSatirlari.findIndex((r) =>
     r.team.toLocaleLowerCase("tr-TR").includes("ikbal")
   );
@@ -399,7 +458,14 @@ export default function FiksturPage() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <span className="k-koz text-[10px] block">/LİG SIRALAMASI</span>
-                <h2 className="k-posta text-lg text-[var(--text-primary)]">Puan Durumu</h2>
+                <h2 className="k-posta text-lg text-[var(--text-primary)]">
+                  Puan Durumu
+                  {aktifGrup && puanGruplari.length > 1 ? (
+                    <span className="ml-2 text-xs align-middle text-[var(--text-muted)] font-bold">
+                      • {aktifGrup.ad}
+                    </span>
+                  ) : null}
+                </h2>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {puanLigEtiketleri.map((lig) => {
@@ -422,16 +488,51 @@ export default function FiksturPage() {
               </div>
             </div>
 
-            <div className="overflow-x-auto -mx-1 px-1">
-              <table className="w-full min-w-[560px] border-collapse">
+            {puanGruplari.length > 1 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="k-koz text-[9px] !text-[var(--text-muted)] mr-1">
+                  GRUP
+                </span>
+                {puanGruplari.map((g) => {
+                  const aktif = aktifGrup?.ad === g.ad;
+                  return (
+                    <button
+                      key={g.ad}
+                      type="button"
+                      onClick={() => setGrupSecim(g.ad)}
+                      className={`px-3 py-1 rounded-xl text-[11px] font-extrabold transition-colors cursor-pointer ${
+                        aktif
+                          ? "bg-[var(--brand-red)] text-white"
+                          : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:border-[var(--brand-red)]"
+                      }`}
+                    >
+                      {g.ad}
+                      <span className={aktif ? "text-amber-200" : "text-[var(--text-muted)]"}>
+                        {" "}
+                        • {g.takimSayisi} takım
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+
+            <div className="max-h-[32rem] overflow-auto -mx-1 px-1">
+              <table className="w-full min-w-[560px] border-separate border-spacing-0">
                 <thead>
-                  <tr className="k-koz text-[9px] !text-[var(--text-muted)] border-b border-[var(--border-strong)]">
-                    <th className="text-left font-extrabold py-2 px-2 w-8">#</th>
-                    <th className="text-left font-extrabold py-2 px-2">Takım</th>
+                  <tr className="k-koz text-[9px] !text-[var(--text-muted)]">
+                    <th className="sticky top-0 z-10 text-left font-extrabold py-2 px-2 w-8 bg-[var(--bg-surface)] border-b border-[var(--border-strong)]">
+                      #
+                    </th>
+                    <th className="sticky top-0 z-10 text-left font-extrabold py-2 px-2 bg-[var(--bg-surface)] border-b border-[var(--border-strong)]">
+                      Takım
+                    </th>
                     {["O", "G", "B", "M", "A.Gol", "Y.Gol", "AV", "P"].map((k) => (
                       <th
                         key={k}
-                        className={`text-center font-extrabold py-2 px-2 ${k === "P" ? "w-10" : "w-9"}`}
+                        className={`sticky top-0 z-10 text-center font-extrabold py-2 px-2 bg-[var(--bg-surface)] border-b border-[var(--border-strong)] ${
+                          k === "P" ? "w-10" : "w-9"
+                        }`}
                       >
                         {k}
                       </th>
@@ -441,17 +542,35 @@ export default function FiksturPage() {
                 <tbody>
                   {puanSatirlari.map((s, i) => {
                     const ikbalMi = i === ikbalSira;
+                    const toplam = puanSatirlari.length;
+                    const ustBant = toplam >= 5 && i < 4;
+                    const dusmeBant = toplam >= 6 && i >= toplam - 2;
+                    const kenar = ikbalMi
+                      ? "border-l-[3px] border-l-[var(--brand-red)]"
+                      : dusmeBant
+                        ? "border-l-[3px] border-l-red-500"
+                        : ustBant
+                          ? "border-l-[3px] border-l-emerald-500"
+                          : "border-l-[3px] border-l-transparent";
+                    const zemin = ikbalMi
+                      ? "bg-[var(--brand-navy-soft)]"
+                      : dusmeBant
+                        ? "bg-red-500/[0.07]"
+                        : ustBant
+                          ? "bg-emerald-500/[0.07]"
+                          : i % 2 === 1
+                            ? "bg-[var(--bg-subtle)]"
+                            : "";
+                    const tdTaban = "py-2 px-2 border-b border-[var(--border-subtle)]";
                     return (
                       <tr
                         key={s.team}
-                        className={`border-b border-[var(--border-subtle)] last:border-b-0 ${
-                          ikbalMi ? "bg-[var(--brand-navy-soft)]" : ""
-                        }`}
+                        className={`transition-colors hover:bg-[var(--brand-navy-soft)] last:[&>td]:border-b-0 ${zemin}`}
                       >
-                        <td className="py-2 px-2 text-[11px] font-bold text-[var(--text-muted)] k-sayi">
+                        <td className={`${tdTaban} ${kenar} text-[11px] font-bold text-[var(--text-muted)] k-sayi`}>
                           {i + 1}
                         </td>
-                        <td className="py-2 px-2">
+                        <td className={`${tdTaban} ${ikbalMi ? "font-extrabold" : ""}`}>
                           <div className="flex items-center gap-2 min-w-0">
                             <TeamLogoBadge teamName={s.team} logoUrl={resolveTeamLogoUrl(s.team)} />
                             <span
@@ -468,16 +587,16 @@ export default function FiksturPage() {
                             ) : null}
                           </div>
                         </td>
-                        <td className="py-2 px-2 text-center text-xs font-bold text-[var(--text-secondary)] k-sayi">{s.played}</td>
-                        <td className="py-2 px-2 text-center text-xs font-bold text-[var(--text-secondary)] k-sayi">{s.won}</td>
-                        <td className="py-2 px-2 text-center text-xs font-bold text-[var(--text-secondary)] k-sayi">{s.drawn}</td>
-                        <td className="py-2 px-2 text-center text-xs font-bold text-[var(--text-secondary)] k-sayi">{s.lost}</td>
-                        <td className="py-2 px-2 text-center text-xs font-bold text-[var(--text-secondary)] k-sayi">{s.goalsFor}</td>
-                        <td className="py-2 px-2 text-center text-xs font-bold text-[var(--text-secondary)] k-sayi">{s.goalsAgainst}</td>
-                        <td className="py-2 px-2 text-center text-xs font-bold text-[var(--text-secondary)] k-sayi">
+                        <td className={`${tdTaban} text-center text-xs font-bold text-[var(--text-secondary)] k-sayi`}>{s.played}</td>
+                        <td className={`${tdTaban} text-center text-xs font-bold text-[var(--text-secondary)] k-sayi`}>{s.won}</td>
+                        <td className={`${tdTaban} text-center text-xs font-bold text-[var(--text-secondary)] k-sayi`}>{s.drawn}</td>
+                        <td className={`${tdTaban} text-center text-xs font-bold text-[var(--text-secondary)] k-sayi`}>{s.lost}</td>
+                        <td className={`${tdTaban} text-center text-xs font-bold text-[var(--text-secondary)] k-sayi`}>{s.goalsFor}</td>
+                        <td className={`${tdTaban} text-center text-xs font-bold text-[var(--text-secondary)] k-sayi`}>{s.goalsAgainst}</td>
+                        <td className={`${tdTaban} text-center text-xs font-bold text-[var(--text-secondary)] k-sayi`}>
                           {s.goalDiff > 0 ? `+${s.goalDiff}` : s.goalDiff}
                         </td>
-                        <td className="py-2 px-2 text-center text-sm font-black text-[var(--text-primary)] k-sayi">{s.points}</td>
+                        <td className={`${tdTaban} text-center text-sm font-black text-[var(--text-primary)] k-sayi`}>{s.points}</td>
                       </tr>
                     );
                   })}
@@ -485,10 +604,25 @@ export default function FiksturPage() {
               </table>
             </div>
 
+            <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[10px] font-bold text-[var(--text-muted)]">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500/70 inline-block" aria-hidden="true" />
+                İlk 4 sıra
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-red-500/70 inline-block" aria-hidden="true" />
+                Son 2 — düşme hattı
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[var(--brand-navy-soft)] border border-[var(--border-strong)] inline-block" aria-hidden="true" />
+                Kulübümüz
+              </span>
+            </div>
             <p className="text-[10px] font-semibold text-[var(--text-muted)]">
               Sıralamada eşitlik bozma önceliği: puan → ikili averaj (kendi aralarındaki maçlar) →
               genel averaj → atılan gol. Skorlar Corumfit senkronu ve panel girişleriyle otomatik
-              güncellenir.
+              güncellenir. A/B grupları oynanan maçların bağlantısından otomatik ayrıştırılır;
+              lig tek küme oynuyorsa tek tablo gösterilir.
             </p>
           </section>
         ) : null}

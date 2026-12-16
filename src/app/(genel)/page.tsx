@@ -177,10 +177,20 @@ function parseHomeMediaItem(
   row: AnnouncementItem & { created_at?: string | null }
 ): HomeMediaPreview | null {
   const combined = `${row.body || ""} ${row.message_text || ""}`.trim();
+  const ageGroup = String(row.age_group || "");
   const isMedia =
-    combined.includes("[MEDYA:") ||
-    String(row.age_group || "").startsWith("Medya •");
+    combined.includes("[MEDYA:") || ageGroup.startsWith("Medya •");
   if (!isMedia) return null;
+
+  // Envanter (Forma & Ekipman / Stok) kayıtları medya galerisine ait değildir;
+  // envanter yalnızca kendi panelinde görünür.
+  if (
+    /\[MEDYA:\s*Envanter\]/i.test(combined) ||
+    /^Medya\s*•\s*Envanter\b/i.test(combined) ||
+    /^Medya\s*•\s*Envanter\b/i.test(ageGroup)
+  ) {
+    return null;
+  }
 
   const directImg = (row.image_url || "").trim();
   const labeledImg = combined.match(
@@ -361,6 +371,7 @@ export default function HomePage() {
           if (!txt) return false;
           if (txt.startsWith("İletişim Mesajı")) return false;
           if (txt.includes("[MEDYA:")) return false;
+          if (txt.startsWith("Medya •")) return false;
           return true;
         })
         .slice(0, 4);
