@@ -177,50 +177,87 @@ commit;
 --   grant select on public.players to anon, authenticated;
 --   grant select on public.coaches  to anon, authenticated;
 
--- ---------- B6) AİDAT ETİKET↔DÖNEM UYUMSUZLUĞU (17.12 envanter bulgusu) ----------
--- Tablo envanterinde görüldü: month_label "Aralık 2026" OLDUĞU HALDUE due_month
--- "2026-11" olan satırlar var. Panel/AU ana ekran "bu dönem" sayacını
--- due_month ile filtreler → yanlış etiketli satır ya iki kez sayılır ya hiç
--- sayılmaz. DÜZELTME: due_month'u EKRANDA GÖRÜNEN ay etiketine uydurur.
--- ÖNCE GÖZ AT (farklı çıkanlar listelenir):
-select id, player_id, month_label, due_month, paid_at
-  from public.dues
- where month_label is not null and month_label <> ''
-   and coalesce(
-         case split_part(month_label, ' ', 1)
-           when 'Ocak'     then '01' when 'Şubat'  then '02'
-           when 'Mart'     then '03' when 'Nisan'  then '04'
-           when 'Mayıs'    then '05' when 'Haziran' then '06'
-           when 'Temmuz'   then '07' when 'Ağustos' then '08'
-           when 'Eylül'    then '09' when 'Ekim'   then '10'
-           when 'Kasım'    then '11' when 'Aralık' then '12'
-           else null
-         end || '-' || nullif(split_part(month_label, ' ', 2), '')
-       , '—') <> coalesce(due_month, '—');
--- Onaylıyorsan uygula:
-update public.dues set due_month =
-       case split_part(month_label, ' ', 1)
+-- ---------- B6) AİDAT DÖNEM KİRLİLİĞİ — ÜÇ AŞAMA (17.12 envanter + 23505 raporu) ----------
+-- Canlı tespit: due_month'ta İKİ format birikmiş: '2026-12' (doğru) ve
+-- '12-2026' (eski hatalı yazım). Ayrıca month_label "Aralık 2026" olup
+-- due_month farklı olan satırlar var. dues_tek_aidat_odeyen benzersiz
+-- index'i (player_id, btrim(due_month)) çarpışmayı engeller → HER aşama
+-- "hedefi başka satır tarafından alınmamış" satırlara dokunur; çarpışanlar
+-- SELÇUKLU KALIR ve en sondaki önizlemede görünür (onları panelden iptal et).
+-- Çalıştırma sırası: B6a → B6b → B6c kontrol.
+
+-- B6a) FORMAT: 'MM-YYYY' → 'YYYY-MM' (aynı sporcunun doğru formatlı kaydı
+--      varsa O satıra dokunulmaz; en sondaki B6c'de kalır).
+update public.dues d
+   set due_month = right(btrim(d.due_month), 4) || '-' || left(btrim(d.due_month), 2)
+ where btrim(d.due_month) ~ '^(0[1-9]|1[0-2])-(19|20)[0-9]{2}$'
+   and not exists (
+     select 1 from public.dues o
+      where o.player_id = d.player_id and o.id <> d.id
+        and btrim(o.due_month) = right(btrim(d.due_month), 4) || '-' || left(btrim(d.due_month), 2)
+   );
+
+-- B6b) ETİKET UYUMU: ekranda görünen month_label hangi ayı söylüyorsa
+--      due_month O OLUR (YYYY-MM). Aynı sporcuda o dönem zaten varsa atlanır.
+update public.dues d
+   set due_month = split_part(btrim(d.month_label), ' ', 2) || '-' ||
+       case split_part(btrim(d.month_label), ' ', 1)
          when 'Ocak'     then '01' when 'Şubat'  then '02'
          when 'Mart'     then '03' when 'Nisan'  then '04'
          when 'Mayıs'    then '05' when 'Haziran' then '06'
          when 'Temmuz'   then '07' when 'Ağustos' then '08'
          when 'Eylül'    then '09' when 'Ekim'   then '10'
          when 'Kasım'    then '11' when 'Aralık' then '12'
-       end || '-' || split_part(month_label, ' ', 2)
- where month_label is not null and month_label <> ''
-   and split_part(month_label, ' ', 1) in
+       end
+ where d.month_label is not null and btrim(d.month_label) <> ''
+   and split_part(btrim(d.month_label), ' ', 1) in
        ('Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık')
-   and coalesce(
-         case split_part(month_label, ' ', 1)
-           when 'Ocak'     then '01' when 'Şubat'  then '02'
-           when 'Mart'     then '03' when 'Nisan'  then '04'
-           when 'Mayıs'    then '05' when 'Haziran' then '06'
-           when 'Temmuz'   then '07' when 'Ağustos' then '08'
-           when 'Eylül'    then '09' when 'Ekim'   then '10'
-           when 'Kasım'    then '11' when 'Aralık' then '12'
-           else null
-         end || '-' || nullif(split_part(month_label, ' ', 2), '')
-       , '—') <> coalesce(due_month, '—');
+   and split_part(btrim(d.month_label), ' ', 2) ~ '^(19|20)[0-9]{2}$'
+   and coalesce(d.due_month, '—') <>
+       split_part(btrim(d.month_label), ' ', 2) || '-' ||
+       case split_part(btrim(d.month_label), ' ', 1)
+         when 'Ocak'     then '01' when 'Şubat'  then '02'
+         when 'Mart'     then '03' when 'Nisan'  then '04'
+         when 'Mayıs'    then '05' when 'Haziran' then '06'
+         when 'Temmuz'   then '07' when 'Ağustos' then '08'
+         when 'Eylül'    then '09' when 'Ekim'   then '10'
+         when 'Kasım'    then '11' when 'Aralık' then '12'
+       end
+   and not exists (
+     select 1 from public.dues o
+      where o.player_id = d.player_id and o.id <> d.id
+        and btrim(o.due_month) =
+            split_part(btrim(d.month_label), ' ', 2) || '-' ||
+            case split_part(btrim(d.month_label), ' ', 1)
+              when 'Ocak'     then '01' when 'Şubat'  then '02'
+              when 'Mart'     then '03' when 'Nisan'  then '04'
+              when 'Mayıs'    then '05' when 'Haziran' then '06'
+              when 'Temmuz'   then '07' when 'Ağustos' then '08'
+              when 'Eylül'    then '09' when 'Ekim'   then '10'
+              when 'Kasım'    then '11' when 'Aralık' then '12'
+            end
+   );
+
+-- B6c) KALINTI KONTROL — burada KALAN satırlar gerçek çift kayıt demektir
+--      (aynı sporcunun aynı ayı iki satırda). Bunları SQL'den silmeyin;
+--      panelden birini "İptal" edin. Boş liste = her şey temiz.
+select id, player_id, month_label, due_month, status, paid_at
+  from public.dues
+ where due_month !~ '^(19|20)[0-9]{2}-(0[1-9]|1[0-2])$'
+    or (month_label is not null and btrim(month_label) <> ''
+        and split_part(btrim(month_label), ' ', 1) in
+            ('Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık')
+        and coalesce(due_month,'—') <>
+            split_part(btrim(month_label), ' ', 2) || '-' ||
+            case split_part(btrim(month_label), ' ', 1)
+              when 'Ocak'     then '01' when 'Şubat'  then '02'
+              when 'Mart'     then '03' when 'Nisan'  then '04'
+              when 'Mayıs'    then '05' when 'Haziran' then '06'
+              when 'Temmuz'   then '07' when 'Ağustos' then '08'
+              when 'Eylül'    then '09' when 'Ekim'   then '10'
+              when 'Kasım'    then '11' when 'Aralık' then '12'
+            end)
+ order by player_id, due_month;
 
 -- ---------- Ayrı dosya (onaylıysa ayrıca çalıştır) ----------
 -- Blob kirliliği temizliği: supabase/cleanup/20261217_temizle_blob_photo_url.sql
