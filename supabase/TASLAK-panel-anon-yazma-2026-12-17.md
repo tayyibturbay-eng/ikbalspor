@@ -199,7 +199,7 @@ Mevcut `/api/admin/record` bugünkü 72 yazma noktasının çoğunu karşılamı
 
 ## 5. Taslak migration ve önerilen uygulama sırası
 
-Taslak SQL: **`supabase/migrations/202612171500_panel_anon_write_lock_taslak.sql`** (YARATILDI — UYGULANMADI, uygulanmayacak; uygulama sırası aşağıdaki bitiş kontrol listesine bağlı).
+Taslak SQL: dosyası 17.12 temizliğinde kaldırıldı (UYGULANMAMIŞTI; tam metin git geçmişinde: `git show 778d534:supabase/migrations/202612171500_panel_anon_write_lock_taslak.sql`). Uygulanmayacak; uygulama sırası aşağıdaki bitiş kontrol listesine bağlı.
 
 1. **Rota işleri (§4 madde 1-7)** + `PlayerCardSection`/`PlayerProfileTab`/`QrAttendanceTab:266` → mevcut `/api/player/record` dallarına çevir.
 2. **P1 ekranlarını taşı** (players, club_messages, tasks, dues, prayer_sessions — web + mobil StaffQrScreen tek yayında).
