@@ -71,7 +71,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="tr" className={jakartaSans.variable}>
-      <body className="font-sans antialiased bg-[var(--bg-canvas)] text-[var(--text-primary)] selection:bg-[#b91c1c] selection:text-white">
+      <body className="font-sans antialiased bg-[var(--bg-canvas)] text-[var(--text-primary)] selection:bg-[var(--brand-red)] selection:text-white">
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationJsonLd) }}

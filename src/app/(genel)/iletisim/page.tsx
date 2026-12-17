@@ -81,11 +81,17 @@ export default function IletisimPage() {
           >
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="k-koz text-[10px] block mb-1">
+                <label
+                  htmlFor="iletisim-ad"
+                  className="k-koz text-[10px] block mb-1"
+                >
                   Ad Soyad *
                 </label>
                 <input
+                  id="iletisim-ad"
+                  name="sender_name"
                   type="text"
+                  autoComplete="name"
                   required
                   value={senderName}
                   onChange={(e) => setSenderName(e.target.value)}
@@ -93,9 +99,17 @@ export default function IletisimPage() {
                 />
               </div>
               <div>
-                <label className="k-koz text-[10px] block mb-1">Telefon</label>
+                <label
+                  htmlFor="iletisim-telefon"
+                  className="k-koz text-[10px] block mb-1"
+                >
+                  Telefon
+                </label>
                 <input
+                  id="iletisim-telefon"
+                  name="phone"
                   type="tel"
+                  autoComplete="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="05XX XXX XX XX"
@@ -105,8 +119,15 @@ export default function IletisimPage() {
             </div>
 
             <div>
-              <label className="k-koz text-[10px] block mb-1">Mesajınız *</label>
+              <label
+                htmlFor="iletisim-mesaj"
+                className="k-koz text-[10px] block mb-1"
+              >
+                Mesajınız *
+              </label>
               <textarea
+                id="iletisim-mesaj"
+                name="message"
                 rows={4}
                 required
                 value={message}
@@ -117,6 +138,8 @@ export default function IletisimPage() {
 
             {status && (
               <div
+                role="status"
+                aria-live="polite"
                 className={`rounded-xl px-3.5 py-2.5 text-xs font-extrabold ${
                   status.type === "ok"
                     ? "k-etiket--basari"
@@ -132,7 +155,7 @@ export default function IletisimPage() {
               disabled={sending}
               className="k-buton k-buton--kirmizi"
             >
-              {sending ? "Gönderiliyor..." : "Mesajı Gönder"}
+              {sending ? "Gönderiliyor…" : "Mesajı Gönder"}
             </button>
           </form>
         </div>

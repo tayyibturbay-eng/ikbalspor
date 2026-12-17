@@ -851,11 +851,17 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
                 >
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="k-koz text-[10px] !text-[var(--text-primary)] block mb-1">
+                      <label
+                        htmlFor="onkayit-sporcu"
+                        className="k-koz text-[10px] !text-[var(--text-primary)] block mb-1"
+                      >
                         Sporcu Ad Soyad *
                       </label>
                       <input
+                        id="onkayit-sporcu"
+                        name="full_name"
                         type="text"
+                        autoComplete="off"
                         required
                         value={preRegName}
                         onChange={(e) => setPreRegName(e.target.value)}
@@ -864,11 +870,17 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
                       />
                     </div>
                     <div>
-                      <label className="k-koz text-[10px] !text-[var(--text-primary)] block mb-1">
+                      <label
+                        htmlFor="onkayit-veli"
+                        className="k-koz text-[10px] !text-[var(--text-primary)] block mb-1"
+                      >
                         Veli / Yasal Temsilci Ad Soyad *
                       </label>
                       <input
+                        id="onkayit-veli"
+                        name="parent_name"
                         type="text"
+                        autoComplete="name"
                         required
                         value={preRegParentName}
                         onChange={(e) => setPreRegParentName(e.target.value)}
@@ -880,24 +892,34 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="k-koz text-[10px] !text-[var(--text-primary)] block mb-1">
+                      <label
+                        htmlFor="onkayit-dogum"
+                        className="k-koz text-[10px] !text-[var(--text-primary)] block mb-1"
+                      >
                         Doğum Tarihi *
                       </label>
                       <input
+                        id="onkayit-dogum"
+                        name="birth_date"
                         type="date"
                         required
                         value={preRegBirthDate}
                         onChange={(e) => setPreRegBirthDate(e.target.value)}
-                        aria-label="Doğum Tarihi"
                         className="k-alan"
                       />
                     </div>
                     <div>
-                      <label className="k-koz text-[10px] !text-[var(--text-primary)] block mb-1">
+                      <label
+                        htmlFor="onkayit-telefon"
+                        className="k-koz text-[10px] !text-[var(--text-primary)] block mb-1"
+                      >
                         Telefon Numarası *
                       </label>
                       <input
+                        id="onkayit-telefon"
+                        name="parent_phone"
                         type="tel"
+                        autoComplete="tel"
                         required
                         value={preRegPhone}
                         onChange={(e) => setPreRegPhone(e.target.value)}
@@ -908,14 +930,19 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
                   </div>
 
                   <div>
-                    <label className="k-koz text-[10px] !text-[var(--text-primary)] block mb-1">
+                    <label
+                      htmlFor="onkayit-not"
+                      className="k-koz text-[10px] !text-[var(--text-primary)] block mb-1"
+                    >
                       Başvuru Notu / Spor Geçmişi
                     </label>
                     <textarea
+                      id="onkayit-not"
+                      name="notes"
                       rows={2}
                       value={preRegNote}
                       onChange={(e) => setPreRegNote(e.target.value)}
-                      placeholder="Mevki, lisans durumu veya kulübe iletmek istediğiniz notlar..."
+                      placeholder="Mevki, lisans durumu veya kulübe iletmek istediğiniz notlar…"
                       className="k-alan"
                     />
                   </div>
@@ -960,7 +987,7 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
                           required
                           checked={kvkkOnay}
                           onChange={(e) => setKvkkOnay(e.target.checked)}
-                          className="mt-0.5 h-4 w-4 accent-[#b91c1c] cursor-pointer shrink-0"
+                          className="mt-0.5 h-4 w-4 accent-[var(--brand-red)] cursor-pointer shrink-0"
                         />
                         <span className="font-bold text-[var(--text-primary)] leading-snug">
                           6698 sayılı KVKK Aydınlatma Metni&apos;ni okudum ve
@@ -975,7 +1002,7 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
                           required
                           checked={acikRizaOnay}
                           onChange={(e) => setAcikRizaOnay(e.target.checked)}
-                          className="mt-0.5 h-4 w-4 accent-[#b91c1c] cursor-pointer shrink-0"
+                          className="mt-0.5 h-4 w-4 accent-[var(--brand-red)] cursor-pointer shrink-0"
                         />
                         <span className="font-bold text-[var(--text-primary)] leading-snug">
                           Başvuru formundaki sporcu ve veli verilerinin kulüp
@@ -990,7 +1017,7 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
                           required
                           checked={veliYasalOnay}
                           onChange={(e) => setVeliYasalOnay(e.target.checked)}
-                          className="mt-0.5 h-4 w-4 accent-[#b91c1c] cursor-pointer shrink-0"
+                          className="mt-0.5 h-4 w-4 accent-[var(--brand-red)] cursor-pointer shrink-0"
                         />
                         <span className="font-bold text-[var(--text-primary)] leading-snug">
                           {preRegUnder18
@@ -1004,7 +1031,7 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
                           type="checkbox"
                           checked={iletisimOnay}
                           onChange={(e) => setIletisimOnay(e.target.checked)}
-                          className="mt-0.5 h-4 w-4 accent-[#0b2545] cursor-pointer shrink-0"
+                          className="mt-0.5 h-4 w-4 accent-[var(--brand-navy)] cursor-pointer shrink-0"
                         />
                         <span className="font-semibold text-[var(--text-secondary)] leading-snug">
                           Antrenman duyuruları, seçme/deneme davetleri ve kulüp
@@ -1017,6 +1044,8 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
 
                   {preRegFeedback && (
                     <div
+                      role="status"
+                      aria-live="polite"
                       className={`rounded-xl px-3.5 py-2.5 text-xs font-extrabold ${
                         preRegFeedback.type === "ok"
                           ? "bg-emerald-100 text-emerald-900 border border-emerald-300"
@@ -1033,7 +1062,7 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
                       disabled={preRegSaving}
                       className="k-buton k-buton--kirmizi"
                     >
-                      {preRegSaving ? "Gönderiliyor..." : "Ön Kaydı Gönder"}
+                      {preRegSaving ? "Gönderiliyor…" : "Ön Kaydı Gönder"}
                     </button>
                   </div>
                 </motion.form>
@@ -1114,7 +1143,7 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
                     href={ANDROID_APP_CONFIG.playStoreUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="h-14 min-w-[220px] flex items-center gap-3.5 px-4 rounded-2xl bg-[#07162b] hover:bg-[#0d2240] border border-white/25 text-white shadow-md transition-all hover:-translate-y-0.5"
+                    className="h-14 min-w-[220px] flex items-center gap-3.5 px-4 rounded-2xl bg-[#07162b] hover:bg-[#0d2240] border border-white/25 text-white shadow-md transition-[background-color,transform] hover:-translate-y-0.5"
                   >
                     <GooglePlayLogo className="w-6 h-6 shrink-0" />
                     <div className="text-left leading-tight min-w-0">
@@ -1130,7 +1159,8 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
                   <button
                     type="button"
                     onClick={() => setShowBetaNotice((prev) => !prev)}
-                    className="h-14 min-w-[220px] flex items-center gap-3.5 px-4 rounded-2xl bg-[#07162b] hover:bg-[#0d2240] border border-white/25 text-white shadow-md cursor-pointer transition-all hover:-translate-y-0.5"
+                    aria-expanded={showBetaNotice}
+                    className="h-14 min-w-[220px] flex items-center gap-3.5 px-4 rounded-2xl bg-[#07162b] hover:bg-[#0d2240] border border-white/25 text-white shadow-md cursor-pointer transition-[background-color,transform] hover:-translate-y-0.5"
                   >
                     <GooglePlayLogo className="w-6 h-6 shrink-0" />
                     <div className="text-left leading-tight min-w-0">
@@ -1147,7 +1177,7 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
                 <button
                   type="button"
                   onClick={() => setShowIosGuide(true)}
-                  className="h-14 min-w-[220px] flex items-center gap-3.5 px-4 rounded-2xl bg-[#183b66] hover:bg-[#204b80] border border-white/25 text-white shadow-md cursor-pointer transition-all hover:-translate-y-0.5"
+                  className="h-14 min-w-[220px] flex items-center gap-3.5 px-4 rounded-2xl bg-[#183b66] hover:bg-[#204b80] border border-white/25 text-white shadow-md cursor-pointer transition-[background-color,transform] hover:-translate-y-0.5"
                 >
                   <AppleLogo className="w-6 h-6 text-white shrink-0" />
                   <div className="text-left leading-tight min-w-0">
@@ -1266,7 +1296,7 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
                 <div className="flex items-center gap-3">
                   <span className="k-etiket k-etiket--lacivert">
                     {ozetYukleniyor
-                      ? "..."
+                      ? "Yükleniyor…"
                       : `${recentAnnouncements.length} Güncel`}
                   </span>
                   <Link
@@ -1340,7 +1370,7 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
                     <Link
                       key={item.id}
                       href="/medya"
-                      className="group rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] overflow-hidden hover:border-[var(--brand-navy)] hover:-translate-y-1 transition-all duration-300"
+                      className="group rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] overflow-hidden hover:border-[var(--brand-navy)] hover:-translate-y-1 transition-[border-color,transform] duration-300"
                     >
                       <SmartImage
                         src={item.imageUrl}

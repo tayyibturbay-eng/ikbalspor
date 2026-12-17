@@ -121,6 +121,8 @@ export function AdminLogin({ onAdminSuccess, onCoachSuccess }: AdminLoginProps) 
           <img
             src="/logo-square.png"
             alt="Çorum İkbal Spor Kulübü"
+            width={64}
+            height={64}
             className="w-16 h-16 object-contain rounded-2xl bg-white border border-[var(--border-subtle)] p-1.5 mb-2 shadow-xs"
           />
           <span className="k-koz text-[10px]">YÖNETİM &amp; TEKNİK EKİP</span>
@@ -184,7 +186,11 @@ export function AdminLogin({ onAdminSuccess, onCoachSuccess }: AdminLoginProps) 
         </div>
 
         {authError && (
-          <div className="p-3.5 rounded-2xl bg-[var(--status-danger-bg)] text-[var(--status-danger-text)] text-xs font-extrabold">
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="p-3.5 rounded-2xl bg-[var(--status-danger-bg)] text-[var(--status-danger-text)] text-xs font-extrabold"
+          >
             {authError}
           </div>
         )}
@@ -192,55 +198,73 @@ export function AdminLogin({ onAdminSuccess, onCoachSuccess }: AdminLoginProps) 
         {loginMode === "admin" ? (
           <form onSubmit={handleAdminLogin} className="space-y-3">
             <input
+              id="giris-eposta"
+              name="email"
               type="email"
+              autoComplete="username"
+              spellCheck={false}
               required
+              aria-label="Admin e-posta"
               placeholder="Admin E-posta"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="k-alan font-semibold"
             />
             <input
+              id="giris-sifre"
+              name="password"
               type="password"
+              autoComplete="current-password"
               required
+              aria-label="Şifre"
               placeholder="Şifre"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="k-alan font-semibold"
             />
             <motion.button
-              whileTap={{ scale: 0.98 }}
+              whileTap={azaltilmis ? undefined : { scale: 0.98 }}
               type="submit"
               disabled={loading}
               className="k-buton k-buton--lacivert w-full !py-3 !text-sm"
             >
-              {loading ? "Giriş Yapılıyor..." : "Admin Olarak Giriş Yap"}
+              {loading ? "Giriş Yapılıyor…" : "Admin Olarak Giriş Yap"}
             </motion.button>
           </form>
         ) : (
           <form onSubmit={handleCoachLogin} className="space-y-3">
             <input
+              id="giris-kod"
+              name="coach_code"
               type="text"
+              autoComplete="username"
+              spellCheck={false}
               required
+              aria-label="Antrenör kodu"
               placeholder="Antrenör Kodu (örn: ANT-1001)"
               value={coachCode}
               onChange={(e) => setCoachCode(e.target.value)}
               className="k-alan uppercase font-mono font-bold"
             />
             <input
+              id="giris-pin"
+              name="coach_pin"
               type="password"
+              autoComplete="current-password"
               required
+              aria-label="Antrenör şifresi"
               placeholder="Antrenör Şifresi"
               value={coachPin}
               onChange={(e) => setCoachPin(e.target.value)}
               className="k-alan font-semibold"
             />
             <motion.button
-              whileTap={{ scale: 0.98 }}
+              whileTap={azaltilmis ? undefined : { scale: 0.98 }}
               type="submit"
               disabled={loading}
               className="k-buton k-buton--kirmizi w-full !py-3 !text-sm"
             >
-              {loading ? "Giriş Yapılıyor..." : "Antrenör Olarak Giriş Yap"}
+              {loading ? "Giriş Yapılıyor…" : "Antrenör Olarak Giriş Yap"}
             </motion.button>
           </form>
         )}

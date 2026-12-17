@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { EASE, SPRING } from "@/lib/motion";
 
@@ -343,6 +343,15 @@ export function SquadShareBar(props: SquadShareBarProps) {
   const [shareNote, setShareNote] = useState<string>("");
   const azaltilmis = useReducedMotion();
 
+  useEffect(() => {
+    if (!previewUrl) return;
+    const tusTuza = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPreviewUrl(null);
+    };
+    window.addEventListener("keydown", tusTuza);
+    return () => window.removeEventListener("keydown", tusTuza);
+  }, [previewUrl]);
+
   async function generateAndShare(mode: "roster" | "pitch") {
     setBusyMode(mode);
     setShareNote("");
@@ -402,25 +411,25 @@ export function SquadShareBar(props: SquadShareBarProps) {
 
       <div className="flex flex-wrap gap-2">
         <motion.button
-          whileTap={{ scale: 0.97 }}
+          whileTap={azaltilmis ? undefined : { scale: 0.97 }}
           type="button"
           disabled={busyMode !== null}
           onClick={() => void generateAndShare("roster")}
           className="k-buton k-buton--lacivert !py-2 !px-4 !text-xs"
         >
           {busyMode === "roster"
-            ? "Hazırlanıyor..."
+            ? "Hazırlanıyor…"
             : "Paylaş: Kadro Listesi"}
         </motion.button>
         <motion.button
-          whileTap={{ scale: 0.97 }}
+          whileTap={azaltilmis ? undefined : { scale: 0.97 }}
           type="button"
           disabled={busyMode !== null}
           onClick={() => void generateAndShare("pitch")}
           className="k-buton !bg-emerald-700 hover:!bg-emerald-800 !text-white !py-2 !px-4 !text-xs"
         >
           {busyMode === "pitch"
-            ? "Hazırlanıyor..."
+            ? "Hazırlanıyor…"
             : "Paylaş: Çim Saha Dizilişi"}
         </motion.button>
       </div>
@@ -433,12 +442,17 @@ export function SquadShareBar(props: SquadShareBarProps) {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2, ease: EASE.yumusak }}
             className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setPreviewUrl(null)}
           >
             <motion.div
               initial={azaltilmis ? false : { opacity: 0, scale: 0.94, y: 14 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 10 }}
               transition={SPRING.keskin}
+              role="dialog"
+              aria-modal="true"
+              aria-label={previewTitle}
+              onClick={(e) => e.stopPropagation()}
               className="k-artik max-w-md w-full p-4 space-y-3 shadow-2xl"
             >
               <div className="flex items-center justify-between">

@@ -62,6 +62,112 @@ function normalizeLine(raw?: string | null): MainLine {
   return "Orta Saha";
 }
 
+/* Mevki çizgilerinin ortak kimliği: sahadaki madalyon, havuz rozeti,
+   satır etiketi aynı dört renk kodunu paylaşır (koyu ve açık tema). */
+const LINE_META: Record<
+  MainLine,
+  { short: string; dot: string; saha: string; havuz: string }
+> = {
+  Kaleci: {
+    short: "KL",
+    dot: "bg-amber-300",
+    saha: "bg-[var(--brand-amber)] text-slate-950 border-amber-200/70",
+    havuz: "bg-[var(--brand-amber)] text-slate-950",
+  },
+  Defans: {
+    short: "DF",
+    dot: "bg-slate-100",
+    saha: "bg-white/95 text-[#0b2545] border-white",
+    havuz: "bg-[var(--brand-navy)] text-white",
+  },
+  "Orta Saha": {
+    short: "OS",
+    dot: "bg-emerald-300",
+    saha: "bg-emerald-500/90 text-white border-emerald-200/60",
+    havuz: "bg-emerald-600 text-white",
+  },
+  Forvet: {
+    short: "FV",
+    dot: "bg-rose-400",
+    saha: "bg-[var(--brand-red)] text-white border-rose-300/60",
+    havuz: "bg-[var(--brand-red)] text-white",
+  },
+};
+
+/* Tek çizgi dili: 2.2 stroke, yuvarlak uç — tüm minik ikonlar bundan türer. */
+function IkonKulubeye({ className }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+    >
+      <path d="M12 4v9" />
+      <path d="m7.5 9 4.5 5 4.5-5" />
+      <path d="M5 19.5h14" />
+    </svg>
+  );
+}
+
+function IkonYukari({ className }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+    >
+      <path d="M12 19.5V5" />
+      <path d="m6 11 6-6 6 6" />
+    </svg>
+  );
+}
+
+function IkonKapat({ className }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+    >
+      <path d="M6 6l12 12" />
+      <path d="M18 6 6 18" />
+    </svg>
+  );
+}
+
+function IkonArama({ className }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+    >
+      <circle cx="11" cy="11" r="7" />
+      <path d="m21 21-4.35-4.35" />
+    </svg>
+  );
+}
+
 export default function SquadBuilderPage() {
   const [selectedCategory, setSelectedCategory] = useState<string>(
     SQUAD_CATEGORIES[0]?.key || "Çorum Süper Amatör Ligi-U13"
@@ -596,6 +702,12 @@ export default function SquadBuilderPage() {
 
   const activeFormation = FORMATIONS[formationKey] || FORMATIONS["4-3-3"];
 
+  const selectedSlot = selectedSlotKey
+    ? slots.find((s) => s.slotKey === selectedSlotKey) ?? null
+    : null;
+
+  /* Skorboard: hero'nun sağındaki canlı sayaç. Anton rakamlar, projektör
+     parlaması yalnız fare üstünde — azaltılmış harekette duruk. */
   const counterBadge = (
     <div
       ref={counterBoxRef}
@@ -605,7 +717,7 @@ export default function SquadBuilderPage() {
       }}
       onPointerMove={handleCounterPointerMove}
       onPointerLeave={() => setCounterHovered(false)}
-      className="relative overflow-hidden px-5 py-3.5 rounded-2xl bg-[#07182d]/90 min-w-[270px] border border-white/20 shadow-md select-none"
+      className="relative overflow-hidden w-full sm:w-auto sm:min-w-[320px] px-4 sm:px-5 py-3.5 rounded-2xl bg-[#07182d]/90 border border-white/20 shadow-md select-none"
     >
       {!azaltilmis && (
         <>
@@ -627,37 +739,64 @@ export default function SquadBuilderPage() {
       )}
 
       <div className="relative z-10 space-y-2.5">
-        <div className="flex items-center justify-between text-[10px] uppercase text-amber-200 font-extrabold tracking-widest">
-          <span>
-            İLK 11: {startingCount}/{slots.length}
-          </span>
-          <span>YEDEK: {benchPlayers.length}</span>
-        </div>
-
-        <div className="flex items-center justify-between gap-3">
-          <div className="text-lg font-black text-white">
-            {totalAssignedCount} / {MAX_SQUAD_PLAYERS}{" "}
-            <span className="text-xs font-semibold text-slate-200">
-              (Min: {MIN_SQUAD_PLAYERS})
-            </span>
+        <div className="flex items-stretch gap-4">
+          <div className="min-w-0">
+            <div className="text-[9px] font-extrabold uppercase tracking-[0.18em] text-amber-200">
+              İlk 11
+            </div>
+            <div className="k-buyukyazi k-sayi text-white text-3xl leading-none mt-0.5">
+              {startingCount}
+              <span className="text-sm font-normal text-slate-300 align-baseline">
+                /{slots.length}
+              </span>
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <motion.button
-              whileHover={azaltilmis ? undefined : { scale: 1.04 }}
-              whileTap={azaltilmis ? undefined : { scale: 0.94 }}
-              transition={SPRING.keskin}
-              type="button"
-              onClick={handleAutoFillSquad}
-              className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black shadow-xs transition-colors cursor-pointer"
-            >
-              Oto Doldur
-            </motion.button>
+          <div aria-hidden="true" className="w-px bg-white/15 self-stretch" />
 
+          <div className="min-w-0">
+            <div className="text-[9px] font-extrabold uppercase tracking-[0.18em] text-slate-300">
+              Yedek
+            </div>
+            <div className="k-buyukyazi k-sayi text-white text-3xl leading-none mt-0.5">
+              {benchPlayers.length}
+            </div>
+          </div>
+
+          <div className="ml-auto text-right self-center">
+            <div className="text-[9px] font-extrabold uppercase tracking-[0.18em] text-slate-300">
+              Kadro
+            </div>
+            <div className="text-base font-black k-sayi text-white leading-none mt-1">
+              {totalAssignedCount}
+              <span className="text-xs font-semibold text-slate-300">
+                /{MAX_SQUAD_PLAYERS}
+              </span>
+            </div>
+            <div className="text-[9px] font-bold text-slate-400 mt-0.5">
+              Min: {MIN_SQUAD_PLAYERS}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <motion.button
+            whileHover={azaltilmis ? undefined : { scale: 1.04 }}
+            whileTap={azaltilmis ? undefined : { scale: 0.94 }}
+            transition={SPRING.keskin}
+            type="button"
+            onClick={handleAutoFillSquad}
+            className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black shadow-xs transition-colors cursor-pointer"
+          >
+            Oto Doldur
+          </motion.button>
+
+          <AnimatePresence initial={false}>
             {totalAssignedCount > 0 && (
               <motion.button
-                initial={{ opacity: 0, scale: 0.9 }}
+                initial={{ opacity: 0, scale: 0.94 }}
                 animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.94 }}
                 whileHover={azaltilmis ? undefined : { scale: 1.04 }}
                 whileTap={azaltilmis ? undefined : { scale: 0.94 }}
                 transition={SPRING.keskin}
@@ -668,17 +807,17 @@ export default function SquadBuilderPage() {
                 Temizle
               </motion.button>
             )}
-          </div>
+          </AnimatePresence>
         </div>
 
         <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
           <div
-            className="h-full bg-gradient-to-r from-amber-400 via-amber-300 to-[var(--brand-red)] transition-all duration-300"
+            className="h-full w-full origin-left rounded-full bg-gradient-to-r from-amber-400 via-amber-300 to-[var(--brand-red)] transition-transform duration-150 ease-out"
             style={{
-              width: `${Math.min(
-                100,
-                Math.round((totalAssignedCount / MAX_SQUAD_PLAYERS) * 100)
-              )}%`,
+              transform: `scaleX(${Math.min(
+                1,
+                totalAssignedCount / MAX_SQUAD_PLAYERS
+              )})`,
             }}
           />
         </div>
@@ -688,23 +827,26 @@ export default function SquadBuilderPage() {
 
   return (
     <div className="bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors tabular-nums space-y-6">
+      {/* Sürükleme hayaleti: forma kartı görünümünde sabit şablon */}
       <div
         ref={dragGhostRef}
         aria-hidden="true"
-        className="pointer-events-none fixed -left-[9999px] -top-[9999px] z-[9999] w-48 rounded-2xl bg-[var(--brand-navy)] text-white border-2 border-amber-300 px-3.5 py-2.5 shadow-2xl"
+        className="pointer-events-none fixed -left-[9999px] -top-[9999px] z-[9999] w-44 rounded-2xl bg-[#0a1f3a] text-white border-2 border-amber-300 px-3 py-2.5 shadow-2xl"
       >
-        <div className="flex items-center justify-between gap-2 text-[10px] font-black uppercase tracking-wider text-amber-200">
-          <span>{draggedPlayer?.position || "Oyuncu"}</span>
-          {draggedPlayer?.jersey_number ? (
-            <span className="px-1.5 py-0.5 rounded bg-[var(--brand-red)] text-white text-[10px]">
-              #{draggedPlayer.jersey_number}
-            </span>
-          ) : null}
+        <div className="flex items-center gap-2">
+          <span className="w-7 h-7 shrink-0 rounded-full bg-[var(--brand-red)] border border-rose-300/60 grid place-items-center text-[11px] font-black k-sayi">
+            {draggedPlayer?.jersey_number ?? LINE_META[normalizeLine(draggedPlayer?.position)].short}
+          </span>
+          <div className="min-w-0">
+            <div className="text-[9px] font-black uppercase tracking-widest text-amber-200">
+              {draggedPlayer?.position || "Oyuncu"}
+            </div>
+            <div className="text-xs font-black text-white truncate">
+              {draggedPlayer?.full_name || "Oyuncu"}
+            </div>
+          </div>
         </div>
-        <div className="mt-1 text-xs font-black text-white truncate">
-          {draggedPlayer?.full_name || "Oyuncu"}
-        </div>
-        <div className="mt-0.5 text-[10px] font-semibold text-slate-200 truncate">
+        <div className="mt-1 text-[9px] font-bold text-slate-300">
           Çorum İkbal Spor
         </div>
       </div>
@@ -721,10 +863,15 @@ export default function SquadBuilderPage() {
           <div className="k-artik p-4 sm:p-5 space-y-3.5">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               <div>
-                <label className="k-koz text-[10px] block mb-1.5">
+                <label
+                  htmlFor="kadro-kategori"
+                  className="k-koz text-[10px] block mb-1.5"
+                >
                   Kategori / Statü
                 </label>
                 <select
+                  id="kadro-kategori"
+                  name="category"
                   value={selectedCategory}
                   onChange={(e) => setSelectedCategory(e.target.value)}
                   className="k-alan font-bold text-xs sm:text-sm"
@@ -738,10 +885,15 @@ export default function SquadBuilderPage() {
               </div>
 
               <div>
-                <label className="k-koz text-[10px] block mb-1.5">
+                <label
+                  htmlFor="kadro-dizilis"
+                  className="k-koz text-[10px] block mb-1.5"
+                >
                   Diziliş (Formasyon)
                 </label>
                 <select
+                  id="kadro-dizilis"
+                  name="formation"
                   value={formationKey}
                   onChange={(e) => setFormationKey(e.target.value)}
                   className="k-alan font-bold text-xs sm:text-sm"
@@ -755,10 +907,15 @@ export default function SquadBuilderPage() {
               </div>
 
               <div>
-                <label className="k-koz text-[10px] block mb-1.5">
+                <label
+                  htmlFor="kadro-plan"
+                  className="k-koz text-[10px] block mb-1.5"
+                >
                   Oyun Planı
                 </label>
                 <select
+                  id="kadro-plan"
+                  name="tactic_plan"
                   value={tacticPlan}
                   onChange={(e) => setTacticPlan(e.target.value)}
                   className="k-alan font-bold text-xs sm:text-sm"
@@ -778,20 +935,38 @@ export default function SquadBuilderPage() {
                   type="checkbox"
                   checked={isGelisimLigi}
                   onChange={(e) => setIsGelisimLigi(e.target.checked)}
-                  className="rounded border-[var(--border-strong)]"
+                  className="h-3.5 w-3.5 rounded border-[var(--border-strong)] accent-[var(--brand-red)]"
                 />
                 <span>Gelişim Ligi Statüsü (U14–U17 Yabancı Kuralı)</span>
               </label>
 
               <div className="flex flex-wrap items-center gap-2 font-bold text-[var(--text-secondary)]">
                 {quotaLimit !== null && (
-                  <span className="px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
-                    Kontenjan: {currentQuotaUsed}/{quotaLimit}
+                  <span
+                    className={`k-etiket ${
+                      currentQuotaUsed >= quotaLimit
+                        ? "k-etiket--uyari"
+                        : "k-etiket--lacivert"
+                    }`}
+                  >
+                    Kontenjan:{" "}
+                    <span className="k-sayi">
+                      {currentQuotaUsed}/{quotaLimit}
+                    </span>
                   </span>
                 )}
                 {foreignLimit !== null && (
-                  <span className="px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
-                    Yabancı: {currentForeignUsed}/{foreignLimit}
+                  <span
+                    className={`k-etiket ${
+                      currentForeignUsed >= foreignLimit
+                        ? "k-etiket--uyari"
+                        : "k-etiket--lacivert"
+                    }`}
+                  >
+                    Yabancı:{" "}
+                    <span className="k-sayi">
+                      {currentForeignUsed}/{foreignLimit}
+                    </span>
                   </span>
                 )}
               </div>
@@ -814,11 +989,12 @@ export default function SquadBuilderPage() {
         <AnimatePresence>
           {warningMsg && (
             <motion.div
-              initial={{ opacity: 0, y: -8 }}
+              initial={{ opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.22, ease: EASE.yumusak }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18, ease: EASE.yumusak }}
               className="p-3.5 rounded-2xl bg-[var(--status-warning-bg)] text-[var(--status-warning-text)] text-xs font-extrabold border border-amber-400/50"
+              role="status"
             >
               {warningMsg}
             </motion.div>
@@ -826,7 +1002,10 @@ export default function SquadBuilderPage() {
         </AnimatePresence>
 
         {!rosterValidation.valid && rosterValidation.errors.length > 0 && (
-          <div className="p-3.5 rounded-2xl bg-rose-500/10 text-rose-700 text-xs font-bold border border-rose-400/40 space-y-1">
+          <div className="p-3.5 rounded-2xl bg-[var(--status-danger-bg)] text-[var(--status-danger-text)] text-xs font-bold border border-[var(--status-danger-text)]/25 space-y-1">
+            <div className="text-[10px] uppercase tracking-widest font-extrabold k-sayi">
+              {rosterValidation.errors.length} kural ihlali
+            </div>
             {rosterValidation.errors.map((err, i) => (
               <div key={i}>• {err}</div>
             ))}
@@ -834,160 +1013,341 @@ export default function SquadBuilderPage() {
         )}
 
         {rosterValidation.warnings.length > 0 && (
-          <div className="p-3 rounded-2xl bg-amber-500/10 text-amber-800 text-xs font-semibold border border-amber-400/35">
+          <div className="p-3 rounded-2xl bg-[var(--status-warning-bg)] text-[var(--status-warning-text)] text-xs font-semibold border border-[var(--status-warning-text)]/25">
             {rosterValidation.warnings.join(" • ")}
           </div>
         )}
 
+        {totalAssignedCount >= MIN_SQUAD_PLAYERS &&
+          rosterValidation.valid &&
+          rosterValidation.warnings.length === 0 && (
+            <motion.div
+              initial={azaltilmis ? false : { opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.18, ease: EASE.yumusak }}
+              className="p-3 rounded-2xl bg-[var(--status-success-bg)] text-[var(--status-success-text)] text-xs font-extrabold border border-[var(--status-success-text)]/25"
+              role="status"
+            >
+              Kadro kurallara uygun — paylaşım kartı oluşturmaya hazır.
+            </motion.div>
+          )}
+
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-7 space-y-5">
-            <section className="relative rounded-3xl bg-gradient-to-b from-emerald-700 via-emerald-800 to-emerald-950 text-white p-5 sm:p-6 border-2 border-emerald-400/50 shadow-lg space-y-5 overflow-hidden">
-              <div className="pointer-events-none absolute inset-x-6 top-1/2 -translate-y-1/2 border-t border-white/20" />
-              <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-28 h-28 rounded-full border border-white/20" />
+            {/* Taktik tahtası: çim, biçme şeritleri ve saha çizgileriyle */}
+            <section
+              aria-label="Taktik sahası"
+              className="relative flex flex-col rounded-3xl bg-gradient-to-b from-emerald-700 via-emerald-800 to-emerald-950 text-white p-4 sm:p-6 min-h-[480px] sm:min-h-[560px] border border-emerald-300/25 shadow-lg shadow-emerald-950/30 [box-shadow:inset_0_2px_28px_rgba(0,0,0,0.35),0_18px_40px_-22px_rgba(1,24,48,0.45)] overflow-hidden"
+            >
+              {/* Çim biçme şeritleri */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 opacity-60"
+                style={{
+                  background:
+                    "repeating-linear-gradient(90deg, rgba(255,255,255,0.045) 0 48px, rgba(0,0,0,0.07) 48px 96px)",
+                }}
+              />
+              {/* Saha çizgileri: dış hat, orta yuvarlak + orta çizgi, ceza sahaları */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-4 sm:inset-6 border border-white/25 rounded-2xl"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-4 sm:inset-x-6 top-1/2 border-t border-white/20"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-24 h-24 sm:w-28 sm:h-28 rounded-full border border-white/20"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-white/40"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute top-4 sm:top-6 left-1/2 -translate-x-1/2 w-[44%] h-[11%] border border-white/20 border-t-0 rounded-b-lg"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 w-[44%] h-[11%] border border-white/20 border-b-0 rounded-t-lg"
+              />
 
-              <div className="relative z-10 flex items-center justify-between text-xs font-extrabold">
-                <span className="px-3 py-1 rounded-full bg-black/25 backdrop-blur-xs">
+              <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold">
+                <span className="px-3 py-1 rounded-full bg-black/30 border border-white/15">
                   Diziliş: {activeFormation.label}
                 </span>
-                <span className="px-3 py-1 rounded-full bg-black/25 backdrop-blur-xs">
+                <span className="px-3 py-1 rounded-full bg-black/30 border border-white/15">
                   {tacticPlan}
                 </span>
               </div>
 
-              <div className="relative z-10 space-y-4 py-3">
+              <AnimatePresence initial={false}>
+                {selectedSlotKey && !selectedSlot?.player && (
+                  <motion.div
+                    initial={azaltilmis ? false : { opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.16, ease: EASE.yumusak }}
+                    className="relative z-10 mt-2 self-center px-3 py-1 rounded-full bg-amber-400/90 text-slate-950 text-[11px] font-black"
+                  >
+                    Slot seçili — havuzdan &ldquo;Slota Koy&rdquo; ile
+                    yerleştirin
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Dokunmatik: dolu slot seçilince aksiyonlar 36px hedefli
+                  alt şeride taşınır (kart içi butonlar yalnız sm+). */}
+              <AnimatePresence initial={false}>
+                {selectedSlot?.player && (
+                  <motion.div
+                    key="slot-actions"
+                    initial={azaltilmis ? false : { opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.16, ease: EASE.yumusak }}
+                    className="relative z-10 sm:hidden mt-2 flex items-center justify-between gap-2 rounded-2xl bg-black/35 border border-white/20 px-2.5 py-2"
+                  >
+                    <span className="text-xs font-extrabold truncate min-w-0">
+                      {selectedSlot.player.full_name}
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleMoveSlotToBench(selectedSlot.slotKey)
+                        }
+                        className="inline-flex items-center gap-1 h-9 px-3 rounded-xl bg-amber-400 text-slate-950 text-[11px] font-black cursor-pointer active:scale-95 transition-transform"
+                      >
+                        <IkonKulubeye className="w-3.5 h-3.5" />
+                        Yedek
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleRemoveFromSlot(selectedSlot.slotKey)
+                        }
+                        className="inline-flex items-center gap-1 h-9 px-3 rounded-xl bg-[var(--brand-red)] text-white text-[11px] font-black cursor-pointer active:scale-95 transition-transform"
+                      >
+                        <IkonKapat className="w-3 h-3" />
+                        Çıkar
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <div className="relative z-10 flex-1 flex flex-col justify-between gap-2 pt-2 pb-1">
                 {activeFormation.rows.map((row, rIdx) => {
                   const rowSlots = slots.filter((s) =>
                     s.slotKey.startsWith(`${formationKey}-${rIdx}-`)
                   );
+                  const line = normalizeLine(row.role);
+                  const meta = LINE_META[line];
+                  const prevLine =
+                    rIdx > 0
+                      ? normalizeLine(activeFormation.rows[rIdx - 1].role)
+                      : null;
+                  const showLabel = prevLine !== line;
+                  const rowFilled = rowSlots.filter((s) => s.player).length;
+
                   return (
-                    <div
-                      key={`${formationKey}-${rIdx}`}
-                      className="flex flex-wrap items-center justify-center gap-3"
-                    >
-                      {rowSlots.map((slot) => {
-                        const isPicked = selectedSlotKey === slot.slotKey;
-                        const isHovered = hoverSlotKey === slot.slotKey;
-                        const isRoleMatch = draggedPlayer
-                          ? normalizeLine(draggedPlayer.position) ===
-                            normalizeLine(slot.role)
-                          : false;
+                    <div key={`${formationKey}-${rIdx}`} className="min-w-0">
+                      <div className="flex items-center justify-between px-1.5 pb-1">
+                        <span className="inline-flex items-center gap-1.5 text-[9px] font-extrabold uppercase tracking-[0.16em] text-white/85">
+                          <span
+                            aria-hidden="true"
+                            className={`w-2 h-2 rounded-full ${meta.dot}`}
+                          />
+                          {showLabel ? line : ""}
+                        </span>
+                        <span className="text-[9px] font-extrabold text-white/60 k-sayi">
+                          {rowFilled}/{rowSlots.length}
+                        </span>
+                      </div>
+                      <div
+                        className="grid gap-1.5 sm:gap-2.5"
+                        style={{
+                          gridTemplateColumns: `repeat(${rowSlots.length}, minmax(0,1fr))`,
+                        }}
+                      >
+                        {rowSlots.map((slot) => {
+                          const isPicked = selectedSlotKey === slot.slotKey;
+                          const isHovered = hoverSlotKey === slot.slotKey;
+                          const isRoleMatch = draggedPlayer
+                            ? normalizeLine(draggedPlayer.position) ===
+                              normalizeLine(slot.role)
+                            : false;
 
-                        let slotColorClass =
-                          "bg-black/25 text-emerald-100 border-dashed border-white/40 hover:bg-black/35";
+                          let slotColorClass =
+                            "bg-black/25 text-emerald-100 border-dashed border-white/40 hover:bg-black/35";
 
-                        if (draggedPlayer) {
-                          if (isRoleMatch) {
-                            slotColorClass = isHovered
-                              ? "bg-emerald-500/75 text-white border-emerald-200 ring-2 ring-emerald-300 shadow-lg"
-                              : "bg-emerald-500/45 text-white border-emerald-300 shadow-md";
-                          } else {
-                            slotColorClass = isHovered
-                              ? "bg-amber-500/75 text-slate-950 border-amber-200 ring-2 ring-amber-300 shadow-lg"
-                              : "bg-amber-500/40 text-amber-100 border-amber-300 shadow-md";
+                          if (draggedPlayer) {
+                            if (isRoleMatch) {
+                              slotColorClass = isHovered
+                                ? "bg-amber-400/85 text-slate-950 border-amber-100 ring-2 ring-amber-300 shadow-lg"
+                                : "bg-amber-400/25 text-amber-100 border-amber-300/80 shadow-md";
+                            } else {
+                              slotColorClass = isHovered
+                                ? "bg-rose-500/80 text-white border-rose-200 ring-2 ring-rose-300 shadow-lg"
+                                : "bg-rose-500/25 text-rose-100 border-rose-400/60 shadow-md";
+                            }
+                          } else if (isPicked) {
+                            slotColorClass =
+                              "bg-amber-400 text-slate-950 border-white shadow-lg";
+                          } else if (slot.player) {
+                            slotColorClass =
+                              "bg-[#0a1f3a]/95 text-white border-white/45 shadow-md";
                           }
-                        } else if (isPicked) {
-                          slotColorClass =
-                            "bg-amber-400 text-slate-950 border-white shadow-lg";
-                        } else if (slot.player) {
-                          slotColorClass =
-                            "bg-[var(--brand-navy)]/95 text-white border-white/45 shadow-md";
-                        }
 
-                        return (
-                          <motion.div
-                            whileHover={
-                              azaltilmis ? undefined : { y: -3, scale: 1.03 }
-                            }
-                            whileTap={azaltilmis ? undefined : { scale: 0.96 }}
-                            animate={
-                              azaltilmis
-                                ? undefined
-                                : { scale: isHovered ? 1.07 : 1 }
-                            }
-                            transition={SPRING.keskin}
-                            key={slot.slotKey}
-                            draggable={Boolean(slot.player)}
-                            onDragStart={(e) => {
-                              if (slot.player) {
-                                startPlayerDrag(
-                                  e as unknown as React.DragEvent<HTMLElement>,
-                                  slot.player
-                                );
+                          const playerLine = slot.player
+                            ? LINE_META[normalizeLine(slot.player.position)]
+                            : meta;
+
+                          return (
+                            <motion.div
+                              whileHover={
+                                azaltilmis ? undefined : { y: -2, scale: 1.02 }
                               }
-                            }}
-                            onDragEnd={finishPlayerDrag}
-                            onDragOver={(e) => {
-                              e.preventDefault();
-                              if (hoverSlotKey !== slot.slotKey) {
-                                setHoverSlotKey(slot.slotKey);
+                              whileTap={azaltilmis ? undefined : { scale: 0.96 }}
+                              animate={
+                                azaltilmis
+                                  ? undefined
+                                  : { scale: isHovered ? 1.06 : 1 }
                               }
-                            }}
-                            onDragLeave={() => {
-                              if (hoverSlotKey === slot.slotKey) {
-                                setHoverSlotKey(null);
+                              transition={SPRING.keskin}
+                              key={slot.slotKey}
+                              role="group"
+                              aria-label={
+                                slot.player
+                                  ? `${slot.role} slotu: ${slot.player.full_name}`
+                                  : `${slot.role} slotu: boş`
                               }
-                            }}
-                            onDrop={(e) => {
-                              e.preventDefault();
-                              if (draggedPlayer) {
-                                handlePlaceInSpecificSlot(
-                                  slot.slotKey,
-                                  draggedPlayer
-                                );
-                              }
-                              finishPlayerDrag();
-                            }}
-                            onClick={() =>
-                              setSelectedSlotKey((prev) =>
-                                prev === slot.slotKey ? null : slot.slotKey
-                              )
-                            }
-                            className={`min-w-[118px] rounded-2xl px-3.5 py-2.5 text-center border cursor-pointer transition-colors ${slotColorClass}`}
-                          >
-                            <div className="flex items-center justify-center gap-1 text-[10px] font-black uppercase tracking-wider opacity-90">
-                              <span>{slot.role}</span>
-                              {slot.player?.jersey_number && (
-                                <span className="px-1.5 py-0.2 rounded bg-[var(--brand-red)] text-white text-[9px]">
-                                  #{slot.player.jersey_number}
+                              draggable={Boolean(slot.player)}
+                              onDragStart={(e) => {
+                                if (slot.player) {
+                                  startPlayerDrag(
+                                    e as unknown as React.DragEvent<HTMLElement>,
+                                    slot.player
+                                  );
+                                }
+                              }}
+                              onDragEnd={finishPlayerDrag}
+                              onDragOver={(e) => {
+                                e.preventDefault();
+                                if (hoverSlotKey !== slot.slotKey) {
+                                  setHoverSlotKey(slot.slotKey);
+                                }
+                              }}
+                              onDragLeave={() => {
+                                if (hoverSlotKey === slot.slotKey) {
+                                  setHoverSlotKey(null);
+                                }
+                              }}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                if (draggedPlayer) {
+                                  handlePlaceInSpecificSlot(
+                                    slot.slotKey,
+                                    draggedPlayer
+                                  );
+                                }
+                                finishPlayerDrag();
+                              }}
+                              className={`min-w-0 rounded-2xl px-1 sm:px-2 pt-1.5 pb-1 text-center border cursor-pointer transition-colors ${slotColorClass}`}
+                            >
+                              <button
+                                type="button"
+                                aria-pressed={isPicked}
+                                onClick={() =>
+                                  setSelectedSlotKey((prev) =>
+                                    prev === slot.slotKey ? null : slot.slotKey
+                                  )
+                                }
+                                className="block w-full cursor-pointer"
+                              >
+                                {/* Yerleşme anı: madalyon hafifçe üzerinden gelir */}
+                                <motion.div
+                                key={slot.player?.id ?? "empty"}
+                                initial={
+                                  azaltilmis ? false : { scale: 0.9, opacity: 0.6 }
+                                }
+                                animate={{ scale: 1, opacity: 1 }}
+                                transition={SPRING.yay}
+                              >
+                                <span
+                                  className={`mx-auto w-8 h-8 sm:w-9 sm:h-9 rounded-full grid place-items-center border text-[12px] sm:text-[13px] font-black k-sayi shadow-sm ${
+                                    slot.player
+                                      ? playerLine.saha
+                                      : "border-dashed border-white/40 bg-black/20 text-white/70"
+                                  }`}
+                                >
+                                  {slot.player?.jersey_number ?? meta.short}
                                 </span>
+                                <div
+                                  className={`text-[10px] sm:text-[11px] font-extrabold leading-tight truncate mt-1 ${
+                                    slot.player ? "" : "opacity-60"
+                                  }`}
+                                >
+                                  {slot.player
+                                    ? slot.player.full_name
+                                    : "Boş"}
+                                </div>
+                                <div className="text-[8px] sm:text-[9px] font-bold uppercase tracking-[0.12em] opacity-75 truncate">
+                                  {slot.role}
+                                </div>
+                                </motion.div>
+                              </button>
+
+                              {slot.player && (
+                                <div className="hidden sm:flex mt-1.5 pt-1 border-t border-white/15 items-center justify-center gap-1">
+                                  <button
+                                    type="button"
+                                    title="Yedek kulübesine al"
+                                    aria-label={`${slot.player.full_name} oyuncusunu yedek kulübesine al`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleMoveSlotToBench(slot.slotKey);
+                                    }}
+                                    className={`w-7 h-7 rounded-lg grid place-items-center transition-[background-color,transform] cursor-pointer active:scale-90 border ${
+                                      isPicked
+                                        ? "bg-slate-950/10 text-slate-900 border-slate-950/25 hover:bg-slate-950/20"
+                                        : "bg-amber-400/20 hover:bg-amber-400/35 text-amber-200 border-amber-300/35"
+                                    }`}
+                                  >
+                                    <IkonKulubeye className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Sahadan çıkar"
+                                    aria-label={`${slot.player.full_name} oyuncusunu sahada çıkar`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleRemoveFromSlot(slot.slotKey);
+                                    }}
+                                    className={`w-7 h-7 rounded-lg grid place-items-center transition-[background-color,transform] cursor-pointer active:scale-90 border ${
+                                      isPicked
+                                        ? "bg-slate-950/10 text-slate-900 border-slate-950/25 hover:bg-slate-950/20"
+                                        : "bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 border-rose-400/35"
+                                    }`}
+                                  >
+                                    <IkonKapat className="w-3 h-3" />
+                                  </button>
+                                </div>
                               )}
-                            </div>
-                            <div className="text-xs font-extrabold truncate mt-0.5">
-                              {slot.player ? slot.player.full_name : "Boş Slot"}
-                            </div>
-                            {slot.player && (
-                              <div className="mt-2 pt-1.5 border-t border-white/15 flex items-center justify-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleMoveSlotToBench(slot.slotKey);
-                                  }}
-                                  className="px-2 py-0.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/35 active:scale-95 text-amber-200 border border-amber-300/35 text-[10px] font-black tracking-wide transition-all cursor-pointer"
-                                >
-                                  Yedek
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleRemoveFromSlot(slot.slotKey);
-                                  }}
-                                  className="px-2 py-0.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 active:scale-95 text-rose-200 border border-rose-400/35 text-[10px] font-black tracking-wide transition-all cursor-pointer"
-                                >
-                                  Sil
-                                </button>
-                              </div>
-                            )}
-                          </motion.div>
-                        );
-                      })}
+                            </motion.div>
+                          );
+                        })}
+                      </div>
                     </div>
                   );
                 })}
               </div>
             </section>
 
+            {/* Yedek kulübesi: tümüyle çerçeveli amber düşme bölgesi */}
             <section
               onDragOver={(e) => {
                 e.preventDefault();
@@ -1001,69 +1361,100 @@ export default function SquadBuilderPage() {
                 }
                 finishPlayerDrag();
               }}
-              className={`k-artik p-4 sm:p-5 space-y-3 border-l-4 border-l-amber-400 transition-colors ${
-                hoverBench ? "ring-2 ring-amber-400 bg-amber-50/40" : ""
+              className={`k-artik p-4 sm:p-5 space-y-3 transition-[border-color,box-shadow,background-color] ${
+                hoverBench
+                  ? "border-amber-400/70 ring-2 ring-amber-400/60 bg-[color-mix(in_srgb,var(--brand-amber)_8%,var(--bg-surface))]"
+                  : ""
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="space-y-0.5">
-                  <span className="k-koz text-[10px] text-amber-600 block">
+                <div className="flex items-center gap-2.5">
+                  <span className="k-koz text-[10px] text-[var(--status-warning-text)]">
                     Maç Kadrosu Yedekleri
                   </span>
-                  <h3 className="text-base font-black text-[var(--text-primary)]">
-                    Yedek Kulübesi ({benchPlayers.length})
-                  </h3>
+                  <span className="k-etiket k-etiket--uyari k-sayi">
+                    {benchPlayers.length}
+                  </span>
                 </div>
                 <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
-                  Sürükleyebilir veya &ldquo;İlk 11&apos;e Al&rdquo; diyebilirsiniz
+                  Dokunarak seç ve yerleştir; masaüstünde
+                  sürükleyebilirsiniz
                 </span>
               </div>
 
               {benchPlayers.length === 0 ? (
-                <div className="rounded-2xl bg-[var(--bg-subtle)] border border-dashed border-[var(--border-subtle)] px-4 py-3.5 text-xs text-[var(--text-secondary)]">
-                  Yedek kulübesi boş. Oyuncuları buraya sürükleyebilir veya
-                  sağdaki listeden &ldquo;+ Yedek&rdquo; ile ekleyebilirsiniz.
+                <div className="rounded-2xl bg-[var(--bg-subtle)] border border-dashed border-[var(--border-strong)] px-4 py-4 text-xs text-[var(--text-secondary)]">
+                  Kulübe boş — oyuncuları buraya sürükleyin ya da havuzdan{" "}
+                  <span className="font-black text-[var(--text-primary)]">
+                    + Yedek
+                  </span>{" "}
+                  ile ekleyin.
                 </div>
               ) : (
                 <div className="flex flex-wrap gap-2">
-                  {benchPlayers.map((bp) => (
-                    <div
-                      key={bp.id}
-                      draggable
-                      onDragStart={(e) => startPlayerDrag(e, bp)}
-                      onDragEnd={finishPlayerDrag}
-                      className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs font-bold cursor-grab active:cursor-grabbing"
-                    >
-                      {bp.jersey_number && (
-                        <span className="font-black text-[var(--brand-navy)]">
-                          #{bp.jersey_number}
+                  <AnimatePresence initial={false} mode="popLayout">
+                    {benchPlayers.map((bp) => (
+                      <motion.div
+                        layout
+                        key={bp.id}
+                        initial={azaltilmis ? false : { opacity: 0, scale: 0.94 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.94 }}
+                        transition={SPRING.keskin}
+                        draggable
+                        onDragStart={(e) =>
+                          startPlayerDrag(
+                            e as unknown as React.DragEvent<HTMLElement>,
+                            bp
+                          )
+                        }
+                        onDragEnd={finishPlayerDrag}
+                        className="inline-flex items-center gap-2 pl-1 pr-1.5 py-1 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs font-bold cursor-grab active:cursor-grabbing hover:border-[var(--border-strong)] transition-colors"
+                      >
+                        <span
+                          className={`w-6 h-6 shrink-0 rounded-full grid place-items-center text-[10px] font-black k-sayi border border-[var(--border-strong)] ${
+                            LINE_META[normalizeLine(bp.position)].havuz
+                          }`}
+                        >
+                          {bp.jersey_number ??
+                            LINE_META[normalizeLine(bp.position)].short}
                         </span>
-                      )}
-                      <span>{bp.full_name}</span>
-                      <button
-                        type="button"
-                        onClick={() => handleAssignToStarting(bp)}
-                        className="text-[10px] font-black text-[var(--brand-red)] hover:underline cursor-pointer"
-                      >
-                        İlk 11&apos;e Al
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveFromBench(bp.id)}
-                        className="text-slate-400 hover:text-rose-600 font-black cursor-pointer"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
+                        <span className="max-w-[130px] truncate">
+                          {bp.full_name}
+                        </span>
+                        <button
+                          type="button"
+                          title="İlk 11'e al"
+                          aria-label={`${bp.full_name} oyuncusunu ilk 11'e al`}
+                          onClick={() => handleAssignToStarting(bp)}
+                          className="w-8 h-8 sm:w-7 sm:h-7 rounded-full grid place-items-center bg-[var(--brand-red)] text-white hover:opacity-90 active:scale-90 transition-[opacity,transform] cursor-pointer"
+                        >
+                          <IkonYukari className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Kadro dışı bırak"
+                          aria-label={`${bp.full_name} oyuncusunu kadro dışı bırak`}
+                          onClick={() => handleRemoveFromBench(bp.id)}
+                          className="w-8 h-8 sm:w-7 sm:h-7 rounded-full grid place-items-center text-[var(--text-muted)] hover:text-[var(--status-danger-text)] hover:bg-[var(--status-danger-bg)] active:scale-90 transition-colors cursor-pointer"
+                        >
+                          <IkonKapat className="w-3 h-3" />
+                        </button>
+                      </motion.div>
+                    ))}
+                  </AnimatePresence>
                 </div>
               )}
             </section>
           </div>
 
           <aside className="lg:col-span-5 k-artik p-5 sm:p-6 space-y-4">
-            <div className="space-y-1">
-              <span className="k-koz text-[10px] text-[var(--brand-red)] block">
+            <div className="space-y-1.5">
+              <span
+                className={`k-etiket ${
+                  isPlayerLoggedIn ? "k-etiket--bilgi" : "k-etiket--uyari"
+                }`}
+              >
                 {isPlayerLoggedIn
                   ? "Sporcu Girişi Aktif"
                   : "Misafir Modu • Boş Profiller"}
@@ -1075,7 +1466,7 @@ export default function SquadBuilderPage() {
               </h2>
               <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                 {isPlayerLoggedIn
-                  ? "Mevkiler Kaleci, Defans, Orta Saha ve Forvet olarak düzenlenir. Sürüklemede aynı mevki yeşil, farklı mevki kurumsal kehribar sarı yanar."
+                  ? "Mevkiler Kaleci, Defans, Orta Saha ve Forvet olarak düzenlenir. Sürüklemede aynı mevki kehribar, farklı mevki kurumsal kırmızı yanar."
                   : "Sporcu girişi yapılmadığı için kayıtlı sporcular gizlidir. İsim vererek boş profiller oluşturup kadroya yerleştirebilirsiniz."}
               </p>
             </div>
@@ -1088,15 +1479,21 @@ export default function SquadBuilderPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <input
                     type="text"
+                    name="profile_name"
+                    autoComplete="off"
+                    aria-label="Oyuncu adı"
                     value={newProfileName}
                     onChange={(e) => setNewProfileName(e.target.value)}
-                    placeholder="Oyuncu adı..."
+                    placeholder="Oyuncu adı…"
                     className="sm:col-span-2 k-alan text-xs font-bold"
                   />
                   <input
                     type="number"
                     min={1}
                     max={99}
+                    name="profile_number"
+                    autoComplete="off"
+                    aria-label="Forma numarası"
                     value={newProfileNumber}
                     onChange={(e) => setNewProfileNumber(e.target.value)}
                     placeholder="No"
@@ -1105,6 +1502,8 @@ export default function SquadBuilderPage() {
                 </div>
                 <div className="flex gap-2">
                   <select
+                    name="profile_position"
+                    aria-label="Mevki"
                     value={newProfilePosition}
                     onChange={(e) => setNewProfilePosition(e.target.value)}
                     className="flex-1 k-alan text-xs font-bold"
@@ -1115,7 +1514,7 @@ export default function SquadBuilderPage() {
                     <option value="Forvet">Forvet</option>
                   </select>
                   <motion.button
-                    whileTap={{ scale: 0.97 }}
+                    whileTap={azaltilmis ? undefined : { scale: 0.97 }}
                     type="submit"
                     className="k-buton k-buton--lacivert shrink-0"
                   >
@@ -1126,91 +1525,142 @@ export default function SquadBuilderPage() {
             )}
 
             <div className="space-y-2">
-              <input
-                type="text"
-                value={poolSearch}
-                onChange={(e) => setPoolSearch(e.target.value)}
-                placeholder="Havuzda oyuncu, mevki veya forma no ara..."
-                className="k-alan text-xs font-semibold"
-              />
+              <div className="relative">
+                <IkonArama className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)]" />
+                <input
+                  type="text"
+                  name="pool_search"
+                  autoComplete="off"
+                  aria-label="Havuzda oyuncu, mevki veya forma no ara"
+                  value={poolSearch}
+                  onChange={(e) => setPoolSearch(e.target.value)}
+                  placeholder="Oyuncu, mevki veya forma no ara…"
+                  className="k-alan !pl-9 text-xs font-semibold"
+                />
+              </div>
               {isPlayerLoggedIn && (
                 <label className="flex items-center gap-2 text-xs font-semibold text-[var(--text-secondary)] cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={onlyEligiblePlayers}
                     onChange={(e) => setOnlyEligiblePlayers(e.target.checked)}
-                    className="rounded border-[var(--border-strong)]"
+                    className="h-3.5 w-3.5 rounded border-[var(--border-strong)] accent-[var(--brand-red)]"
                   />
                   <span>Yalnızca seçili kategoriye uygun oyuncuları göster</span>
                 </label>
               )}
             </div>
 
-            <div className="divide-y divide-[var(--border-subtle)] max-h-[420px] overflow-y-auto">
-              {availablePool.map((item) => {
-                const isStarter = slots.some((s) => s.player?.id === item.id);
-                const isBench = benchPlayers.some((b) => b.id === item.id);
-                const elig = isPlayerLoggedIn
-                  ? checkPlayerEligibility(item, selectedCategory)
-                  : { eligible: true, isQuota: false };
-
-                return (
-                  <div
-                    key={item.id}
-                    draggable
-                    onDragStart={(e) => startPlayerDrag(e, item)}
-                    onDragEnd={finishPlayerDrag}
-                    className="py-3 flex items-center justify-between gap-2 text-xs cursor-grab active:cursor-grabbing"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-extrabold text-[var(--text-primary)] truncate">
-                        {item.full_name}
-                        {item.jersey_number ? ` #${item.jersey_number}` : ""}
-                        {elig.isQuota ? " • Kontenjan" : ""}
-                      </div>
-                      <div className="text-[11px] text-[var(--text-secondary)]">
-                        {item.position || "Oyuncu"}
-                        {isPlayerLoggedIn && item.age_group
-                          ? ` • ${item.age_group}`
-                          : ""}
-                        {isStarter
-                          ? " • Sahada (İlk 11)"
-                          : isBench
-                            ? " • Yedek Kulübesi"
-                            : ""}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <motion.button
-                        whileTap={{ scale: 0.96 }}
-                        type="button"
-                        onClick={() => handleAssignToStarting(item)}
-                        className={`k-buton !py-1.5 !px-2.5 text-[11px] ${
-                          isStarter
-                            ? "!bg-rose-100 !text-rose-700"
-                            : "k-buton--kirmizi"
-                        }`}
-                      >
-                        {selectedSlotKey ? "Slota Koy" : "İlk 11"}
-                      </motion.button>
-
-                      <motion.button
-                        whileTap={{ scale: 0.96 }}
-                        type="button"
-                        onClick={() => handleAssignToBench(item)}
-                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black border cursor-pointer transition-colors ${
-                          isBench
-                            ? "bg-amber-400 text-slate-950 border-amber-400"
-                            : "bg-[var(--bg-subtle)] text-[var(--text-primary)] border-[var(--border-subtle)] hover:border-[var(--brand-navy)]"
-                        }`}
-                      >
-                        + Yedek
-                      </motion.button>
-                    </div>
+            <div className="max-h-[420px] overflow-y-auto rounded-2xl border border-[var(--border-subtle)]">
+              {availablePool.length === 0 ? (
+                <div className="px-4 py-6 text-center space-y-2">
+                  <div className="text-xs font-extrabold text-[var(--text-primary)]">
+                    Havuzda eşleşen oyuncu yok
                   </div>
-                );
-              })}
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    {poolSearch.trim()
+                      ? "Aramanızı gevşetin veya temizleyip tüm havuza dönün."
+                      : "Bu kategoriye uygun oyuncu görünmüyor; filtreyi kapatıp yeniden bakın."}
+                  </p>
+                  {poolSearch.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setPoolSearch("")}
+                      className="k-buton k-buton--hayalet !py-1.5 !px-3 !text-[11px]"
+                    >
+                      Aramayı Temizle
+                    </button>
+                  )}
+                </div>
+              ) : (
+                availablePool.map((item) => {
+                  const isStarter = slots.some((s) => s.player?.id === item.id);
+                  const isBench = benchPlayers.some((b) => b.id === item.id);
+                  const elig = isPlayerLoggedIn
+                    ? checkPlayerEligibility(item, selectedCategory)
+                    : { eligible: true, isQuota: false };
+                  const itemLine = LINE_META[normalizeLine(item.position)];
+
+                  return (
+                    <div
+                      key={item.id}
+                      draggable
+                      onDragStart={(e) => startPlayerDrag(e, item)}
+                      onDragEnd={finishPlayerDrag}
+                      className="k-kilcik grid-cols-[auto_minmax(0,1fr)_auto] cursor-grab active:cursor-grabbing"
+                    >
+                      <span
+                        className={`w-8 h-8 rounded-full grid place-items-center text-[11px] font-black k-sayi border border-[var(--border-strong)] ${itemLine.havuz}`}
+                        aria-hidden="true"
+                      >
+                        {item.jersey_number ?? itemLine.short}
+                      </span>
+
+                      <div className="min-w-0">
+                        <div className="font-extrabold text-xs text-[var(--text-primary)] truncate">
+                          {item.full_name}
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          <span className="text-[11px] text-[var(--text-secondary)]">
+                            {item.position || "Oyuncu"}
+                            {isPlayerLoggedIn && item.age_group
+                              ? ` • ${item.age_group}`
+                              : ""}
+                          </span>
+                          {isStarter && (
+                            <span className="k-etiket k-etiket--basari !text-[9px] !py-0">
+                              Sahada
+                            </span>
+                          )}
+                          {isBench && (
+                            <span className="k-etiket k-etiket--uyari !text-[9px] !py-0">
+                              Yedek
+                            </span>
+                          )}
+                          {elig.isQuota && (
+                            <span className="k-etiket k-etiket--bilgi !text-[9px] !py-0">
+                              Kontenjan
+                            </span>
+                          )}
+                          {isPlayerLoggedIn && !elig.eligible && (
+                            <span className="k-etiket k-etiket--tehlike !text-[9px] !py-0">
+                              Uygun değil
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <motion.button
+                          whileTap={azaltilmis ? undefined : { scale: 0.96 }}
+                          type="button"
+                          onClick={() => handleAssignToStarting(item)}
+                          className={`k-buton !py-1.5 !px-2.5 !text-[11px] !min-h-9 ${
+                            isStarter
+                              ? "!bg-[var(--status-danger-bg)] !text-[var(--status-danger-text)]"
+                              : "k-buton--kirmizi"
+                          }`}
+                        >
+                          {selectedSlotKey ? "Slota Koy" : "İlk 11"}
+                        </motion.button>
+
+                        <motion.button
+                          whileTap={azaltilmis ? undefined : { scale: 0.96 }}
+                          type="button"
+                          onClick={() => handleAssignToBench(item)}
+                          className={`min-h-9 px-2.5 py-1.5 rounded-xl text-[11px] font-black border cursor-pointer transition-colors ${
+                            isBench
+                              ? "bg-amber-400 text-slate-950 border-amber-400"
+                              : "bg-[var(--bg-subtle)] text-[var(--text-primary)] border-[var(--border-subtle)] hover:border-[var(--brand-navy)]"
+                          }`}
+                        >
+                          {isBench ? "− Yedek" : "+ Yedek"}
+                        </motion.button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </aside>
         </div>

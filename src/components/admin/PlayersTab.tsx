@@ -12,6 +12,7 @@ import {
   getDuplicatePlayerKeys,
   getPlayerWarnings,
 } from "@/lib/club-utils";
+import { seciliKategori } from "@/lib/age-groups";
 
 const supabase = createClient();
 
@@ -79,6 +80,102 @@ export function PlayersTab({
   );
   const [editPointSign, setEditPointSign] = useState<"+" | "-" | null>(null);
   const [editPointAmount, setEditPointAmount] = useState<string>("5");
+  const [yasGuncelleniyor, setYasGuncelleniyor] = useState(false);
+
+  /**
+   * Aktif lig etiketleri: tasks_assignments.age_group distinct ("U17 LİGİ",
+   * "SÜPER AMATÖR LİGİ" vb.). TFF motoru bunlara bakarak AKTİF olan en üst
+   * kategoriyi seçer. Hata olursa boş dizi döner → motor doğal hesaba düşer.
+   */
+  async function getirAktifLigEtiketleri(): Promise<string[]> {
+    const { data, error } = await supabase
+      .from("tasks_assignments")
+      .select("age_group")
+      .not("age_group", "is", null);
+    if (error || !data) return [];
+    return Array.from(
+      new Set(
+        (data as { age_group: string | null }[])
+          .map((s) => (s.age_group || "").trim())
+          .filter(Boolean)
+      )
+    );
+  }
+
+  /**
+   * GEÇMİŞE UYGULAMA — "Yaş Gruplarını Otomatik Güncelle (TFF)":
+   * tüm kadro için seciliKategori (uygun kategoriler ∩ aktif ligler, öncelik:
+   * en üst aktif U → yetişkin lig) hesaplanır; farklı olanlar toplu güncellenir.
+   * Doğum tarihi boş olan sporculara dokunulmaz (motor onları "Minikler" sayar).
+   */
+  async function topluYasGuncelle() {
+    if (yasGuncelleniyor) return;
+    setYasGuncelleniyor(true);
+    const aktifEtiketler = await getirAktifLigEtiketleri();
+
+    type Degisim = { id: string; ad: string; eski: string; yeni: string };
+    const degisimler: Degisim[] = [];
+    for (const p of players) {
+      if (!p.birth_date) continue;
+      const hedef = seciliKategori(p.birth_date, aktifEtiketler);
+      if (hedef !== p.age_group) {
+        degisimler.push({ id: p.id, ad: p.full_name, eski: p.age_group, yeni: hedef });
+      }
+    }
+    setYasGuncelleniyor(false);
+
+    if (degisimler.length === 0) {
+      onFeedback(
+        `TFF motoru kontrol edildi (${aktifEtiketler.length} aktif lig etiketi): tüm kadro zaten doğru yaş grubunda — 0 değişiklik.`
+      );
+      return;
+    }
+    if (
+      !(await onay(
+        `${degisimler.length} sporcunun yaş grubu TFF motoruna göre değişecek (aktif ligler: ${
+          aktifEtiketler.length > 0 ? aktifEtiketler.join(", ") : "yok — doğal hesap"
+        }). Onaylıyor musunuz?`,
+        {
+          baslik: "Yaş Gruplarını Güncelle (TFF)",
+          olumluMetin: "Evet, Güncelle",
+        }
+      ))
+    )
+      return;
+
+    setYasGuncelleniyor(true);
+    const basarisizlar: string[] = [];
+    for (const d of degisimler) {
+      const { error } = await supabase
+        .from("players")
+        .update({ age_group: d.yeni })
+        .eq("id", d.id);
+      if (error) basarisizlar.push(`${d.ad}: ${error.message}`);
+    }
+    setYasGuncelleniyor(false);
+
+    // Eski→yeni listesi konsolda da görünsün (denetim izi).
+    console.table(
+      degisimler.map((d) => ({ sporcu: d.ad, eski: d.eski, yeni: d.yeni }))
+    );
+    await onRefreshPlayers();
+
+    const basarili = degisimler.length - basarisizlar.length;
+    onFeedback(
+      basarisizlar.length > 0
+        ? `${basarili} sporcunun yaş grubu güncellendi, ${basarisizlar.length} kayıt başarısız: ${basarisizlar[0]}`
+        : `${basarili} sporcunun yaş grubu TFF motoruna göre güncellendi.`
+    );
+    await onLogActivity(
+      "Yaş Grubu Toplu Güncelleme (TFF)",
+      `${basarili}/${degisimler.length} sporcu güncellendi (aktif ligler: ${
+        aktifEtiketler.join(", ") || "yok"
+      }) — ${degisimler
+        .slice(0, 25)
+        .map((d) => `${d.ad}: ${d.eski}→${d.yeni}`)
+        .join(", ")}${degisimler.length > 25 ? ` +${degisimler.length - 25} sporcu daha` : ""}`
+    );
+  }
 
   const canManageCategories = role === "admin" || role === "coach";
   const tableColSpan =
@@ -136,11 +233,66 @@ export function PlayersTab({
     setEditPointAmount("5");
   }
 
+  /**
+   * KULÜP BONUSU GÖNDERME (2026-12-17 kararı): + puan artık skill_points'e
+   * DOĞRUDAN yazılmaz — /api/admin/yonetici-bonus "ekle" ile bekleyen ödül
+   * satırı olur; sporcu mobil/web "ÖDÜLLERİM"inden "Topla"yınca kartına
+   * işlenir. Bu yüzden burada HİÇBİR iyimser (optimistic) puan artışı yok.
+   * Ortak yardımcı: hem satır içi + butonu hem düzenleme modalı kullanır.
+   */
+  async function kulupBonusuGonder(
+    sporcu: { id: string; full_name: string },
+    puan: number
+  ): Promise<boolean> {
+    try {
+      const res = await fetch("/api/admin/yonetici-bonus", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          islem: "ekle",
+          playerId: sporcu.id,
+          puan,
+          aciklama: "Yönetim paneli",
+        }),
+      });
+      const sonuc = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+      } | null;
+      if (!res.ok || !sonuc?.ok) {
+        onFeedback(
+          "Kulüp bonusu gönderilemedi: " +
+            (sonuc?.error || `sunucuya ulaşılamadı (HTTP ${res.status}).`)
+        );
+        return false;
+      }
+    } catch {
+      onFeedback("Kulüp bonusu gönderilemedi: ağ hatası.");
+      return false;
+    }
+
+    onFeedback(
+      `+${puan} kulüp bonusu gönderildi — ${sporcu.full_name} sporcusunun ÖDÜLLERİM'inde.`
+    );
+    await onLogActivity(
+      "Kulüp Bonusu Gönderme",
+      `${sporcu.full_name} oyuncusuna +${puan} puan kulüp bonusu gönderildi (sporcunun ÖDÜLLERİM'inde bekliyor, toplayınca kartına işlenir).`
+    );
+    return true;
+  }
+
   async function adjustPlayerPoints(p: ExtendedPlayer, delta: number) {
+    // (+) DALI: bekleyen kulüp bonusu — skill_points'e dokunulmaz.
+    if (delta > 0) {
+      await kulupBonusuGonder(p, delta);
+      return;
+    }
+
+    // (−) DALI: eski davranış olduğu gibi kalır (doğrudan güncelle, taban 0).
     const snapshot = players;
     const currentPts = p.skill_points ?? 20;
     const nextPts = Math.max(0, currentPts + delta);
-    const label = delta >= 0 ? `+${delta}` : `${delta}`;
+    const label = `${delta}`;
 
     setPlayers((prev) =>
       prev.map((x) =>
@@ -273,7 +425,10 @@ export function PlayersTab({
     e.preventDefault();
     if (addingPlayer) return;
 
-    const ageGroup = calcAgeGroupFromBirthDate(newPlayer.birth_date);
+    // TFF motoru: aktif lig varsa en üst aktif kategori, yoksa doğal hesap.
+    // (Etiket okunamazsa boş dizi → motor calcAgeGroupFromBirthDate'e düşer.)
+    const aktifEtiketlerEkle = await getirAktifLigEtiketleri();
+    const ageGroup = seciliKategori(newPlayer.birth_date, aktifEtiketlerEkle);
     const secondGroup =
       newPlayer.secondary_age_group &&
       newPlayer.secondary_age_group !== ageGroup
@@ -431,12 +586,15 @@ export function PlayersTab({
       1,
       Math.min(99, parseInt(editPointAmount, 10) || 0)
     );
-    const signedDelta =
-      editPointSign === "+"
-        ? rawAmount
-        : editPointSign === "-"
-        ? -rawAmount
-        : 0;
+    // KULÜP BONUSU (2026-12-17): "+" seçimi skill_points'i DEĞİŞTİRMEZ —
+    // kayıt sonrası bekleyen bonus satırı olarak gönderilir (aşağıda).
+    // "-" ve seçim yok eski davranışta kalır (doğrudan güncelleme).
+    const plusBonus = editPointSign === "+" && rawAmount > 0 ? rawAmount : 0;
+    const signedDelta = plusBonus
+      ? 0
+      : editPointSign === "-"
+      ? -rawAmount
+      : 0;
     const basePoints = Number(editingPlayer.skill_points ?? 20);
     const nextSkillPoints = Math.max(0, basePoints + signedDelta);
 
@@ -466,12 +624,15 @@ export function PlayersTab({
     );
     setEditingPlayer(null);
 
-    const pointLogText =
-      Boolean(editPointSign && rawAmount > 0)
-        ? ` (${editPointSign}${rawAmount}p -> ${nextSkillPoints}p)`
-        : "";
+    const pointLogText = plusBonus
+      ? ` (+${plusBonus} puan KULÜP BONUSU olarak gönderildi — ÖDÜLLERİM'de bekliyor)`
+      : Boolean(editPointSign && rawAmount > 0)
+      ? ` (${editPointSign}${rawAmount}p -> ${nextSkillPoints}p)`
+      : "";
     onFeedback(
-      Boolean(editPointSign && rawAmount > 0)
+      plusBonus
+        ? `${updatedRecord.full_name} bilgileri güncelleniyor (+${plusBonus} puan kulüp bonusu sıraya alındı).`
+        : Boolean(editPointSign && rawAmount > 0)
         ? `${updatedRecord.full_name} bilgileri güncellendi (${editPointSign}${rawAmount}p • Yeni Puan: ${nextSkillPoints}).`
         : `${updatedRecord.full_name} bilgileri güncellendi.`
     );
@@ -491,7 +652,10 @@ export function PlayersTab({
         is_representative: isRep,
         license_no: cleanLicense,
         bound_device_id: updatedRecord.bound_device_id,
-        skill_points: nextSkillPoints,
+        // "+" seçiliyse skill_points'E YAZILMAZ: puan bekleyen kulüp bonusu
+        // olur (aşağıdaki kulupBonusuGonder). Bu, aynı anda mobilde "Topla"ma
+        // yarışında bankayı ezmemek için de gerekli.
+        ...(plusBonus ? {} : { skill_points: nextSkillPoints }),
       })
       .eq("id", updatedRecord.id);
 
@@ -525,6 +689,16 @@ export function PlayersTab({
         onFeedback(`${updatedRecord.full_name} bilgileri ve PIN guncellendi.`);
       }
     }
+
+    // "+" seçimi: profil kaydı BAŞARILI olduktan sonra bekleyen kulüp bonusu
+    // olarak gönderilir (skill_points güncellemesi payload'da yoktu).
+    if (plusBonus) {
+      await kulupBonusuGonder(
+        { id: updatedRecord.id, full_name: updatedRecord.full_name },
+        plusBonus
+      );
+    }
+
     await onLogActivity(
       "Oyuncu Düzenleme",
       `${updatedRecord.full_name} (${updatedAgeGroup}${
@@ -818,6 +992,20 @@ export function PlayersTab({
 
           <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
             {role === "admin" && (
+              <motion.button
+                whileTap={{ scale: 0.97 }}
+                type="button"
+                onClick={topluYasGuncelle}
+                disabled={yasGuncelleniyor}
+                title="Tüm kadronun yaş grubunu TFF uygunluk motoruna göre toplu düzeltir: uygun kategoriler ∩ aktif ligler (en üst aktif U, yoksa yetişkin lig)."
+                className="k-buton k-buton--lacivert min-h-[38px] !py-2 !px-3 !text-xs whitespace-nowrap disabled:opacity-60"
+              >
+                {yasGuncelleniyor
+                  ? "TFF Motoru Çalışıyor..."
+                  : "Yaş Gruplarını Otomatik Güncelle (TFF)"}
+              </motion.button>
+            )}
+            {role === "admin" && (
               <div className="flex items-center gap-1.5 bg-[var(--bg-subtle)] border border-[var(--border-subtle)] rounded-xl px-3 py-1.5 min-h-[38px]">
                 <span className="k-koz text-[10px]">Puan Adımı:</span>
                 <input
@@ -985,7 +1173,7 @@ export function PlayersTab({
                                     <motion.button
                                       whileTap={{ scale: 0.9 }}
                                       type="button"
-                                      title={`+${pointStep} Puan`}
+                                      title={`+${pointStep} Kulüp Bonusu — sporcunun ÖDÜLLERİM'ine gönderir`}
                                       onClick={() =>
                                         adjustPlayerPoints(p, pointStep)
                                       }
@@ -1063,8 +1251,10 @@ export function PlayersTab({
                                         {editingPlayer.skill_points ?? 20}p)
                                       </div>
                                       <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                                        + veya - işaretini seçin ve 1–99 arası
-                                        puan girin (Varsayılan: +5)
+                                        1–99 arası puan girin: + bekleyen{" "}
+                                        <b>KULÜP BONUSU</b> gönderir (sporcunun
+                                        ÖDÜLLERİM'inde), - doğrudan puandan
+                                        düşer (Varsayılan: +5)
                                       </div>
                                     </div>
 

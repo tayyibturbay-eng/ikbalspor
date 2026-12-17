@@ -216,7 +216,7 @@ export function Navbar() {
             onError={() => {
               if (logoSrc !== "/logo-square.png") setLogoSrc("/logo-square.png");
             }}
-            className={`object-contain bg-white p-0.5 border border-amber-300/40 shrink-0 shadow-2xs rounded-xl transition-all duration-300 ${
+            className={`object-contain bg-white p-0.5 border border-amber-300/40 shrink-0 shadow-2xs rounded-xl transition-[width,height] duration-300 ${
               kucuk ? "w-9 h-9 sm:w-9 sm:h-9" : "w-9 h-9 sm:w-10 sm:h-10"
             }`}
           />
@@ -279,7 +279,7 @@ export function Navbar() {
                         key={item.label}
                         href={item.href}
                         onClick={() => setClubMenuOpen(false)}
-                        className="group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-white border-l-2 border-transparent hover:border-amber-300 hover:bg-[var(--brand-red)] transition-all"
+                        className="group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-white border-l-2 border-transparent hover:border-amber-300 hover:bg-[var(--brand-red)] transition-colors"
                       >
                         <div className="transition-transform duration-200 group-hover:translate-x-1.5">
                           <div className="text-sm font-extrabold text-white group-hover:text-amber-100">
@@ -377,6 +377,7 @@ export function Navbar() {
                 <button
                   type="button"
                   onClick={() => setMobileClubOpen((prev) => !prev)}
+                  aria-expanded={mobileClubOpen}
                   className="w-full min-h-[40px] px-3.5 py-2 rounded-xl bg-white/10 text-xs font-extrabold text-white flex items-center justify-between cursor-pointer"
                 >
                   <span>Kulüp</span>
@@ -395,7 +396,7 @@ export function Navbar() {
                           key={item.label}
                           href={item.href}
                           onClick={() => setMobileMenuOpen(false)}
-                          className="group flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-extrabold text-white hover:bg-[var(--brand-red)] transition-all"
+                          className="group flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-extrabold text-white hover:bg-[var(--brand-red)] transition-colors"
                         >
                           <span className="transition-transform duration-200 group-hover:translate-x-1.5">
                             {item.label}

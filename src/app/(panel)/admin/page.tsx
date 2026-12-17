@@ -23,6 +23,11 @@ import {
   UserRole,
 } from "@/types/club";
 import { AdminLogin } from "@/components/admin/AdminLogin";
+import {
+  AdminNavIzgara,
+  AdminNavSidebar,
+  type AdminNavGrup,
+} from "@/components/admin/AdminNav";
 import { OnaySaglayici } from "@/components/ui/OnayDialog";
 
 /**
@@ -226,11 +231,12 @@ type SekmeOgesi = {
 };
 
 /**
- * Sekme navigasyonu dört anlamlı gruba ayrıldı: "Daha fazla" açılır menüsü
- * kaldırıldı ve tüm sekmeler grup başlıklarıyla açıkta kaldı. Sekme İD'leri
- * ve rol görünürlüğü AYNEN korunur (yalnız dizilim değişti); bu tabloda
- * listelenmeyen bir sekme otomatik olarak "Diğer" grubuna düşer, böylece
- * hiçbir sekme gizli kalamaz.
+ * Sekme navigasyonu dört anlamlı gruba ayrıldı: geniş ekranda sol dikey
+ * sidebar (AdminNavSidebar), dar ekranda ikonlu ızgara (AdminNavIzgara) —
+ * "Daha fazla" açılır menüsü yok, tüm sekmeler açıkta. Sekme İD'leri ve rol
+ * görünürlüğü AYNEN korunur (yalnız dizilim değişti); bu tabloda listelenmeyen
+ * bir sekme otomatik olarak "Diğer" grubuna düşer, böylece hiçbir sekme gizli
+ * kalamaz.
  */
 type SekmeGrubu = { baslik: string; sekmeler: AdminTab[] };
 
@@ -247,7 +253,7 @@ const SEKME_GRUPLARI: SekmeGrubu[] = [
   { baslik: "İletişim", sekmeler: ["bildirim", "medya", "islemler"] },
 ];
 
-/** Dar ekranda tek şeride sığsın diye kısaltılmış sekme etiketleri. */
+/** Dar ekrandaki ikonlu ızgara hücreleri için kısaltılmış sekme etiketleri. */
 const KISA_ETIKET: Record<AdminTab, string> = {
   oyuncular: "Oyuncular",
   talepler: "Talepler",
@@ -264,33 +270,6 @@ const KISA_ETIKET: Record<AdminTab, string> = {
   belgeler: "Belgeler",
   islemler: "İşlemler",
 };
-
-/** Sekme sayacı rozeti: aktifte beyaz yarı saydam, değilse kırmızı/nötr. */
-function SekmeSayisi({
-  count,
-  highlight,
-  active,
-  className,
-}: {
-  count: number;
-  highlight?: boolean;
-  active: boolean;
-  className?: string;
-}) {
-  return (
-    <span
-      className={`shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-black leading-none tabular-nums ${
-        active
-          ? "bg-white/20 text-white"
-          : highlight
-          ? "bg-[var(--brand-red)] text-white"
-          : "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)]"
-      }${className ? ` ${className}` : ""}`}
-    >
-      {count}
-    </span>
-  );
-}
 
 function AdminPanel() {
   const router = useRouter();
@@ -653,47 +632,54 @@ function AdminPanel() {
   // içinden kendi sekmelerini çeker. Boş grup gösterilmez (coach'ta yalnız
   // Saha ve İletişim çıkar); tabloda listelenmeyen sekme "Diğer"e düşer.
   const atananIds = new Set(SEKME_GRUPLARI.flatMap((g) => g.sekmeler));
-  const gruplar: Array<{ baslik: string; items: SekmeOgesi[] }> =
-    SEKME_GRUPLARI.map((g) => ({
-      baslik: g.baslik,
-      items: g.sekmeler
-        .map((id) => availableTabs.find((t) => t.id === id))
-        .filter((t): t is SekmeOgesi => Boolean(t)),
-    })).filter((g) => g.items.length > 0);
+  const kisaEkle = (t: SekmeOgesi) => ({ ...t, kisaLabel: KISA_ETIKET[t.id] });
+  const gruplar: AdminNavGrup[] = SEKME_GRUPLARI.map((g) => ({
+    baslik: g.baslik,
+    items: g.sekmeler
+      .map((id) => availableTabs.find((t) => t.id === id))
+      .filter((t): t is SekmeOgesi => Boolean(t))
+      .map(kisaEkle),
+  })).filter((g) => g.items.length > 0);
   const digerSekmeler = availableTabs.filter((t) => !atananIds.has(t.id));
   if (digerSekmeler.length > 0) {
-    gruplar.push({ baslik: "Diğer", items: digerSekmeler });
+    gruplar.push({
+      baslik: "Diğer",
+      items: digerSekmeler.map(kisaEkle),
+    });
   }
 
   return (
     <OnaySaglayici>
       <div className="min-h-screen bg-[var(--bg-canvas)] pb-16 text-[var(--text-primary)] transition-colors">
         <div className="max-w-7xl mx-auto px-4 pt-5 space-y-5 page-transition">
+          {/* Üst başlık çubuğu sade: başlık + sağda oturum / Son İşlemler /
+              site / çıkış — navigasyon başlıkta değil, solda (lg+) veya
+              içerik üstü ızgarada (mobil). */}
           <div className="k-sahne rounded-3xl text-white px-5 py-4 shadow-md border border-white/15 flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded bg-white/15 text-[10px] font-black uppercase tracking-wider">
-                  {role === "admin" ? "Yönetim" : "Teknik Ekip"}
-                </span>
-                <h1 className="text-base sm:text-xl font-black truncate">
-                  {role === "admin"
-                    ? `Çorum İkbal Spor Kulübü — Yönetici Paneli${
-                        adminName ? ` (${adminName})` : ""
-                      }`
-                    : `Antrenör Paneli (${activeCoach?.full_name})`}
-                </h1>
+              <div className="k-koz text-[9px] text-white/70">
+                Çorum İkbal Spor Kulübü
               </div>
-              <p className="text-xs text-slate-300 truncate mt-1">
-                {role === "coach"
-                  ? "Oyuncuları yaş grubuna göre görüntüleyebilir, mevkilerini düzenleyebilir, antrenman ve maç ekleyebilirsiniz."
-                  : "Tam Yetkili Kulüp Yönetimi (19+ yaş sadece Çorum Süper Amatör Ligi)"}
-              </p>
+              <h1 className="text-base sm:text-xl font-black truncate mt-1">
+                {role === "admin"
+                  ? "Yönetici Paneli"
+                  : "Antrenör Paneli"}
+              </h1>
             </div>
 
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="hidden md:inline-flex items-center gap-1.5 max-w-[15rem] truncate text-xs font-extrabold px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-white">
+                <span
+                  aria-hidden="true"
+                  className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
+                />
+                {role === "admin"
+                  ? adminName || "Yönetici"
+                  : activeCoach?.full_name || "Antrenör"}
+              </span>
               {role === "admin" && (
                 <motion.button
-                  whileTap={{ scale: 0.96 }}
+                  whileTap={azaltilmis ? undefined : { scale: 0.96 }}
                   type="button"
                   onClick={() => setTab("islemler")}
                   className={`text-xs font-extrabold px-3.5 py-2 rounded-xl border cursor-pointer transition ${
@@ -713,7 +699,7 @@ function AdminPanel() {
                 <span>Kulüp Sitesi</span>
               </Link>
               <motion.button
-                whileTap={{ scale: 0.96 }}
+                whileTap={azaltilmis ? undefined : { scale: 0.96 }}
                 type="button"
                 onClick={handleLogout}
                 className="bg-[var(--brand-red)] hover:bg-[var(--brand-red-hover)] text-white text-xs font-extrabold px-4 py-2 rounded-xl cursor-pointer transition"
@@ -835,12 +821,37 @@ function AdminPanel() {
             </SiraOgesi>
           </Sira>
 
+          {/* Düzen: geniş ekranda (lg+) SOL DIKEY SIDEBAR + sağda içerik;
+              dar ekranda ikonlu IZGARA navigasyon üstte, içerik altında.
+              Navigasyon başlık çubuğunda değil. */}
+          <div className="lg:flex lg:items-start lg:gap-6">
+            <aside className="hidden lg:block lg:shrink-0 lg:w-64 lg:sticky lg:top-5 lg:self-start lg:max-h-[calc(100vh-2.5rem)] lg:overflow-y-auto pb-1">
+              <AdminNavSidebar
+                gruplar={gruplar}
+                aktif={tab}
+                onSec={(id) => setTab(id as AdminTab)}
+                adminMi={role === "admin"}
+              />
+            </aside>
+
+            <div className="lg:hidden">
+              <AdminNavIzgara
+                gruplar={gruplar}
+                aktif={tab}
+                onSec={(id) => setTab(id as AdminTab)}
+                adminMi={role === "admin"}
+              />
+            </div>
+
+            <div className="mt-5 lg:mt-0 lg:min-w-0 lg:flex-1 space-y-5">
           <AnimatePresence>
             {feedback && (
               <motion.div
                 initial={{ opacity: 0, y: -8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
+                role="status"
+                aria-live="polite"
                 className="p-3.5 rounded-2xl bg-[var(--status-success-bg)] border border-[var(--status-success-text)]/25 text-[var(--status-success-text)] text-sm font-bold flex justify-between items-center"
               >
                 <span>{feedback}</span>
@@ -854,115 +865,6 @@ function AdminPanel() {
               </motion.div>
             )}
           </AnimatePresence>
-
-          {/* Sekme navigasyonu: geniş ekranda eşit genişlikte grup kolonları
-              (sekme her kolonda tam genişlik, eşit yükseklik), dar ekranda
-              grup ayraçlı ve kısaltılmış etiketli tek yatay şerit.
-              "Daha fazla" menüsü kaldırıldı — tüm sekmeler açıkta. */}
-          <div className="bg-[var(--bg-surface)] p-2.5 rounded-2xl border border-[var(--border-subtle)] shadow-xs">
-            {/* Mobil: kaydırılabilir şerit, akıllı kısaltmalar, grup ayraçları */}
-            <div className="flex sm:hidden items-stretch gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {gruplar.map((g, gi) => (
-                <div
-                  key={g.baslik}
-                  className="flex items-stretch gap-2 shrink-0"
-                >
-                  {gi > 0 && (
-                    <span
-                      aria-hidden="true"
-                      className="self-center w-px shrink-0 bg-[var(--border-strong)]"
-                    />
-                  )}
-                  <span className="k-koz self-center shrink-0 text-[9px] whitespace-nowrap">
-                    {g.baslik}
-                  </span>
-                  {g.items.map((item) => {
-                    const active = tab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setTab(item.id)}
-                        aria-current={active ? "page" : undefined}
-                        className={`relative shrink-0 whitespace-nowrap px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                          active
-                            ? "text-white"
-                            : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)]"
-                        }`}
-                      >
-                        {active && !azaltilmis && (
-                          <motion.span
-                            layoutId="admin-sekme-pil"
-                            transition={SPRING.yumusak}
-                            className="absolute inset-0 rounded-xl bg-gradient-to-r from-[var(--brand-navy)] to-[var(--brand-red)] shadow-sm"
-                          />
-                        )}
-                        {active && azaltilmis && (
-                          <span className="absolute inset-0 rounded-xl bg-gradient-to-r from-[var(--brand-navy)] to-[var(--brand-red)]" />
-                        )}
-                        <span className="relative z-10">
-                          {KISA_ETIKET[item.id]}
-                        </span>
-                        {typeof item.count === "number" && (
-                          <SekmeSayisi
-                            count={item.count}
-                            highlight={item.highlight}
-                            active={active}
-                            className="relative z-10"
-                          />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-
-            {/* Geniş ekran: 2 (sm) / 4 (lg) eşit kolon, kolon başına grup */}
-            <div className="hidden sm:grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-2.5">
-              {gruplar.map((g) => (
-                <div key={g.baslik} className="min-w-0">
-                  <div className="k-koz text-[9px] px-1 pb-1.5">{g.baslik}</div>
-                  <div className="space-y-1">
-                    {g.items.map((item) => {
-                      const active = tab === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => setTab(item.id)}
-                          aria-current={active ? "page" : undefined}
-                          className={`relative w-full h-10 overflow-hidden flex items-center justify-between gap-2 px-3 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
-                            active
-                              ? "text-white shadow-sm"
-                              : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-                          }`}
-                        >
-                          {active && (
-                            <span
-                              aria-hidden="true"
-                              className="absolute inset-0 bg-gradient-to-r from-[var(--brand-navy)] to-[var(--brand-red)]"
-                            />
-                          )}
-                          <span className="relative z-10 truncate">
-                            {item.label}
-                          </span>
-                          {typeof item.count === "number" && (
-                            <SekmeSayisi
-                              count={item.count}
-                              highlight={item.highlight}
-                              active={active}
-                              className="relative z-10"
-                            />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
 
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
@@ -1108,10 +1010,12 @@ function AdminPanel() {
               )}
 
               {tab === "islemler" && role === "admin" && (
-                <ActivityLogsTab logs={logs} onLogsChange={setLogs} />
+                <ActivityLogsTab logs={logs} onLogsChange={setLogs} role={role} />
               )}
             </motion.div>
-          </AnimatePresence>
+              </AnimatePresence>
+            </div>
+          </div>
         </div>
       </div>
     </OnaySaglayici>

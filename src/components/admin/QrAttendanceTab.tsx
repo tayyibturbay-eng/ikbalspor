@@ -413,6 +413,7 @@ export function QrAttendanceTab({
       <AttendanceReport
         isAdmin={role === "admin"}
         onSessionDeleted={onRefreshQr}
+        onLogActivity={onLogActivity}
       />
     </div>
   );

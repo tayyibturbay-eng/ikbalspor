@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { personeliDogrula } from "@/lib/staff-session";
 import { istemciIp, metinTemizle, sinirla, sinirYaniti } from "@/lib/rate-limit";
-import { calcAgeGroupFromBirthDate } from "@/lib/age-groups";
+import { seciliKategori } from "@/lib/age-groups";
 import { MEMBERSHIP_STATUS } from "@/lib/membership-status";
 import { POSITIONS } from "@/types/club";
 
@@ -143,8 +143,24 @@ export async function POST(req: Request) {
     typeof row.birth_date === "string" && /^\d{4}-\d{2}-\d{2}/.test(row.birth_date)
       ? row.birth_date.slice(0, 10)
       : null;
+  // TFF motoru: uygun kategoriler ∩ aktif ligler (tasks_assignments lig
+  // etiketleri). Etiketler okunamazsa motor doğal hesaba (eski davranış) düşer.
+  let aktifLigEtiketleri: string[] = [];
+  if (birthDate) {
+    const { data: ligSatlari } = await supabase
+      .from("tasks_assignments")
+      .select("age_group")
+      .not("age_group", "is", null);
+    aktifLigEtiketleri = Array.from(
+      new Set(
+        (ligSatlari || [])
+          .map((s) => String((s as { age_group?: string | null }).age_group || "").trim())
+          .filter(Boolean)
+      )
+    );
+  }
   const ageGroup =
-    (birthDate ? calcAgeGroupFromBirthDate(birthDate) : null) ||
+    (birthDate ? seciliKategori(birthDate, aktifLigEtiketleri) : null) ||
     metinTemizle(row.age_group, 60) ||
     "U13";
   const parentPhone = metinTemizle(row.parent_phone, 30) || null;

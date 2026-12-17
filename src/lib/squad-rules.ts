@@ -475,9 +475,5 @@ export function validateSquadRoster(
     errors.push(`Yabancı uyruklu oyuncu sınırı aşıldı (${foreignCount}/${foreignLimit}).`);
   }
 
-  if (normalizeCategoryKey(categoryKey) === "Çorum Süper Amatör Ligi-U19") {
-    warnings.push("Kemik yaşı itiraz/re'sen tespit halinde tıp fakültesi veya devlet hastanesi raporu gerekir.");
-  }
-
   return { valid: errors.length === 0, errors, warnings };
 }

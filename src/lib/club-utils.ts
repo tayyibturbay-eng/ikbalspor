@@ -190,6 +190,14 @@ export async function sendPushViaApi(
     senderName?: string;
     /** Saniye; çevrimdışı cihazın mesajı kaçırmaması için (uç üst sınırı uygular). */
     ttlSeconds?: number;
+    /** Tek/birkaç sporcuya hedefli gönderim; doluysa yaş grubu filtresi yok sayılır. */
+    playerIds?: string[];
+    /**
+     * Hedef taraf: "sporcu" | "veli" | "herkes". Verilmezse "herkes"
+     * (eski davranış). "veli" seçimi yalnız veli olarak kayıtlı cihazlara
+     * gider; personel cihazları bu gönderime girmez.
+     */
+    kitle?: "sporcu" | "veli" | "herkes";
   }
 ): Promise<import("./club-push").KulupPushSonuc & { error?: string }> {
   try {
@@ -221,6 +229,12 @@ export async function sendPushViaApi(
         announce: options?.announce,
         senderName: options?.senderName,
         ttlSeconds: options?.ttlSeconds,
+        ...(options?.kitle && options.kitle !== "herkes"
+          ? { kitle: options.kitle }
+          : {}),
+        ...(options?.playerIds && options.playerIds.length > 0
+          ? { playerIds: options.playerIds }
+          : {}),
       }),
     });
     const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
@@ -237,6 +251,11 @@ export async function sendPushViaApi(
       removedInvalid: sayi("removedInvalid"),
       failed: sayi("failed"),
       rejected: sayi("rejected"),
+      // Teslimat makbuzları: ticket "gönderildi" demektir; cihazın gerçekten
+      // alıp almadığı yalnız burada görünür (FCM/APNs redleri buradan yakalanır).
+      delivered: sayi("delivered"),
+      undelivered: sayi("undelivered"),
+      pendingReceipt: sayi("pendingReceipt"),
       uyari: typeof data?.uyari === "string" ? data.uyari : undefined,
       error: hata,
     };

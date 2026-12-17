@@ -4,8 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useOnay } from "@/components/ui/OnayDialog";
 import { Iskelet } from "@/components/ikbal/Motion";
+import { PlayerSearchInput } from "@/components/admin/PlayerPicker";
 import { createClient } from "@/lib/supabase/client";
 import { SPRING } from "@/lib/motion";
+
+const supabase = createClient();
 
 type SessionRow = {
   id: string;
@@ -26,12 +29,56 @@ type PlayerRow = {
   age_group: string;
 };
 
+/**
+ * Yetkili /api/* çağrıları için kimlik başlıkları (RequestsTab deseni).
+ * Antrenörler HttpOnly `ikbal_staff` çerezini tarayıcı otomatik gönderir;
+ * Supabase Auth ile giriş yapan yönetici için access token Bearer eklenir.
+ * FAZ 2 revoke takvimi ilerledikçe istemci anon yazmaları bitecek; yoklama
+ * düzenleme/silme bu yüzden baştan /api/admin/record üzerinden yazılır.
+ */
+async function personelBasliklari(): Promise<Record<string, string>> {
+  const basliklar: Record<string, string> = { "Content-Type": "application/json" };
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (token) basliklar.Authorization = `Bearer ${token}`;
+  return basliklar;
+}
+
+async function adminYaz(params: {
+  table: string;
+  islem: "insert" | "update" | "delete";
+  veri?: Record<string, unknown>;
+  filtre?: Record<string, unknown>;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch("/api/admin/record", {
+      method: "POST",
+      headers: await personelBasliklari(),
+      body: JSON.stringify(params),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `İşlem tamamlanamadı (HTTP ${res.status}).` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Sunucuya ulaşılamadı. Bağlantınızı kontrol edin." };
+  }
+}
+
+const TARIH_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
 export function AttendanceReport({
   isAdmin = false,
   onSessionDeleted,
+  onLogActivity,
 }: {
   isAdmin?: boolean;
   onSessionDeleted?: () => void;
+  onLogActivity?: (action: string, details: string) => Promise<void>;
 }) {
   const { onay, bildirim } = useOnay();
   const [sessions, setSessions] = useState<SessionRow[]>([]);
@@ -40,8 +87,15 @@ export function AttendanceReport({
   const [groupFilter, setGroupFilter] = useState("Tümü");
   const [loading, setLoading] = useState(true);
 
+  // Geçmiş oturum düzenleme arayüzü
+  const [duzenleId, setDuzenleId] = useState<string | null>(null);
+  const [baslik, setBaslik] = useState("");
+  const [tarih, setTarih] = useState("");
+  const [kaydediyor, setKaydediyor] = useState(false);
+  const [toggleBusy, setToggleBusy] = useState<string | null>(null);
+  const [rosterArama, setRosterArama] = useState("");
+
   const loadReport = async () => {
-    const supabase = createClient();
     const [sRes, aRes, pRes] = await Promise.all([
       supabase
         .from("prayer_sessions")
@@ -62,7 +116,6 @@ export function AttendanceReport({
   useEffect(() => {
     let active = true;
     (async () => {
-      const supabase = createClient();
       const [sRes, aRes, pRes] = await Promise.all([
         supabase
           .from("prayer_sessions")
@@ -85,6 +138,91 @@ export function AttendanceReport({
     };
   }, []);
 
+  function duzenleAc(sess: SessionRow) {
+    if (duzenleId === sess.id) {
+      setDuzenleId(null);
+      return;
+    }
+    setDuzenleId(sess.id);
+    setBaslik(sess.title);
+    setTarih(sess.session_date);
+    setRosterArama("");
+  }
+
+  async function kaydetOturum(sess: SessionRow) {
+    if (kaydediyor) return;
+    const yeniBaslik = baslik.trim();
+    const yeniTarih = tarih.trim();
+    if (!yeniBaslik) {
+      bildirim("Oturum başlığı boş olamaz.");
+      return;
+    }
+    if (!TARIH_REGEX.test(yeniTarih)) {
+      bildirim("Tarih YYYY-AA-GG biçiminde olmalı.");
+      return;
+    }
+    if (yeniBaslik === sess.title && yeniTarih === sess.session_date) {
+      setDuzenleId(null);
+      return;
+    }
+    setKaydediyor(true);
+    const res = await adminYaz({
+      table: "prayer_sessions",
+      islem: "update",
+      veri: { title: yeniBaslik, session_date: yeniTarih },
+      filtre: { id: sess.id },
+    });
+    setKaydediyor(false);
+    if (!res.ok) {
+      bildirim("Oturum güncellenemedi: " + (res.error || "bilinmeyen hata"));
+      return;
+    }
+    setSessions((prev) =>
+      prev.map((x) =>
+        x.id === sess.id ? { ...x, title: yeniBaslik, session_date: yeniTarih } : x
+      )
+    );
+    await onLogActivity?.(
+      "Yoklama Düzenleme",
+      `"${sess.title}" (${sess.session_date}) → "${yeniBaslik}" (${yeniTarih}) olarak güncellendi.`
+    );
+    bildirim("Oturum güncellendi.");
+    setDuzenleId(null);
+  }
+
+  async function gecmisKatilimToggle(sess: SessionRow, player: PlayerRow) {
+    const satir = attendance.find(
+      (a) => a.session_id === sess.id && a.player_id === player.id
+    );
+    const anahtar = `${sess.id}:${player.id}`;
+    if (toggleBusy) return;
+    setToggleBusy(anahtar);
+    const res = satir
+      ? await adminYaz({
+          table: "prayer_attendance",
+          islem: "delete",
+          filtre: { id: satir.id },
+        })
+      : await adminYaz({
+          table: "prayer_attendance",
+          islem: "insert",
+          veri: { session_id: sess.id, player_id: player.id },
+        });
+    setToggleBusy(null);
+    if (!res.ok) {
+      bildirim("Katılım güncellenemedi: " + (res.error || "bilinmeyen hata"));
+      return;
+    }
+    await onLogActivity?.(
+      "Yoklama Düzenleme",
+      `${player.full_name} — "${sess.title}" (${sess.session_date}) ${
+        satir ? "katılmadı" : "katıldı"
+      } olarak düzeltildi.`
+    );
+    await loadReport();
+    onSessionDeleted?.();
+  }
+
   async function handleDeleteSession(sess: SessionRow) {
     if (!isAdmin) return;
     if (
@@ -95,29 +233,41 @@ export function AttendanceReport({
     )
       return;
 
-    const prevSessions = sessions;
-    const prevAttendance = attendance;
-    setSessions((prev) => prev.filter((x) => x.id !== sess.id));
-    setAttendance((prev) => prev.filter((a) => a.session_id !== sess.id));
-    bildirim("Etkinlik ve yoklama kayıtları silindi.");
-
-    const supabase = createClient();
-    await supabase
-      .from("prayer_attendance")
-      .delete()
-      .eq("session_id", sess.id);
-    const { error } = await supabase
-      .from("prayer_sessions")
-      .delete()
-      .eq("id", sess.id);
-
-    if (error) {
-      setSessions(prevSessions);
-      setAttendance(prevAttendance);
-      bildirim("Etkinlik silinemedi, geri alındı: " + error.message);
+    setKaydediyor(true);
+    // /api/admin/record tek satır siler: önce katılım satırları, sonra oturum.
+    // Bir satır silinemezse oturumu silmeden dur — yarım silme yerine eksik
+    // silme görünür kalır ve kullanıcı tekrar deneyebilir.
+    const satirlar = attendance.filter((a) => a.session_id === sess.id);
+    for (const a of satirlar) {
+      const r = await adminYaz({
+        table: "prayer_attendance",
+        islem: "delete",
+        filtre: { id: a.id },
+      });
+      if (!r.ok) {
+        setKaydediyor(false);
+        bildirim(`Yoklama kayıtlarından biri silinemedi: ${r.error || "?"} — oturum silinmedi.`);
+        await loadReport();
+        return;
+      }
+    }
+    const res = await adminYaz({
+      table: "prayer_sessions",
+      islem: "delete",
+      filtre: { id: sess.id },
+    });
+    setKaydediyor(false);
+    if (!res.ok) {
+      bildirim("Etkinlik silinemedi: " + (res.error || "bilinmeyen hata"));
+      await loadReport();
       return;
     }
 
+    await onLogActivity?.(
+      "Yoklama Silme",
+      `"${sess.title}" (${sess.session_date}) ve ${satirlar.length} katılım kaydı silindi.`
+    );
+    setDuzenleId(null);
     await loadReport();
     onSessionDeleted?.();
   }
@@ -228,6 +378,13 @@ export function AttendanceReport({
           <h3 className="k-posta text-lg text-[var(--text-primary)]">
             Geçmiş Etkinlikler ({sessions.length})
           </h3>
+          {isAdmin && (
+            <p className="text-xs text-[var(--text-secondary)]">
+              Yanlış kaydı düzeltmek için bir etkinliği aç: başlık ve tarihi
+              güncelleyebilir, sporcunun gelişini değiştirebilirsin. Her değişiklik
+              işlemler kaydına yazılır.
+            </p>
+          )}
         </div>
         {sessions.length === 0 ? (
           <p className="text-xs text-[var(--text-secondary)]">
@@ -243,6 +400,11 @@ export function AttendanceReport({
                     (a) => players.find((p) => p.id === a.player_id)?.full_name
                   )
                   .filter(Boolean);
+                const acik = duzenleId === s.id;
+                const presentIds = new Set(sessAtt.map((a) => a.player_id));
+                const roster = players.filter((p) =>
+                  p.full_name.toLowerCase().includes(rosterArama.toLowerCase())
+                );
                 return (
                   <motion.div
                     layout
@@ -270,20 +432,124 @@ export function AttendanceReport({
                           {sessAtt.length} Katılımcı
                         </span>
                         {isAdmin && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteSession(s)}
-                            className="px-3 py-1 rounded-xl bg-[var(--status-danger-bg)] hover:opacity-85 text-[var(--status-danger-text)] text-xs font-extrabold cursor-pointer transition"
-                          >
-                            Sil
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => duzenleAc(s)}
+                              className="px-3 py-1 rounded-xl bg-[var(--brand-navy)] hover:opacity-85 text-white text-xs font-extrabold cursor-pointer transition"
+                            >
+                              {acik ? "Kapat" : "Düzenle"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={kaydediyor}
+                              onClick={() => handleDeleteSession(s)}
+                              className="px-3 py-1 rounded-xl bg-[var(--status-danger-bg)] hover:opacity-85 text-[var(--status-danger-text)] text-xs font-extrabold cursor-pointer transition disabled:opacity-50"
+                            >
+                              Sil
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
-                    {names.length > 0 && (
+                    {names.length > 0 && !acik && (
                       <p className="text-xs text-[var(--text-secondary)]">
                         {names.join(", ")}
                       </p>
+                    )}
+
+                    {isAdmin && acik && (
+                      <div className="space-y-2.5 pt-1.5 border-t border-[var(--border-subtle)]">
+                        <div className="flex flex-wrap gap-2 items-end">
+                          <label className="flex-1 min-w-[180px] space-y-1">
+                            <span className="text-[10px] font-extrabold text-[var(--text-muted)] uppercase tracking-wide block">
+                              Etkinlik Adı
+                            </span>
+                            <input
+                              value={baslik}
+                              onChange={(e) => setBaslik(e.target.value)}
+                              className="k-alan !py-1.5 text-xs font-bold"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="text-[10px] font-extrabold text-[var(--text-muted)] uppercase tracking-wide block">
+                              Tarih
+                            </span>
+                            <input
+                              type="date"
+                              value={tarih}
+                              onChange={(e) => setTarih(e.target.value)}
+                              className="k-alan !w-auto !py-1.5 text-xs font-bold"
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            disabled={kaydediyor}
+                            onClick={() => kaydetOturum(s)}
+                            className="px-4 py-2 rounded-xl bg-[var(--brand-navy)] hover:opacity-85 text-white text-xs font-extrabold cursor-pointer transition disabled:opacity-50"
+                          >
+                            {kaydediyor ? "Kaydediliyor…" : "Kaydet"}
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap justify-between items-center gap-2">
+                          <span className="text-xs font-extrabold text-[var(--text-primary)]">
+                            Katılım düzeltmesi ({presentIds.size} / {players.length})
+                          </span>
+                          {/* ORTAK arama kutusu (PlayerPicker modülü) */}
+                          <PlayerSearchInput
+                            value={rosterArama}
+                            onChange={setRosterArama}
+                            placeholder="İsim ara..."
+                            className="!w-44 !py-1.5 text-xs"
+                          />
+                        </div>
+                        <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                          {roster.map((p) => {
+                            const ok = presentIds.has(p.id);
+                            const anahtar = `${s.id}:${p.id}`;
+                            const busy = toggleBusy === anahtar;
+                            return (
+                              <div
+                                key={p.id}
+                                className={`px-3.5 py-2 rounded-xl text-xs flex justify-between items-center transition-colors ${
+                                  ok
+                                    ? "bg-[var(--status-success-bg)]/65 font-extrabold"
+                                    : "bg-[var(--bg-subtle)]"
+                                }`}
+                              >
+                                <span className="text-[var(--text-primary)]">
+                                  {p.full_name}{" "}
+                                  <span className="text-[var(--text-muted)] font-semibold">
+                                    ({p.age_group})
+                                  </span>
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={toggleBusy !== null}
+                                  onClick={() => gecmisKatilimToggle(s, p)}
+                                  className={`px-3 py-1 rounded-xl text-xs font-extrabold cursor-pointer transition disabled:opacity-50 ${
+                                    ok
+                                      ? "bg-emerald-700 text-white"
+                                      : "bg-[var(--brand-navy)] text-white"
+                                  }`}
+                                >
+                                  {busy
+                                    ? "…"
+                                    : ok
+                                      ? "✓ Geldi"
+                                      : "Geldi İşaretle"}
+                                </button>
+                              </div>
+                            );
+                          })}
+                          {roster.length === 0 && (
+                            <p className="text-xs text-[var(--text-secondary)]">
+                              Aramayla eşleşen sporcu yok.
+                            </p>
+                          )}
+                        </div>
+                      </div>
                     )}
                   </motion.div>
                 );
