@@ -75,7 +75,13 @@ export function staffCerezDogrula(deger?: string): StaffOturum | null {
 }
 
 export type PersonelDogrulama =
-  | { ok: true; kaynak: "cookie" | "bearer"; kim: string }
+  | {
+      ok: true;
+      kaynak: "cookie" | "bearer";
+      kim: string;
+      /** Bearer yolunda Supabase meta rolü (küçük harf); cookie yolunda r. */
+      rol?: string;
+    }
   | { ok: false; durum: number; hata: string };
 
 export async function personeliDogrula(req: Request): Promise<PersonelDogrulama> {
@@ -86,7 +92,8 @@ export async function personeliDogrula(req: Request): Promise<PersonelDogrulama>
   const cerezDeger = eslesme ? decodeURIComponent(eslesme.slice(STAFF_CEREZ_ADI.length + 1)) : undefined;
   const mobilDeger = req.headers.get("x-staff-session")?.trim() || undefined;
   const cerez = staffCerezDogrula(cerezDeger) || staffCerezDogrula(mobilDeger);
-  if (cerez) return { ok: true, kaynak: "cookie", kim: `${cerez.r}:${cerez.c}` };
+  if (cerez)
+    return { ok: true, kaynak: "cookie", kim: `${cerez.r}:${cerez.c}`, rol: cerez.r };
 
   const auth = req.headers.get("authorization") || "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
@@ -118,7 +125,12 @@ export async function personeliDogrula(req: Request): Promise<PersonelDogrulama>
               "Bu hesap kulüp personeli olarak tanımlı değil. Yönetim: Vercel ortam değişkeni STAFF_EMAILS içine bu e-posta adresini ekleyin.",
           };
         }
-        return { ok: true, kaynak: "bearer", kim: ePosta || data.user.id };
+        return {
+          ok: true,
+          kaynak: "bearer",
+          kim: ePosta || data.user.id,
+          rol: metaRol || undefined,
+        };
       }
     } catch {
       // doğrulama başarısız
