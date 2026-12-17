@@ -50,10 +50,28 @@ const SIK = new Set([
 
 let genel: Ratelimit | null = null;
 let sik: Ratelimit | null = null;
-if (URL_ENV && TOKEN_ENV) {
-  const redis = new Redis({ url: URL_ENV, token: TOKEN_ENV });
-  genel = new Ratelimit({ redis, limiter: Ratelimit.slidingWindow(120, "60 s"), prefix: "rl:genel" });
-  sik = new Ratelimit({ redis, limiter: Ratelimit.slidingWindow(10, "60 s"), prefix: "rl:sik" });
+// 17.12 ÇÖKÜŞ DERSİ: env değerleri tırnaklı/bozuk yapıştırıldığında
+// `new Redis()` İMPORT sırasında patlayıp TÜM /api/* uçlarını
+// MIDDLEWARE_INVOCATION_FAILED ile öldürdü. Kurucu artık try/catch içinde;
+// çevresinde tırnak/bosluk olan değerler temizlenir, yine de bozuksa
+// limitör SESSİZCE devre dışı kalır (fail-open) — site asla kırılmaz.
+try {
+  if (URL_ENV && TOKEN_ENV) {
+    const temizle = (v: string) => v.trim().replace(/^["']+|["']+$/g, "").trim();
+    const url = temizle(URL_ENV);
+    const token = temizle(TOKEN_ENV);
+    new URL(url); // geçersizse throw → catch → fail-open
+    const redis = new Redis({ url, token });
+    genel = new Ratelimit({ redis, limiter: Ratelimit.slidingWindow(120, "60 s"), prefix: "rl:genel" });
+    sik = new Ratelimit({ redis, limiter: Ratelimit.slidingWindow(10, "60 s"), prefix: "rl:sik" });
+  }
+} catch (hata) {
+  genel = null;
+  sik = null;
+  console.error(
+    "[middleware] rate-limit devre dışı (UPSTASH env hatalı):",
+    String((hata as Error)?.message || hata).slice(0, 160)
+  );
 }
 
 export function middleware(req: NextRequest) {
