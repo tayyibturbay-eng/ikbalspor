@@ -177,8 +177,56 @@ commit;
 --   grant select on public.players to anon, authenticated;
 --   grant select on public.coaches  to anon, authenticated;
 
+-- ---------- B6) AİDAT ETİKET↔DÖNEM UYUMSUZLUĞU (17.12 envanter bulgusu) ----------
+-- Tablo envanterinde görüldü: month_label "Aralık 2026" OLDUĞU HALDUE due_month
+-- "2026-11" olan satırlar var. Panel/AU ana ekran "bu dönem" sayacını
+-- due_month ile filtreler → yanlış etiketli satır ya iki kez sayılır ya hiç
+-- sayılmaz. DÜZELTME: due_month'u EKRANDA GÖRÜNEN ay etiketine uydurur.
+-- ÖNCE GÖZ AT (farklı çıkanlar listelenir):
+select id, player_id, month_label, due_month, paid_at
+  from public.dues
+ where month_label is not null and month_label <> ''
+   and coalesce(
+         case split_part(month_label, ' ', 1)
+           when 'Ocak'     then '01' when 'Şubat'  then '02'
+           when 'Mart'     then '03' when 'Nisan'  then '04'
+           when 'Mayıs'    then '05' when 'Haziran' then '06'
+           when 'Temmuz'   then '07' when 'Ağustos' then '08'
+           when 'Eylül'    then '09' when 'Ekim'   then '10'
+           when 'Kasım'    then '11' when 'Aralık' then '12'
+           else null
+         end || '-' || nullif(split_part(month_label, ' ', 2), '')
+       , '—') <> coalesce(due_month, '—');
+-- Onaylıyorsan uygula:
+update public.dues set due_month =
+       case split_part(month_label, ' ', 1)
+         when 'Ocak'     then '01' when 'Şubat'  then '02'
+         when 'Mart'     then '03' when 'Nisan'  then '04'
+         when 'Mayıs'    then '05' when 'Haziran' then '06'
+         when 'Temmuz'   then '07' when 'Ağustos' then '08'
+         when 'Eylül'    then '09' when 'Ekim'   then '10'
+         when 'Kasım'    then '11' when 'Aralık' then '12'
+       end || '-' || split_part(month_label, ' ', 2)
+ where month_label is not null and month_label <> ''
+   and split_part(month_label, ' ', 1) in
+       ('Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık')
+   and coalesce(
+         case split_part(month_label, ' ', 1)
+           when 'Ocak'     then '01' when 'Şubat'  then '02'
+           when 'Mart'     then '03' when 'Nisan'  then '04'
+           when 'Mayıs'    then '05' when 'Haziran' then '06'
+           when 'Temmuz'   then '07' when 'Ağustos' then '08'
+           when 'Eylül'    then '09' when 'Ekim'   then '10'
+           when 'Kasım'    then '11' when 'Aralık' then '12'
+           else null
+         end || '-' || nullif(split_part(month_label, ' ', 2), '')
+       , '—') <> coalesce(due_month, '—');
+
 -- ---------- Ayrı dosya (onaylıysa ayrıca çalıştır) ----------
 -- Blob kirliliği temizliği: supabase/cleanup/20261217_temizle_blob_photo_url.sql
+-- (17.12 envanterinde CANLI KANIT: jersey_sets "Defne" photo_url =
+--  blob:https://ikbalspor.com/... → bu betik şart; görsel sunucuya hiç
+--  ulaşmadığı için forma görselini panelden YENİDEN yüklemek gerekecek.)
 -- (blob:/data:/boş photo_url → /icon.png; gerçek URL'lere dokunmaz.)
 --
 -- ANON-YAZMA KİLİDİ (202612171500_panel_anon_write_lock_taslak.sql) bilinçli
