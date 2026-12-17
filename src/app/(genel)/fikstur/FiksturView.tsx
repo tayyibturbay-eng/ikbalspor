@@ -139,7 +139,10 @@ export default function FiksturView({
       return map;
     }
   );
-  const [selectedGroup, setSelectedGroup] = useState<string>("Tümü");
+  // "" = OTOMATİK: veri gelince ilk lig çipi seçilir ("Tümü" çipi 17.12
+  // talebiyle kaldırıldı — üstte lig seçimi zaten var, karışık liste kafa
+  // karıştırıyordu).
+  const [selectedGroup, setSelectedGroup] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(!initial);
 
   // Tam tazeleme (bağlantı kopması / sunucu ilk çekimi yok) — sunucuyla
@@ -256,21 +259,24 @@ export default function FiksturView({
   );
 
   const ageGroups = useMemo(() => {
-    const set = new Set<string>(["Tümü"]);
+    const set = new Set<string>();
     for (const m of ikbalMaclar) {
       const label = normalizeGroupLabel(m.age_group);
       if (label) set.add(label);
     }
     return Array.from(set);
   }, [ikbalMaclar]);
+  // Seçim geçersizse/boşsa ilk lig çipi otomatik aktiftir ("Tümü" kaldırıldı).
+  const aktifChip =
+    selectedGroup && ageGroups.includes(selectedGroup) ? selectedGroup : (ageGroups[0] ?? "");
 
   const filteredMatches = useMemo(() => {
-    if (selectedGroup === "Tümü") return ikbalMaclar;
+    if (!aktifChip) return ikbalMaclar;
     // Set mantığı (mobil club-sync.yasGrubuKumesi ile aynı): "U14-U15" gibi
     // ORTAK lig etiketleri her iki çipte de görünmeli. normalizeGroupLabel
     // tek etiket döndürdüğü için eski eşitlik kontrolü ortak maçları ikinci
     // çipten (örn. U15 LİGİ) gizliyordu.
-    const secilenKume = yasGrubuKumesi(selectedGroup);
+    const secilenKume = yasGrubuKumesi(aktifChip);
     return ikbalMaclar.filter((m) => {
       const kume = yasGrubuKumesi(m.age_group);
       if (secilenKume.length > 0 && kume.length > 0) {
@@ -278,9 +284,9 @@ export default function FiksturView({
       }
       // Set üretilemeyen serbest metinler (GENEL, "1. Amatör Küme", …):
       // eski davranış — etiket eşitliği.
-      return normalizeGroupLabel(m.age_group) === selectedGroup;
+      return normalizeGroupLabel(m.age_group) === aktifChip;
     });
-  }, [ikbalMaclar, selectedGroup]);
+  }, [ikbalMaclar, aktifChip]);
 
   const logoCache = useMemo(() => {
     const map = new Map<string, string | null>();
@@ -342,13 +348,10 @@ export default function FiksturView({
     );
     return ikballi ?? (puanLigEtiketleri[0] ?? null);
   }, [puanLigEtiketleri, puanLigleri]);
-  // LİG SEÇİMİ TEK YERDEN: üstteki lig çipleri (selectedGroup). Puan durumu
+  // LİG SEÇİMİ TEK YERDEN: üstteki lig çipleri (aktifChip). Puan durumu
   // bölümünün kendi lig seçici YOK — 17.12 talebi: üstte var, ikinci kopya
-  // gereksiz. "Tümü" seçiliyken İkbal'in ligi varsayılan olarak gösterilir.
-  const aktifPuanLigi =
-    selectedGroup !== "Tümü" && puanLigleri.has(selectedGroup)
-      ? selectedGroup
-      : varsayilanPuanLigi;
+  // gereksiz. Çip bir lig gösterdiğinden puan durumu da onu izler.
+  const aktifPuanLigi = puanLigleri.has(aktifChip) ? aktifChip : varsayilanPuanLigi;
 
   // A/B GRUPLARI: grup etiketi artık tasks_assignments.lig_grubu kolonunda
   // (Corumfit "A GRUBU" başlığı normalize edilip yazılıyor); puanDurumuGruplari
@@ -380,6 +383,10 @@ export default function FiksturView({
       ) ?? puanGruplari[0]
     );
   }, [puanGruplari, grupSecim]);
+  // FİNAL GRUBU: A/B'de ilk 2 finale yükselir; FİNAL GRUBU'nda ödül
+  // birinciliktir — bant TEK TAKIMLIK ve altın renk, rozet "ŞAMPİYON".
+  // (Mobil PuanDurumuCard.tsx şimdilik eski kuralı gösterir — v21 adayı.)
+  const finalGrubuMu = (aktifGrup?.ad ?? "").toLocaleLowerCase("tr-TR").includes("final");
   const puanSatirlari = aktifGrup?.satirlar ?? [];
   const ikbalSira = puanSatirlari.findIndex((r) =>
     r.team.toLocaleLowerCase("tr-TR").includes("ikbal")
@@ -442,7 +449,7 @@ export default function FiksturView({
         <section className="k-artik p-5 sm:p-7 space-y-5">
           <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-[var(--border-subtle)]">
             {ageGroups.map((grp) => {
-              const active = selectedGroup === grp;
+              const active = aktifChip === grp;
               return (
                 <button
                   key={grp}
@@ -711,7 +718,7 @@ export default function FiksturView({
                       </th>
                     ))}
                     <th scope="col" className="sticky top-0 z-10 text-center font-extrabold py-2 px-2 bg-[var(--bg-surface)] border-b border-[var(--border-strong)]">
-                      {yukselmeLigiMi ? "Yükselme" : "Playoff"}
+                      {finalGrubuMu ? "Şampiyon" : yukselmeLigiMi ? "Yükselme" : "Playoff"}
                     </th>
                   </tr>
                 </thead>
@@ -725,19 +732,26 @@ export default function FiksturView({
                     // play-off yok — İLK 1 TAKIM yeşil = 1. SIRAYA YÜKSELME.
                     // Düşme bandı (kırmızı, son 2) tamamen kalktı: ligde
                     // düşme hattı yoktur. BAŞLAMAMIŞ ligde bant YOK.
+                    // FİNAL GRUBU'nda bant tek takım ve ALTIN (şampiyonluk);
+                    // diğer liglerde yeşil playoff/yükselme bandı.
+                    const bantGenisligi = finalGrubuMu || yukselmeLigiMi ? 1 : 2;
                     const playoffMi =
                       aktifGrup?.basladiMi !== false &&
                       toplam >= 4 &&
-                      i < (yukselmeLigiMi ? 1 : 2);
+                      i < bantGenisligi;
                     const kenar = ikbalMi
                       ? "border-l-[3px] border-l-[var(--brand-red)]"
                       : playoffMi
-                        ? "border-l-[3px] border-l-emerald-500"
+                        ? finalGrubuMu
+                          ? "border-l-[3px] border-l-amber-500"
+                          : "border-l-[3px] border-l-emerald-500"
                         : "border-l-[3px] border-l-transparent";
                     const zemin = ikbalMi
                       ? "bg-[var(--brand-navy-soft)]"
                       : playoffMi
-                        ? "bg-emerald-500/[0.07]"
+                        ? finalGrubuMu
+                          ? "bg-amber-400/[0.10]"
+                          : "bg-emerald-500/[0.07]"
                         : i % 2 === 1
                           ? "bg-[var(--bg-subtle)]"
                           : "";
@@ -780,8 +794,14 @@ export default function FiksturView({
                         <td className={`${tdTaban} text-right text-sm font-black text-[var(--text-primary)] k-sayi`}>{s.points}</td>
                         <td className={`${tdTaban} text-center`}>
                           {playoffMi ? (
-                            <span className="inline-block px-1.5 py-0.5 rounded-md bg-emerald-600/15 border border-emerald-600/40 text-emerald-700 text-[9px] font-black whitespace-nowrap">
-                              {yukselmeLigiMi ? "1. SIRA" : "PLAYOFF"}
+                            <span
+                              className={`inline-block px-1.5 py-0.5 rounded-md border text-[9px] font-black whitespace-nowrap ${
+                                finalGrubuMu
+                                  ? "bg-amber-400/15 border-amber-500/50 text-amber-700"
+                                  : "bg-emerald-600/15 border-emerald-600/40 text-emerald-700"
+                              }`}
+                            >
+                              {finalGrubuMu ? "ŞAMPİYON" : yukselmeLigiMi ? "1. SIRA" : "PLAYOFF"}
                             </span>
                           ) : null}
                         </td>
@@ -795,10 +815,17 @@ export default function FiksturView({
             <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[10px] font-bold text-[var(--text-muted)]">
               {puanSatirlari.length >= 4 ? (
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500/70 inline-block" aria-hidden="true" />
-                  {yukselmeLigiMi
-                    ? "1. Sıra — Yükselme"
-                    : "İlk 2 — Playoff'a yükselir"}
+                  <span
+                    className={`w-2.5 h-2.5 rounded-sm inline-block ${
+                      finalGrubuMu ? "bg-amber-400/80" : "bg-emerald-500/70"
+                    }`}
+                    aria-hidden="true"
+                  />
+                  {finalGrubuMu
+                    ? "1. Sıra — Şampiyon"
+                    : yukselmeLigiMi
+                      ? "1. Sıra — Yükselme"
+                      : "İlk 2 — Playoff'a yükselir"}
                 </span>
               ) : null}
               <span className="inline-flex items-center gap-1.5">

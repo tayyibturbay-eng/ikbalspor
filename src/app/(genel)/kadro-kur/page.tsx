@@ -701,6 +701,18 @@ export default function SquadBuilderPage() {
   }
 
   const activeFormation = FORMATIONS[formationKey] || FORMATIONS["4-3-3"];
+  // HİYERARŞİK SAHA KUTUSU: her satır kendi slot sayısıyla ayrı ızgara
+  // kuruyordu; 4'lü defansın kutusu 3'lü orta sahada kocaman, 2'li forvette
+  // minik kalıyordu. Artık TÜM satırlar en kalabalık satırı referans alan
+  // aynı kutu genişliğini (CSS --kb) kullanır; az slotlu satır ortalanır.
+  const sahaMaksSlot = activeFormation.rows.reduce(
+    (maks, _r, i) =>
+      Math.max(
+        maks,
+        slots.filter((s) => s.slotKey.startsWith(`${formationKey}-${i}-`)).length
+      ),
+    1
+  );
 
   const selectedSlot = selectedSlotKey
     ? slots.find((s) => s.slotKey === selectedSlotKey) ?? null
@@ -1139,7 +1151,16 @@ export default function SquadBuilderPage() {
                 )}
               </AnimatePresence>
 
-              <div className="relative z-10 flex-1 flex flex-col justify-between gap-2 pt-2 pb-1">
+              <div
+                className="relative z-10 flex-1 flex flex-col justify-between gap-2 pt-2 pb-1"
+                style={
+                  {
+                    // Ortak kutu genişliği: sahayı en kalabalık satıra göre
+                    // böler (gap ~8px ortalaması; sm'de 10px'den ~2px fark).
+                    "--kb": `calc((100% - ${(sahaMaksSlot - 1) * 8}px) / ${sahaMaksSlot})`,
+                  } as React.CSSProperties
+                }
+              >
                 {activeFormation.rows.map((row, rIdx) => {
                   const rowSlots = slots.filter((s) =>
                     s.slotKey.startsWith(`${formationKey}-${rIdx}-`)
@@ -1170,7 +1191,11 @@ export default function SquadBuilderPage() {
                       <div
                         className="grid gap-1.5 sm:gap-2.5"
                         style={{
-                          gridTemplateColumns: `repeat(${rowSlots.length}, minmax(0,1fr))`,
+                          // --kb = saha kökündeki ortak kutu genişliği; her
+                          // satır aynı boy kutuları kullanır, az slotlu satır
+                          // ortalanır (17.12: "hepsini uyumlu yap").
+                          gridTemplateColumns: `repeat(${rowSlots.length}, var(--kb))`,
+                          justifyContent: "center",
                         }}
                       >
                         {rowSlots.map((slot) => {
