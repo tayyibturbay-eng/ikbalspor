@@ -1,7 +1,17 @@
 import { createHmac, timingSafeEqual } from "crypto";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import {
+  DEV_ANAHTAR,
+  GIZLI_SIR_MINIMUM_UZUNLUK,
+  STAFF_CEREZ_ADI as STAFF_CEREZ_ADI_CONTRACT,
+  STAFF_OTURUM_BASLIGI,
+  gizliSirNormalizeEt,
+} from "@/lib/session-contract";
 
-export const STAFF_CEREZ_ADI = "ikbal_staff";
+// Çerez/başlık adı ve imzalama sözleşmesinin TEK KAYNAĞI session-contract.ts'tır
+// (edge middleware de oradan okur). Buradaki re-export yalnız mevcut import
+// edenleri kırmamak içindir.
+export const STAFF_CEREZ_ADI = STAFF_CEREZ_ADI_CONTRACT;
 export const STAFF_OTURUM_SAAT = 12;
 
 /**
@@ -23,18 +33,23 @@ export const STAFF_OTURUM_SAAT = 12;
  * anahtardan türetiliyor ve bu da sahte oturum üretmeyi mümkün kılıyordu.
  */
 export function gizliSir(): string {
-  const s = (process.env.SESSION_SECRET || "").replace(/['"]/g, "").trim();
-  if (s.length >= 16) return s;
+  // Uzunluk eşiği, normalizasyon ve dev anahtarı session-contract.ts'ten gelir;
+  // edge doğrulaması (middleware.ts) aynı kuralları aynı modülden okur — sinsi
+  // drift artık mümkün değil. Üretimde null tek anlamı taşır: SECRET geçersiz.
+  const s = gizliSirNormalizeEt(process.env.SESSION_SECRET);
+  if (s.length >= GIZLI_SIR_MINIMUM_UZUNLUK) return s;
 
   if (process.env.NODE_ENV === "production") {
     throw new Error(
-      "SESSION_SECRET eksik veya 16 karakterden kısa. Personel oturumu üretilmiyor; " +
+      "SESSION_SECRET eksik veya " +
+        GIZLI_SIR_MINIMUM_UZUNLUK +
+        " karakterden kısa. Personel oturumu üretilmiyor; " +
         "Vercel proje ayarlarından SESSION_SECRET tanımlayın (openssl rand -base64 48)."
     );
   }
 
   // Yalnızca yerel geliştirme: sabit, açıkça işaretli bir anahtar.
-  return "ikbal-gelistirme-anahtari-dev-only";
+  return DEV_ANAHTAR;
 }
 
 function imzala(govde: string): string {
@@ -90,7 +105,7 @@ export async function personeliDogrula(req: Request): Promise<PersonelDogrulama>
     .split(/;\s*/)
     .find((c) => c.startsWith(`${STAFF_CEREZ_ADI}=`));
   const cerezDeger = eslesme ? decodeURIComponent(eslesme.slice(STAFF_CEREZ_ADI.length + 1)) : undefined;
-  const mobilDeger = req.headers.get("x-staff-session")?.trim() || undefined;
+  const mobilDeger = req.headers.get(STAFF_OTURUM_BASLIGI)?.trim() || undefined;
   const cerez = staffCerezDogrula(cerezDeger) || staffCerezDogrula(mobilDeger);
   if (cerez)
     return { ok: true, kaynak: "cookie", kim: `${cerez.r}:${cerez.c}`, rol: cerez.r };

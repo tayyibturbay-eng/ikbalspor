@@ -1,5 +1,9 @@
 import { createHmac, timingSafeEqual } from "crypto";
 import { gizliSir } from "./staff-session";
+import {
+  OYUNCU_CEREZ_ADI as OYUNCU_CEREZ_ADI_CONTRACT,
+  OYUNCU_OTURUM_BASLIGI,
+} from "./session-contract";
 
 /**
  * Sporcu oturumu imzası.
@@ -18,7 +22,9 @@ import { gizliSir } from "./staff-session";
  * ucuyla karışmasın.
  */
 
-export const OYUNCU_CEREZ_ADI = "ikbal_player";
+// Çerez/başlık adı session-contract.ts'ın tek kopyasından gelir (edge
+// middleware de oradan okur); re-export yalnız mevcut import edenleri korur.
+export const OYUNCU_CEREZ_ADI = OYUNCU_CEREZ_ADI_CONTRACT;
 export const OYUNCU_OTURUM_SAAT = 12;
 
 type OyuncuOturum = {
@@ -84,7 +90,7 @@ export type SporcuDogrulama =
  * Başlık adı mobil ile ortak: x-player-session (React Native'de cookie jar yok).
  */
 export async function sporcuyuDogrula(req: Request): Promise<SporcuDogrulama> {
-  const baslik = req.headers.get("x-player-session");
+  const baslik = req.headers.get(OYUNCU_OTURUM_BASLIGI);
   const cerez = req.headers.get("cookie")
     ?.split(";")
     .map((c) => c.trim())
