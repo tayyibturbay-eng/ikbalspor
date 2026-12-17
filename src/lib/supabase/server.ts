@@ -37,6 +37,19 @@ export function createServerSupabaseClient(
         "ve yeniden deploy edin (NEXT_PUBLIC_* derleme sırasında pakete gömülür)."
     );
   }
+  // 17.12 BONUS FACİASI: service anahtarı yokken SESSİZCE anon anahtara
+  // düşülüyordu; panel girişleri çalışıyor sanılırken TÜM yazma uçları RLS'e
+  // çarpıp 42501/boş liste üretiyordu ("bonuslarım boş, +/- ölü"). Artık
+  // service anahtarı zorunlu — hata, hatayı söyler. (Token'lı eski çağrı
+  // yolu istisna: kullanıcı erişim token'ı verildiyse anon tabanlı çalışabilir.)
+  if (!serviceKey && typeof useServiceRoleOrToken !== "string") {
+    throw new Error(
+      "SUPABASE_SERVICE_ROLE_KEY Production ortamında bulunamadı. Vercel → " +
+        "Settings → Environment Variables → değişkeni ADI BOŞLUKSUZ ekleyin " +
+        "(sb_secret_… ile başlayan secret API key) → Save → Redeploy. " +
+        "Anon anahtara sessiz düşürme 17.12'de kasıtlı olarak kaldırıldı."
+    );
+  }
   if (!supabaseKey) {
     throw new Error(
       "Supabase anahtarı bulunamadı: SUPABASE_SERVICE_ROLE_KEY (önerilir) veya " +
