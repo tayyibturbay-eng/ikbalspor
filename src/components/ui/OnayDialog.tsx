@@ -8,7 +8,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { EASE, SPRING } from "@/lib/motion";
 
 type OnaySecenekleri = {
@@ -42,6 +42,7 @@ export function OnaySaglayici({ children }: { children: React.ReactNode }) {
   const [istek, setIstek] = useState<OnayIstegi | null>(null);
   const [bildirimler, setBildirimler] = useState<BildirimItem[]>([]);
   const olumluRef = useRef<HTMLButtonElement | null>(null);
+  const azaltilmis = useReducedMotion();
 
   const onay = useCallback(
     (mesaj: string, secenekler?: OnaySecenekleri) =>
@@ -103,10 +104,10 @@ export function OnaySaglayici({ children }: { children: React.ReactNode }) {
               role="dialog"
               aria-modal="true"
               aria-labelledby="onay-baslik"
-              initial={{ opacity: 0, scale: 0.94, y: 16 }}
+              initial={azaltilmis ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: 16 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 10 }}
-              transition={SPRING.keskin}
+              exit={azaltilmis ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 10 }}
+              transition={azaltilmis ? { duration: 0.15 } : SPRING.keskin}
               onClick={(e) => e.stopPropagation()}
               className="k-cam bg-[var(--bg-surface)] text-[var(--text-primary)] rounded-3xl max-w-sm w-full p-6 space-y-4 shadow-2xl"
             >
@@ -126,7 +127,7 @@ export function OnaySaglayici({ children }: { children: React.ReactNode }) {
               </p>
               <div className="flex flex-wrap justify-end gap-2 pt-2">
                 <motion.button
-                  whileTap={{ scale: 0.97 }}
+                  whileTap={azaltilmis ? undefined : { scale: 0.97 }}
                   type="button"
                   onClick={() => kapat(false)}
                   className="k-buton k-buton--hayalet"
@@ -134,7 +135,7 @@ export function OnaySaglayici({ children }: { children: React.ReactNode }) {
                   {istek.olumsuzMetin}
                 </motion.button>
                 <motion.button
-                  whileTap={{ scale: 0.97 }}
+                  whileTap={azaltilmis ? undefined : { scale: 0.97 }}
                   ref={olumluRef}
                   type="button"
                   onClick={() => kapat(true)}

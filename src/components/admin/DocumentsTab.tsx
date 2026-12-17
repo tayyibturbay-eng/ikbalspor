@@ -84,10 +84,10 @@ function isimBelirle(p: SatirIsim): string {
   return j?.full_name || "Sporcu";
 }
 
-function belgeUrl(storagePath: string): string {
-  const { data } = supabase.storage.from("club-documents").getPublicUrl(storagePath);
-  return data.publicUrl;
-}
+// club-documents bucket'ı PRIVATE (KVKK — çocukların sağlık/kimlik dosyaları
+// herkese açık linklerde durmasın). Belge adresi artık her tıklamada
+// /api/documents "url-al" ile 900 sn imzalı olarak alınır; client tarafında
+// getPublicUrl KULLANILMAZ.
 
 const DOC_DURUM: Record<string, { label: string; cls: string }> = {
   yuklendi: { label: "İnceleniyor", cls: "bg-amber-400/15 text-amber-300 border-amber-400/40" },
@@ -97,6 +97,33 @@ const DOC_DURUM: Record<string, { label: string; cls: string }> = {
 
 const DUGME =
   "px-3 py-1.5 rounded-xl text-[11px] font-extrabold border transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed";
+
+// expires_at (date) → liste rozeti. Gün, BİTİŞ GÜNÜ dahil olacak şekilde
+// takvim günü olarak değerlendirilir; 30 gün içindekiler kehribar, geçenler
+// kırmızı vurgulanır (mobil PlayerDocumentsScreen ile aynı eşikler).
+function sureRozet(expiresAt: string | null): { metin: string; cls: string } | null {
+  if (!expiresAt) return null;
+  const p = expiresAt.slice(0, 10).split("-").map(Number);
+  if (p.length !== 3 || p.some((x) => !Number.isFinite(x))) return null;
+  const bitis = new Date(p[0], p[1] - 1, p[2]);
+  const n = new Date();
+  const bugun = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+  const gun = Math.round((bitis.getTime() - bugun.getTime()) / 86400000);
+  if (gun < 0)
+    return {
+      metin: `Süresi dolmuş (${expiresAt.slice(0, 10)})`,
+      cls: "bg-rose-500/15 text-rose-300 border-rose-500/40",
+    };
+  if (gun <= 30)
+    return {
+      metin: gun === 0 ? "Bugün son gün" : `${gun} gün kaldı`,
+      cls: "bg-amber-400/15 text-amber-300 border-amber-400/40",
+    };
+  return {
+    metin: `${gun} gün kaldı`,
+    cls: "bg-emerald-500/15 text-emerald-300 border-emerald-500/40",
+  };
+}
 
 export function DocumentsTab({ onFeedback, onLogActivity }: DocumentsTabProps) {
   const [talepler, setTalepler] = useState<DocumentRequest[]>([]);
@@ -114,6 +141,12 @@ export function DocumentsTab({ onFeedback, onLogActivity }: DocumentsTabProps) {
   // Satır bazlı red gerekçesi
   const [redSatir, setRedSatir] = useState<string | null>(null);
   const [redNot, setRedNot] = useState("");
+
+  // Satır bazlı Süre Sonu taslağı (documentId → "YYYY-MM-DD"; "" = kaldırılacak)
+  const [sureTaslak, setSureTaslak] = useState<Record<string, string>>({});
+
+  // İmzalı URL'i istenen belge satırı (buton "beklerken" görünümü)
+  const [belgeAcilan, setBelgeAcilan] = useState<string | null>(null);
 
   const yukle = useCallback(async () => {
     const [liste, sp] = await Promise.all([
@@ -187,8 +220,41 @@ export function DocumentsTab({ onFeedback, onLogActivity }: DocumentsTabProps) {
       onFeedback("İşlem başarısız: " + (sonuc.error || "bilinmeyen hata"));
       return;
     }
-    onFeedback(geri);
+    // Sunucu "uyar" (örn. geçmişe ayarlanan süre sonu) bilgi mesajına eklenir.
+    const uyar = typeof sonuc.uyar === "string" ? " " + sonuc.uyar : "";
+    onFeedback(geri + uyar);
     await yukle();
+  }
+
+  // "url-al" → 900 sn imzalı URL. Sekme, kullanıcı jestiyle SENKRON açılır
+  // (tarayıcı popup koruması await sonrası window.open'ı engeller); imzalı
+  // adres gelince yönlendirilir, hata çıkarsa boş sekme kapatılır.
+  async function belgeAc(b: PlayerDocument, indirme: boolean) {
+    setBelgeAcilan(b.id);
+    const pencere = window.open("", "_blank");
+    try {
+      const sonuc = await documentsIstem<{ url?: string; onizlemeler?: string[] }>("url-al", {
+        documentId: b.id,
+        ...(indirme ? { ad: b.file_name || `${docLabel(b.doc_type)}.pdf` } : {}),
+      });
+      if (!sonuc.ok || typeof sonuc.url !== "string" || !sonuc.url) {
+        pencere?.close();
+        onFeedback("Belge açılamadı: " + (sonuc.error || "bağlantı oluşturulamadı."));
+        return;
+      }
+      try {
+        if (pencere) pencere.opener = null;
+      } catch {
+        // tarayıcı izin vermese de sorun değil
+      }
+      if (pencere) pencere.location.href = sonuc.url;
+      else window.open(sonuc.url, "_blank", "noopener,noreferrer");
+    } catch {
+      pencere?.close();
+      onFeedback("Belge bağlantısı oluşturulamadı.");
+    } finally {
+      setBelgeAcilan(null);
+    }
   }
 
   return (
@@ -366,6 +432,8 @@ export function DocumentsTab({ onFeedback, onLogActivity }: DocumentsTabProps) {
                 label: b.status,
                 cls: "bg-white/5 text-[var(--text-secondary)] border-[var(--border-subtle)]",
               };
+              const sureBilgi = sureRozet(b.expires_at);
+              const sureDeger = sureTaslak[b.id] ?? b.expires_at ?? "";
               return (
                 <div
                   key={b.id}
@@ -378,6 +446,14 @@ export function DocumentsTab({ onFeedback, onLogActivity }: DocumentsTabProps) {
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${durumBilgi.cls}`}>
                       {durumBilgi.label}
                     </span>
+                    {sureBilgi ? (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${sureBilgi.cls}`}
+                        title="Belgenin süre sonu (opsiyonel)"
+                      >
+                        {sureBilgi.metin}
+                      </span>
+                    ) : null}
                     <span className="text-[10px] font-bold text-[var(--text-muted)]">
                       {new Date(b.created_at).toLocaleString("tr-TR")} · {b.uploaded_by}
                     </span>
@@ -386,26 +462,26 @@ export function DocumentsTab({ onFeedback, onLogActivity }: DocumentsTabProps) {
                     <p className="text-[11px] font-bold text-rose-300 mt-1">{b.admin_note}</p>
                   ) : null}
                   <div className="flex flex-wrap gap-2 mt-2">
-                    <a
-                      href={belgeUrl(b.storage_path)}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      disabled={belgeAcilan === b.id}
+                      onClick={() => void belgeAc(b, false)}
+                      title="Yeni sekmede 900 sn geçerli imzalı bağlantıyla açılır"
                       className={DUGME + " bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-subtle)] inline-flex items-center"}
                     >
-                      PDF'i Aç
-                    </a>
-                    {/* Cross-origin bucket'ta download attribute sessizce
-                        yok sayılabilir; tarayıcı sekmede açar — title bildirir. */}
-                    <a
-                      href={belgeUrl(b.storage_path)}
-                      target="_blank"
-                      rel="noreferrer"
-                      download={b.file_name || `${docLabel(b.doc_type)}.pdf`}
+                      {belgeAcilan === b.id ? "Açılıyor…" : "PDF'i Aç"}
+                    </button>
+                    {/* Sunucu imzayı content-disposition ile üretir (ad paramı);
+                        cross-origin'de indirme yine sekmeye düşerse title bildirir. */}
+                    <button
+                      type="button"
+                      disabled={belgeAcilan === b.id}
+                      onClick={() => void belgeAc(b, true)}
                       title="PDF cihazına indirilir; inemezse yeni sekmede açılır"
                       className={DUGME + " bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-subtle)] inline-flex items-center"}
                     >
                       İndir
-                    </a>
+                    </button>
                     {b.status !== "onaylandi" ? (
                       <button
                         type="button"
@@ -444,6 +520,62 @@ export function DocumentsTab({ onFeedback, onLogActivity }: DocumentsTabProps) {
                     >
                       Sil
                     </button>
+                  </div>
+                  {/* Belge düzenleme — Süre Sonu (opsiyonel). Boş tarih = tanımsız;
+                      "belge-sure" sunucusu boş stringle kolonu temizler. */}
+                  <div className="flex flex-wrap items-center gap-2 mt-3">
+                    <label
+                      htmlFor={`sure-${b.id}`}
+                      className="k-koz text-[10px]"
+                    >
+                      Süre Sonu (opsiyonel)
+                    </label>
+                    <input
+                      id={`sure-${b.id}`}
+                      type="date"
+                      value={sureDeger}
+                      onChange={(e) =>
+                        setSureTaslak((prev) => ({ ...prev, [b.id]: e.target.value }))
+                      }
+                      className="k-alan px-2 py-1.5 text-xs font-semibold [color-scheme:dark] w-auto"
+                    />
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        void isle(
+                          { islem: "belge-sure", documentId: b.id, expiresAt: sureDeger },
+                          sureDeger ? `Süre sonu kaydedildi: ${sureDeger}.` : "Süre sonu kaldırıldı (süre tanımsız)."
+                        );
+                        void onLogActivity(
+                          "Belge Süresi",
+                          `${isimBelirle(b)} — ${docLabel(b.doc_type)}: ${sureDeger || "kaldırıldı"}`
+                        );
+                      }}
+                      className={DUGME + " bg-[var(--brand-navy)] text-white border-[var(--brand-navy)]"}
+                    >
+                      Kaydet
+                    </button>
+                    {b.expires_at ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setSureTaslak((prev) => ({ ...prev, [b.id]: "" }));
+                          void isle(
+                            { islem: "belge-sure", documentId: b.id, expiresAt: "" },
+                            "Süre sonu kaldırıldı (süre tanımsız)."
+                          );
+                          void onLogActivity(
+                            "Belge Süresi",
+                            `${isimBelirle(b)} — ${docLabel(b.doc_type)}: kaldırıldı`
+                          );
+                        }}
+                        className={DUGME + " bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)]"}
+                      >
+                        Kaldır
+                      </button>
+                    ) : null}
                   </div>
                   {redSatir === b.id ? (
                     <div className="flex gap-2 mt-2">

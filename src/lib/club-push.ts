@@ -97,6 +97,17 @@ export interface KulupPushIstek {
    * cihazları seçilir. UUID'ler çağrı tarafında doğrulanmış olmalı.
    */
   playerIds?: string[];
+  /**
+   * Kitle filtresi: "sporcu" (sporcu olarak kayıtlı cihazlar), "veli" (veli
+   * olarak kayıtlı cihazlar) veya "herkes" (filtre yok). Tanımsız/geçersiz
+   * değer = "herkes" → bu alan eklenmeden önceki çağıranların davranışı
+   * birebir korunur. push_kitle kolonu yoksa (migration henüz uygulanmadıysa)
+   * tüm satırlar "sporcu" sayılır; "veli" seçimi o durumda 0 hedef görür.
+   * Personel cihazları (admin_push_tokens) bilinçli olarak "sporcu" ve
+   * "herkes" gönderimlerini bugünkü gibi almaya devam eder; "veli"
+   * gönderimlerine girmez.
+   */
+  kitle?: "sporcu" | "veli" | "herkes";
   title: string;
   body: string;
   imageUrl?: string;
@@ -157,16 +168,65 @@ export async function kulupPushGonder(
     expo_push_token?: string | null;
     age_group?: string | null;
     player_id?: string | null;
+    push_kitle?: string | null;
   };
   const hamSatirlar: TokenSatiri[] = [];
   let uyari: string | undefined;
 
+  // Kitle filtresi: tanımsız/geçersiz → "herkes" (eski davranış, filtre yok).
+  const kitle: "sporcu" | "veli" | "herkes" =
+    istek.kitle === "sporcu" || istek.kitle === "veli" ? istek.kitle : "herkes";
+  // push_kitle kolonu migration'ı henüz uygulanmadıysa select 42703 verir;
+  // o durumda kolonsuz okunur ve her satır "sporcu" sayılır (eski şema =
+  // eski davranış; "veli" hedefi 0 cihaz görür, "sporcu"/"herkes" aynen çalışır).
+  let kitleKolonuVar = true;
+  const kitleUyarMi = (satir: TokenSatiri): boolean => {
+    if (kitle === "herkes") return true;
+    const satirKitle =
+      typeof satir.push_kitle === "string"
+        ? satir.push_kitle.trim().toLocaleLowerCase("tr-TR")
+        : "sporcu";
+    return kitle === "sporcu" ? satirKitle !== "veli" : satirKitle === "veli";
+  };
+
+  // postgrest-js tip ayrıştırıcısı literal-dışı veya union select dizisini
+  // çözemiyor (GenericStringError/ParserError) → kolonlu/kolonsuz okuma iki
+  // AYRI literal çağrı; satırlar TokenSatiri'na cast edilir.
+  let sorguHata: { code?: string; message?: string } | null = null;
+  let satirlarHam: unknown = null;
+
   for (let ofset = 0; ; ofset += SAYFA_BOYU) {
-    const { data: sayfaVeri, error: sorguHata } = await supabase
-      .from("player_push_tokens")
-      .select("expo_push_token, age_group, player_id")
-      .order("expo_push_token", { ascending: true })
-      .range(ofset, ofset + SAYFA_BOYU - 1);
+    const ilk = kitleKolonuVar
+      ? await supabase
+          .from("player_push_tokens")
+          .select("expo_push_token, age_group, player_id, push_kitle")
+          .order("expo_push_token", { ascending: true })
+          .range(ofset, ofset + SAYFA_BOYU - 1)
+      : await supabase
+          .from("player_push_tokens")
+          .select("expo_push_token, age_group, player_id")
+          .order("expo_push_token", { ascending: true })
+          .range(ofset, ofset + SAYFA_BOYU - 1);
+
+    sorguHata = ilk.error as { code?: string; message?: string } | null;
+    satirlarHam = ilk.data;
+
+    if (
+      sorguHata &&
+      kitleKolonuVar &&
+      (sorguHata.code === "42703" ||
+        /push_kitle/i.test(sorguHata.message || ""))
+    ) {
+      // Eski şema: kolonsuz aynı sayfayı tekrar oku.
+      kitleKolonuVar = false;
+      const tekrar = await supabase
+        .from("player_push_tokens")
+        .select("expo_push_token, age_group, player_id")
+        .order("expo_push_token", { ascending: true })
+        .range(ofset, ofset + SAYFA_BOYU - 1);
+      sorguHata = tekrar.error as { code?: string; message?: string } | null;
+      satirlarHam = tekrar.data;
+    }
 
     if (sorguHata) {
       const sqlstate = sorguHata.code || "bilinmeyen";
@@ -184,7 +244,8 @@ export async function kulupPushGonder(
       };
     }
 
-    const sayfa = ((sayfaVeri || []) as TokenSatiri[]).filter((satir) => {
+    const sayfa = ((satirlarHam || []) as TokenSatiri[]).filter((satir) => {
+      if (!kitleUyarMi(satir)) return false;
       if (hedefOyuncuSeti.size > 0) {
         return Boolean(satir.player_id && hedefOyuncuSeti.has(satir.player_id));
       }
@@ -197,7 +258,11 @@ export async function kulupPushGonder(
     });
 
     for (const satir of sayfa) hamSatirlar.push(satir);
-    if (((sayfaVeri || []) as TokenSatiri[]).length < SAYFA_BOYU) break;
+    if (!kitleKolonuVar && kitle === "veli" && !uyari) {
+      uyari =
+        "push_kitle kolonu veritabanında yok (20261217120000_veli_push_kolu.sql uygulanmamış); tüm cihazlar sporcu sayıldı — veli hedefli gönderim boş kalır.";
+    }
+    if (((satirlarHam || []) as TokenSatiri[]).length < SAYFA_BOYU) break;
     if (ofset + SAYFA_BOYU >= MAKS_HEDEF) {
       uyari = `Hedef listesi ${MAKS_HEDEF.toLocaleString("tr-TR")} cihazda sınırlandı; kalan cihazlara bildirim gitmedi.`;
       console.error({
@@ -225,7 +290,11 @@ export async function kulupPushGonder(
   // GENELİ dahil hiçbir duyuru alamıyordu (test eden yönetici/antrenör
   // "bildirim gelmiyor" diyordu). Artık kulüp personeli TÜM duyuruları alır
   // — yaş grubu filtresi personel satırlarına uygulanmaz.
-  for (let ofset = 0; ; ofset += SAYFA_BOYU) {
+  // Kitle ayrımında personel "sporcu tarafı" sayılır: "sporcu" ve "herkes"
+  // gönderimlerini bugünkü gibi alır; yalnız "veli" hedefli gönderimlere
+  // personel girmez (mesaj veliye özeldir).
+  if (kitle !== "veli") {
+    for (let ofset = 0; ; ofset += SAYFA_BOYU) {
     const { data: admSayfa, error: admHata } = await supabase
       .from("admin_push_tokens")
       .select("expo_push_token")
@@ -260,6 +329,7 @@ export async function kulupPushGonder(
     }
     if (satirlar.length < SAYFA_BOYU) break;
     if (hedefGrubu.size >= MAKS_HEDEF) break;
+    }
   }
 
   const tokens = Array.from(hedefGrubu.keys());
@@ -287,9 +357,13 @@ export async function kulupPushGonder(
     channelId: kanalId,
     ttl: ttlSaniye,
     badgeCount: 1,
-    // Android için gerçek bildirim ikonu/renk (Expo bunları üst düzey alan
-    // olarak bekler; data içindekiler yalnız uygulama içi kullanım içindir).
-    ...(iconUrl ? { icon: iconUrl } : {}),
+    // ANDROID BÜYÜK GÖRSEL: FCM/Expo büyük resmi YALNIZ üst düzey imageUrl'den
+    // çizer; data.imageUrl yalnız uygulama içi Duyurular listesi içindir.
+    ...(imageUrl ? { imageUrl } : {}),
+    // Android durum simgesi (small icon) sistem tarafından BEYAZ SİLÜET olarak
+    // çizilir; fotoğraf/JPEG ikon göndermek yapısal olarak çalışmaz ve cihazda
+    // boş kare üretir. Uygulamanın kendi notification_icon'ı zaten marka
+    // logosudur; per-message ikon override'ı bilinçli olarak kaldırıldı.
     color: "#b91c1c",
     data: {
       type: "club_message",

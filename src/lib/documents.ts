@@ -11,7 +11,8 @@
  * GÜVENLİK NOTU: v0.1.0 planındaki anon-write RLS politikaları BİLEREK
  * taşınmadı. Tablolarda RLS açık, politika YOK — tüm yazma ve liste okuma
  * işlemleri /api/documents üzerinden (sporcu/personel oturumu + service
- * role) yapılır. Bucket public okumadır (PDF bağlantısı tahmin edilemez).
+ * role) yapılır. Bucket PRIVATE'tır (KVKK): dosyalar 900 sn imzalı URL ile
+ * okunur ("url-al"), herkese açık link yoktur.
  */
 
 export const DOC_BUCKET = "club-documents";
@@ -147,4 +148,6 @@ export type PlayerDocument = {
   admin_note: string | null;
   uploaded_by: string;
   created_at: string;
+  /** Opsiyonel süre sonu (YYYY-MM-DD, date); null = süre tanımlanmamış. */
+  expires_at: string | null;
 };

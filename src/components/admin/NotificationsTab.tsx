@@ -31,6 +31,17 @@ interface NotificationsTabProps {
   onLogActivity: (action: string, details: string) => Promise<void>;
 }
 
+// Bildirimin gideceği taraf: sporcu cihazları / veli cihazları / ikisi.
+// "herkes" varsayılan = bu alan eklenmeden önceki davranış (tüm cihazlar).
+const KITLE_OPTIONS = [
+  { value: "sporcu", label: "Sporcular" },
+  { value: "veli", label: "Veliler" },
+  { value: "herkes", label: "Herkes" },
+] as const;
+type NotifKitle = (typeof KITLE_OPTIONS)[number]["value"];
+const kitleEtiket = (k: NotifKitle) =>
+  KITLE_OPTIONS.find((o) => o.value === k)?.label || k;
+
 const SOUND_OPTIONS = [
   {
     value: "default",
@@ -67,12 +78,11 @@ export function NotificationsTab({
 }: NotificationsTabProps) {
   const { onay } = useOnay();
   const [notifTargetGroups, setNotifTargetGroups] = useState<string[]>(["Tümü"]);
+  const [notifKitle, setNotifKitle] = useState<NotifKitle>("herkes");
   const [notifTitle, setNotifTitle] = useState("");
   const [notifBody, setNotifBody] = useState("");
-  const [notifIconUrl, setNotifIconUrl] = useState(DEFAULT_CLUB_LOGO_URL);
   const [notifImageUrl, setNotifImageUrl] = useState("");
   const [notifSound, setNotifSound] = useState<string>("default");
-  const [customAudioUrl, setCustomAudioUrl] = useState<string>("");
   const [uploadingMedia, setUploadingMedia] = useState<boolean>(false);
   const [notifSaveAnnouncement, setNotifSaveAnnouncement] = useState(true);
   const [notifSending, setNotifSending] = useState(false);
@@ -138,28 +148,16 @@ export function NotificationsTab({
   }
 
   function handlePreviewSound() {
-    if (customAudioUrl.trim()) {
-      try {
-        const audio = new Audio(customAudioUrl.trim());
-        void audio.play().catch(() => {
-          playTonePreview(notifSound);
-        });
-        return;
-      } catch {
-        // fallback
-      }
-    }
+    // Kulaklık/tarayıcı önizlemesi: telefonundaki gerçek ses kanalının
+    // simülasyonu değil, referans ton. Gerçek ses cihazda çalar.
     playTonePreview(notifSound);
   }
 
-  async function uploadOrCreateLink(
-    file: File,
-    folder: "images" | "sounds" | "content"
-  ) {
+  async function uploadContentImage(file: File) {
     setUploadingMedia(true);
     try {
       const ext = (file.name.split(".").pop() || "bin").toLowerCase();
-      const path = `notifications/${folder}/${Date.now()}-${Math.random()
+      const path = `notifications/content/${Date.now()}-${Math.random()
         .toString(36)
         .slice(2, 8)}.${ext}`;
 
@@ -173,27 +171,17 @@ export function NotificationsTab({
         if (!error) {
           const { data } = supabase.storage.from(bucket).getPublicUrl(path);
           if (data?.publicUrl) {
-            if (folder === "images") {
-              setNotifIconUrl(data.publicUrl);
-              onFeedback("Özel bildirim ikonu yüklendi ve uygulanacak.");
-            } else if (folder === "content") {
-              setNotifImageUrl(data.publicUrl);
-              onFeedback(
-                "Bildirim görseli yüklendi — içerikte büyük görsel olarak görünecek."
-              );
-            } else {
-              setCustomAudioUrl(data.publicUrl);
-              onFeedback(
-                "Ses dosyası yüklendi ve genel HTTPS bağlantısı oluşturuldu."
-              );
-            }
+            setNotifImageUrl(data.publicUrl);
+            onFeedback(
+              "Bildirim görseli yüklendi — bildirimin büyük görsel alanında görünecek."
+            );
             return;
           }
         }
       }
 
       onFeedback(
-        "Medya yüklenemedi: Lütfen Supabase Storage bucket izinlerini kontrol edin veya doğrudan https:// görsel bağlantısı girin."
+        "Görsel yüklenemedi: Lütfen Supabase Storage bucket izinlerini kontrol edin veya doğrudan https:// görsel bağlantısı girin."
       );
     } finally {
       setUploadingMedia(false);
@@ -210,9 +198,9 @@ export function NotificationsTab({
     const groups = notifTargetGroups.length === 0 ? ["Tümü"] : notifTargetGroups;
     const resolveSiteUrl = (u: string) =>
       u.startsWith("/") ? `https://www.ikbalspor.com${u}` : u;
-    const resolvedIcon = resolveSiteUrl(
-      notifIconUrl.trim() || DEFAULT_CLUB_LOGO_URL
-    );
+    // Android durum simgesi sistem tarafından çizilir; foto ikon gönderilemez.
+    // Kulüp logosu yalnız pano/uygulama içi liste gösterimi için taşınır.
+    const resolvedIcon = DEFAULT_CLUB_LOGO_URL;
     const resolvedContent = notifImageUrl.trim()
       ? resolveSiteUrl(notifImageUrl.trim())
       : resolvedIcon;
@@ -253,6 +241,7 @@ export function NotificationsTab({
         sound: activeSoundValue,
         announce: notifSaveAnnouncement,
         senderName,
+        kitle: notifKitle,
         ...(accessToken ? { accessToken } : {}),
         ...(coachStaffSession ? { staffSession: coachStaffSession } : {}),
       }
@@ -267,10 +256,17 @@ export function NotificationsTab({
     if (pushRes.rejected > 0) sayim.push(`${pushRes.rejected} reddedildi`);
     if (pushRes.removedInvalid > 0)
       sayim.push(`${pushRes.removedInvalid} ölü kayıt temizlendi`);
+    // Teslimat makbuzu: "gönderildi" ile "ulaştı" farklı şeylerdir.
+    const d = pushRes.delivered ?? 0;
+    const u = pushRes.undelivered ?? 0;
+    const p = pushRes.pendingReceipt ?? 0;
+    if (d > 0) sayim.push(`${d} teslim alındı`);
+    if (u > 0) sayim.push(`${u} teslim EDİLMEDİ`);
+    if (p > 0) sayim.push(`${p} makbuz bekliyor`);
 
     await onLogActivity(
       "Bildirim Gönderimi",
-      `[${groups.join(", ")}] ${notifTitle.trim()} • Ses: ${activeSoundValue} • ${
+      `[${kitleEtiket(notifKitle)} • ${groups.join(", ")}] ${notifTitle.trim()} • Ses: ${activeSoundValue} • ${
         pushRes.error ? `HATA: ${pushRes.error}` : sayim.join(" · ")
       }`
     );
@@ -282,9 +278,9 @@ export function NotificationsTab({
       onFeedback(`Bildirim gönderilemedi: ${pushRes.error}${duyuruNotu}`);
     } else if (pushRes.total === 0) {
       onFeedback(
-        `Seçili hedefte (${groups.join(
+        `Seçili hedefte (${kitleEtiket(notifKitle)} • ${groups.join(
           ", "
-        )}) hiç kayıtlı cihaz bulunamadı. İki olası neden: (1) sporcular mobil uygulamada bildirim izni verip giriş yapmadı, (2) token kayıtlarının yaş grubu (age_group) seçtiğiniz grupla eşleşmiyor.` +
+        )}) hiç kayıtlı cihaz bulunamadı. Olası nedenler: (1) sporcular mobil uygulamada bildirim izni verip giriş yapmadı, (2) token kayıtlarının yaş grubu (age_group) seçtiğiniz grupla eşleşmiyor, (3) kitle "Veliler" seçiliyse henüz veli olarak kayıtlı cihaz yok.` +
           duyuruNotu +
           (pushRes.uyari ? ` Uyarı: ${pushRes.uyari}` : "")
       );
@@ -356,7 +352,7 @@ export function NotificationsTab({
 
   const activeSoundLabel =
     SOUND_OPTIONS.find((s) => s.value === notifSound)?.label || notifSound;
-  const effectiveIconSrc = notifIconUrl.trim() || DEFAULT_CLUB_LOGO_URL;
+  const effectiveIconSrc = DEFAULT_CLUB_LOGO_URL;
 
   return (
     <div className="space-y-6 max-w-5xl text-[var(--text-primary)] tabular-nums">
@@ -372,17 +368,47 @@ export function NotificationsTab({
                 İsteğe Bağlı Anlık Bildirim Gönder
               </h2>
               <p className="text-xs text-[var(--text-secondary)]">
-                Öntanımlı olarak kulüp logosu kullanılır; isteğe bağlı özel
-                ikon eklerseniz uygulama ikonu yerine bu görsel uygulanır.
+                Bildirimde kulüp logosu ve seçtiğin ses kullanılır; istersen
+                büyük görsel de ekleyebilirsin.
               </p>
             </div>
             <span className="k-etiket k-etiket--lacivert">
-              Hedef: {notifTargetGroups.join(", ")}
+              Hedef: {kitleEtiket(notifKitle)} — {notifTargetGroups.join(", ")}
             </span>
           </div>
 
           <div>
-            <label className="k-koz text-[10px] block mb-2">Hedef Kitle:</label>
+            <label className="k-koz text-[10px] block mb-2">Alıcı Tarafı:</label>
+            <div className="flex flex-wrap gap-1.5">
+              {KITLE_OPTIONS.map((k) => {
+                const selected = notifKitle === k.value;
+                return (
+                  <motion.button
+                    whileTap={{ scale: 0.96 }}
+                    type="button"
+                    key={k.value}
+                    onClick={() => setNotifKitle(k.value)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                      selected
+                        ? "bg-[var(--brand-navy)] text-white border-[var(--brand-navy)] shadow-2xs"
+                        : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {k.label}
+                  </motion.button>
+                );
+              })}
+            </div>
+            <p className="mt-1.5 text-[10px] font-semibold leading-snug text-[var(--text-muted)]">
+              Veliler uygulamada kendi cihazlarını "veli" olarak kaydettiğinde
+              buradan ayrır; eski kayıtlar sporcu sayılır. "Herkes" iki tarafın
+              tümüne gider. Personel (antrenör/yönetici) cihazları Veliler
+              dışındaki gönderimleri her zaman almaya devam eder.
+            </p>
+          </div>
+
+          <div>
+            <label className="k-koz text-[10px] block mb-2">Yaş Grubu:</label>
             <div className="flex flex-wrap gap-1.5">
               {["Tümü", ...AGE_GROUPS].map((g) => {
                 const selected = notifTargetGroups.includes(g);
@@ -448,42 +474,6 @@ export function NotificationsTab({
           <div className="rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-4 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="k-koz text-[10px]">
-                Bildirim İkonu (Öntanımlı: Kulüp Logosu • İsteğe Bağlı Görsel)
-              </label>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setNotifIconUrl(DEFAULT_CLUB_LOGO_URL)}
-                  className="k-buton k-buton--hayalet !py-1 !px-2.5 !text-[11px]"
-                >
-                  Kulüp Logosu
-                </button>
-                <label className="k-buton k-buton--lacivert !py-1 !px-2.5 !text-[11px]">
-                  {uploadingMedia ? "Yükleniyor..." : "İkon Görseli Yükle"}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) void uploadOrCreateLink(f, "images");
-                    }}
-                  />
-                </label>
-              </div>
-            </div>
-            <input
-              type="text"
-              value={notifIconUrl}
-              onChange={(e) => setNotifIconUrl(e.target.value)}
-              placeholder="https://www.ikbalspor.com/logo-square.png"
-              className="k-alan !py-2 text-xs font-semibold"
-            />
-          </div>
-
-          <div className="rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-4 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="k-koz text-[10px]">
                 Bildirim Görseli — İçerik (Opsiyonel)
               </label>
               <div className="flex items-center gap-2">
@@ -504,7 +494,7 @@ export function NotificationsTab({
                     className="hidden"
                     onChange={(e) => {
                       const f = e.target.files?.[0];
-                      if (f) void uploadOrCreateLink(f, "content");
+                      if (f) void uploadContentImage(f);
                     }}
                   />
                 </label>
@@ -514,7 +504,7 @@ export function NotificationsTab({
               type="text"
               value={notifImageUrl}
               onChange={(e) => setNotifImageUrl(e.target.value)}
-              placeholder="Maç afişi, duyuru görseli... (boş bırakılırsa ikon kullanılır)"
+              placeholder="Maç afişi, duyuru görseli... (boş bırakılırsa yalnız başlık/mesaj gider)"
               className="k-alan !py-2 text-xs font-semibold"
             />
             {notifImageUrl && (
@@ -527,29 +517,16 @@ export function NotificationsTab({
               </div>
             )}
             <p className="w-full text-[10px] font-semibold leading-snug text-[var(--text-muted)]">
-              Görsel; Android bildiriminin genişlenen içeriğinde, mobil
+              Görsel; Android bildiriminin büyük görsel alanında, mobil
               uygulamanın Duyurular listesinde ve kulüp arşivinde gösterilir.
+              Yatay (16:9) görseller en iyi sonucu verir.
             </p>
           </div>
 
           <div className="rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-4 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="k-koz text-[10px]">
-                Bildirim Sesi (Varsayılan: Telefon Bildirim Sesi)
-              </label>
-              <label className="k-buton k-buton--lacivert !py-1 !px-2.5 !text-[11px]">
-                {uploadingMedia ? "Yükleniyor..." : "Ses Yükle & Link Al"}
-                <input
-                  type="file"
-                  accept="audio/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) void uploadOrCreateLink(f, "sounds");
-                  }}
-                />
-              </label>
-            </div>
+            <label className="k-koz text-[10px] block">
+              Bildirim Sesi (Telefondaki uygulama kanalı üzerinden çalar)
+            </label>
 
             <div className="flex gap-2">
               <select
@@ -573,17 +550,11 @@ export function NotificationsTab({
               </motion.button>
             </div>
 
-            <input
-              type="text"
-              value={customAudioUrl}
-              onChange={(e) => setCustomAudioUrl(e.target.value)}
-              placeholder="İsteğe bağlı özel ses dosyası linki (yükleyince otomatik oluşur)"
-              className="k-alan !py-2 text-xs font-semibold"
-            />
             <p className="w-full text-[10px] font-semibold leading-snug text-[var(--text-muted)]">
-              Telefonlarda seçilen ses kanalı üzerinden bildirim gönderilir;
-              uygulama derlemesi tarafında ses dosyaları ve kanal ayarlarını da
-              birlikte güncelleyeceğiz.
+              Sesler uygulamanın telefonuna gömülü kanallarından çalar; listedeki
+              dört ses güncel uygulama sürümünün hepsinde hazırdır. Eski sürümlü
+              cihazlar varsayılan telefon sesiyle çalar. (Android mimarisi
+              gereği telefondan bağımsız özel ses dosyası gönderilemez.)
             </p>
           </div>
 
@@ -647,7 +618,9 @@ export function NotificationsTab({
             </div>
 
             <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] font-bold text-[var(--text-muted)]">
-              <span>Hedef: {notifTargetGroups.join(", ")}</span>
+              <span>
+                Hedef: {kitleEtiket(notifKitle)} — {notifTargetGroups.join(", ")}
+              </span>
               <span>Ses: {notifSound}</span>
             </div>
           </div>

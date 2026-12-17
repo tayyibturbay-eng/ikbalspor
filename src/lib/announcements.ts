@@ -23,14 +23,30 @@ export interface AnnouncementItem {
  * (İletişim formu mesajları ve [MEDYA]/Medya • etiketli satırlar elenir.)
  * Ana sayfa, /bildirimler ve RSC veri katmanı AYNI süzgeci kullanır.
  */
+/**
+ * Yönetim iç işlemleri duyuru panosunda YAYINLANMAZ (eski satırlar dahil):
+ * belge talepleri, aidat hatırlatmaları, eski maç-ekleme bilgilendirmeleri ve
+ * hesap silme başvuruları artık panoya hiç yazılmıyor; yazıldıkları dönemde
+ * panoda duran kayıtlar da bu işaretçilerle süzülür.
+ */
+const IC_ISARETCILER = [
+  "İletişim Mesajı",
+  "Belge talebi oluşturuldu",
+  "için belge talebi:",
+  "AİDAT HATIRLATMA",
+  "MAÇ / ETKİNLİK BİLGİLENDİRMESİ",
+  "HESAP SİLME TALEBİ",
+  "Hesap Silme Talebi",
+];
+
 export function publicAnnouncementMi(row: AnnouncementItem): boolean {
   const raw = row as AnnouncementItem & { title?: string | null };
   const txt = `${raw.title || ""} ${row.body || ""} ${
     row.message_text || ""
   }`.trim();
   if (!txt) return false;
-  if (txt.startsWith("İletişim Mesajı")) return false;
   if (txt.includes("[MEDYA:")) return false;
   if (txt.startsWith("Medya •")) return false;
+  if (IC_ISARETCILER.some((işaret) => txt.includes(işaret))) return false;
   return true;
 }

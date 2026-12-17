@@ -3,6 +3,18 @@
     {
       "path": "/api/auto-notify",
       "schedule": "0 17 * * *"
+    },
+    {
+      "path": "/api/refleks-odul",
+      "schedule": "0 21 * * 1"
+    },
+    {
+      "path": "/api/mac-yedek",
+      "schedule": "30 0 * * *"
+    },
+    {
+      "path": "/api/cron/aidat",
+      "schedule": "0 6 * * *"
     }
   ]
 }

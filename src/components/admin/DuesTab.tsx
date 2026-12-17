@@ -12,6 +12,7 @@ import { createClient } from "@/lib/supabase/client";
 import { AGE_GROUPS, Due, Player } from "@/types/club";
 import { EASE, SPRING } from "@/lib/motion";
 import { aidatDonemEtiketi, simdininDonemi } from "@/lib/aidat";
+import { sendPushViaApi } from "@/lib/club-utils";
 import { useOnay } from "@/components/ui/OnayDialog";
 import { PlayerPicker } from "@/components/admin/PlayerPicker";
 
@@ -94,6 +95,7 @@ export function DuesTab({
   dues = [],
   setDues,
   monthlyFee,
+  setMonthlyFee,
   onAddPayment,
   onSendReminder,
   onFeedback,
@@ -130,9 +132,17 @@ export function DuesTab({
   );
   const [sendingReminder, setSendingReminder] = useState<boolean>(false);
 
+  // Aylık aidat tutarı ayarı (club_settings."monthly_fee"): köşedeki küçük
+  // alandan değiştirilir; tutar değişince velilere duyuru seçeneği sorulur.
+  const [feeInput, setFeeInput] = useState<string>(monthlyFee || "500");
+  const [feeSaving, setFeeSaving] = useState<boolean>(false);
+  // Tek kayıt iptali (yanlışlıkla eklenen ödeme) sırasında çift tıklama kilidi.
+  const [cancelingDueId, setCancelingDueId] = useState<string | null>(null);
+
   useEffect(() => {
     if (monthlyFee && Number(monthlyFee) > 0) {
       setAmount(String(monthlyFee));
+      setFeeInput(String(monthlyFee));
     }
   }, [monthlyFee]);
 
@@ -404,8 +414,172 @@ export function DuesTab({
       paymentDate ||
       (selectedMonth ? `${selectedMonth}-01` : formatLocalDate());
 
+    // KRİTİK EYLEM ÖNCESİ ONAY: yanlış sporcu/dönem/tutar ile tek tıkla
+    // ödeme kaydı açılmasın (panelin yıkıcı işlemlerdeki useOnay deseni).
+    const hedef = players.find((p) => p.id === pid);
+    const tamam = await onay(
+      `${hedef?.full_name || "Seçili sporcu"} için ${aidatDonemEtiketi(
+        effectiveDate.slice(0, 7) || selectedMonth
+      )} dönemi ${numAmount.toLocaleString("tr-TR")} TL ödeme kaydedilecek. Bilgiler doğru mu?`,
+      { baslik: "Ödeme Kaydını Onayla", olumluMetin: "Evet, Kaydet" }
+    );
+    if (!tamam) return;
+
     await recordPaymentForPlayer(pid, numAmount, effectiveDate, note);
   }
+
+  /** Satır üstündeki hızlı "Ödendi Yap" — form gönderimiyle aynı onay kapısından geçer. */
+  async function handleRowMarkPaid(p: Player) {
+    if (bulkMarking || savingPayment) return;
+    const tutar = defaultPayAmount;
+    const tamam = await onay(
+      `${p.full_name} sporcusunun ${seciliEtiket} aidatı ${tutar.toLocaleString(
+        "tr-TR"
+      )} TL olarak "Ödendi" işaretlenecek. Doğru mu?`,
+      { baslik: "Ödendi İşaretle", olumluMetin: "Evet, İşaretle" }
+    );
+    if (!tamam) return;
+    await recordPaymentForPlayer(
+      p.id,
+      tutar,
+      paymentDate || `${selectedMonth}-01`
+    );
+  }
+
+  /**
+   * Yanlışlıkla eklenen ödemeyi iptal et: sporcunun seçili dönemdeki
+   * ÖDENMİŞ dues satır(lar)ını siler. Mevcut silme şemasıyla aynı — panelde
+   * doğrudan client DELETE (bkz. "Ay Kayıtlarını Sil") ve onLogActivity izi.
+   */
+  async function handleCancelPlayerDue(p: Player) {
+    if (cancelingDueId) return;
+    const kayitlar = (dues as DueRecordExt[]).filter(
+      (d) =>
+        d.player_id === p.id &&
+        getRecordMonth(d) === selectedMonth &&
+        isPaidStatus(d.status)
+    );
+    if (kayitlar.length === 0) {
+      onFeedback?.(
+        `${p.full_name} için ${seciliEtiket} döneminde silinecek aidat kaydı bulunamadı (sporcu "Güncel" görünüyor olabilir; ödeme kaydı yok).`
+      );
+      return;
+    }
+    const tamam = await onay(
+      `${p.full_name} sporcusunun ${seciliEtiket} ödemesi (${kayitlar
+        .reduce((t, k) => t + Number(k.amount || 0), 0)
+        .toLocaleString("tr-TR")} TL) iptal edilip kaydı kalıcı olarak silinecek. Onaylıyor musunuz?`,
+      { baslik: "Aidat Ödemesini İptal Et", olumluMetin: "Evet, İptal Et ve Sil" }
+    );
+    if (!tamam) return;
+
+    const ids = kayitlar
+      .map((k) => k.id)
+      .filter((id): id is string => Boolean(id));
+    if (ids.length === 0) {
+      onFeedback?.("Silinecek kaydın kimliği çözülemedi — sayfayı yenileyip tekrar deneyin.");
+      return;
+    }
+
+    setCancelingDueId(p.id);
+    try {
+      const { error } = await supabase.from("dues").delete().in("id", ids);
+      if (error) {
+        onFeedback?.("Ödeme iptal edilemedi: " + error.message);
+        return;
+      }
+      if (setDues) {
+        const idSet = new Set(ids);
+        setDues((prev) => prev.filter((d) => !idSet.has((d as DueRecordExt).id ?? "")));
+      }
+      await onLogActivity?.(
+        "Aidat İptali",
+        `${seciliEtiket} döneminde ${p.full_name} sporcusunun ${ids.length} aidat ödeme kaydı iptal edilip silindi.`
+      );
+      onFeedback?.(`${p.full_name} — ${seciliEtiket} ödemesi iptal edildi.`);
+      await onRefreshDues?.();
+    } finally {
+      setCancelingDueId(null);
+    }
+  }
+
+  /**
+   * Aylık aidat tutarını club_settings."monthly_fee" anahtarına yazar —
+   * admin panelinin tutarı okuduğu AYNI anahtar (admin/page.tsx) ve envanter
+   * ayarlarıyla aynı desen (client upsert). Kaydedince velilere push duyurusu
+   * seçenek olarak sorulur; WhatsApp için otomatik gönderim YAPILMAZ, hazır
+   * metin wa.me ile açılır (TasksTab/TrainingsTab'daki mevcut wa.me deseni).
+   */
+  async function handleSaveFee() {
+    const sayi = Number(feeInput);
+    const yeni = Math.round(sayi);
+    const eski = Math.round(Number(monthlyFee)) || 0;
+    if (!Number.isFinite(sayi) || yeni <= 0 || yeni > 1_000_000) {
+      onFeedback?.("Geçerli bir aidat tutarı girin (1 – 1.000.000 TL).");
+      return;
+    }
+    if (yeni === eski) {
+      onFeedback?.(`Aidat tutarı zaten ${yeni.toLocaleString("tr-TR")} TL.`);
+      return;
+    }
+    const tamam = await onay(
+      `Aylık aidat tutarı ${eski.toLocaleString("tr-TR")} TL → ${yeni.toLocaleString(
+        "tr-TR"
+      )} TL olarak değiştirilecek. Devam edilsin mi?`,
+      { baslik: "Aidat Tutarını Değiştir", olumluMetin: "Evet, Değiştir" }
+    );
+    if (!tamam) return;
+
+    setFeeSaving(true);
+    try {
+      const { error } = await supabase
+        .from("club_settings")
+        .upsert({ key: "monthly_fee", value: String(yeni) }, { onConflict: "key" });
+      if (error) {
+        onFeedback?.("Tutar kaydedilemedi: " + error.message);
+        return;
+      }
+      setMonthlyFee?.(String(yeni));
+      await onLogActivity?.(
+        "Aidat Tutarı Değişikliği",
+        `Aylık aidat tutarı ${eski.toLocaleString("tr-TR")} TL → ${yeni.toLocaleString("tr-TR")} TL olarak değiştirildi.`
+      );
+      onFeedback?.(`Aidat tutarı ${yeni.toLocaleString("tr-TR")} TL olarak kaydedildi.`);
+
+      // Tutar değişti → tüm velilere duyuru seçenekleri (push / WhatsApp hazırla).
+      const duyur = await onay(
+        `Yeni tutar (${yeni.toLocaleString("tr-TR")} TL) için tüm velilere/sporalara push bildirim gönderilsin mi? WhatsApp duyurusu için karttaki "WhatsApp Metni Hazırla" düğmesini kullanabilirsiniz.`,
+        { baslik: "Velilere Duyuru", olumluMetin: "Evet, Push Gönder" }
+      );
+      if (duyur) {
+        const sonuc = await sendPushViaApi(
+          ["Tümü"],
+          "📢 Aidat Tutarı Güncellendi",
+          `Aylık aidat tutarımız ${yeni.toLocaleString("tr-TR")} TL olmuştur. Ödemelerinizi güncel tutar üzerinden yapabilirsiniz.`,
+          { announce: false, senderName: adminName || "Yönetici" }
+        );
+        await onLogActivity?.(
+          "Aidat Tutarı Duyurusu",
+          `Yeni aidat tutarı (${yeni.toLocaleString("tr-TR")} TL) için tüm velilere push duyuru gönderildi.`
+        );
+        onFeedback?.(
+          sonuc.error
+            ? `Duyuru gönderilemedi: ${sonuc.error}`
+            : `Yeni aidat tutarı (${yeni.toLocaleString("tr-TR")} TL) velilere bildirildi.`
+        );
+      }
+    } finally {
+      setFeeSaving(false);
+    }
+  }
+
+  // WhatsApp duyurusu: panonun her yerinde kullanılan wa.me/?text= deseni —
+  // WhatsApp'ı hazır metinle açar, kimseye otomatik mesaj gitmez.
+  const feeGorunenTutar =
+    Math.round(Number(monthlyFee)) || Math.round(Number(feeInput)) || 500;
+  const waFeeHref = `https://wa.me/?text=${encodeURIComponent(
+    `Çorum İkbal Spor — Aidat Bilgilendirmesi\nAylık aidat tutarı: ${feeGorunenTutar.toLocaleString("tr-TR")} TL. Ödemelerinizi bu tutar üzerinden yapabilirsiniz.`
+  )}`;
 
   async function handleReminderSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -431,19 +605,26 @@ export function DuesTab({
       if (onSendReminder) {
         await onSendReminder(targetSummary, reminderText.trim());
       } else {
-        await supabase.from("club_messages").insert({
-          body: `AİDAT HATIRLATMA (${targetSummary})\n${reminderText.trim()}`,
-          message_text: `AİDAT HATIRLATMA (${targetSummary})\n${reminderText.trim()}`,
-          age_group: reminderGroup,
-          sender_name: adminName || "Yönetici",
-          created_at: new Date().toISOString(),
-        });
+        // Aidat hatırlatması DUYURU PANOSUNA düşmez; yalnız ödemeyen
+        // sporcuların cihazına hedefli push gider (ödeyenler rahatsız edilmez).
+        const sonuc = await sendPushViaApi(
+          [reminderGroup],
+          `Aidat Hatırlatması (${seciliEtiket})`,
+          reminderText.trim(),
+          {
+            playerIds: unpaidTargets.map((p) => p.id),
+            announce: false,
+            senderName: adminName || "Yönetici",
+          }
+        );
         await onLogActivity?.(
           "Aidat Hatırlatması",
           `${targetSummary} için yalnızca ödemeyen ${unpaidTargets.length} sporcuya hatırlatma gönderildi (ödeyenlere gönderilmedi).`
         );
         onFeedback?.(
-          `${seciliEtiket} dönemi için yalnızca ödemeyen ${unpaidTargets.length} sporcuya hatırlatma gönderildi.`
+          sonuc.error
+            ? `Hatırlatma gönderilemedi: ${sonuc.error}`
+            : `${seciliEtiket} dönemi için yalnızca ödemeyen ${unpaidTargets.length} sporcuya hatırlatma gönderildi.`
         );
       }
     } finally {
@@ -605,6 +786,42 @@ export function DuesTab({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {/* Köşe ayar: aylık aidat tutarı (club_settings."monthly_fee") +
+              WhatsApp duyuru hazırlayıcı (otomatik gönderim yok). */}
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5">
+            <label
+              htmlFor="aidat-tutar-alani"
+              className="text-[10px] font-extrabold text-[var(--text-secondary)]"
+            >
+              Aylık Aidat (TL)
+            </label>
+            <input
+              id="aidat-tutar-alani"
+              type="number"
+              min={1}
+              value={feeInput}
+              onChange={(e) => setFeeInput(e.target.value)}
+              className="k-alan !w-24 font-bold min-h-[34px] text-xs"
+              aria-label="Aylık aidat tutarı (TL)"
+            />
+            <button
+              type="button"
+              disabled={feeSaving}
+              onClick={() => void handleSaveFee()}
+              className="k-buton k-buton--lacivert !min-h-[34px] !py-1 !px-2.5 !text-[11px]"
+            >
+              {feeSaving ? "Kaydediliyor..." : "Kaydet"}
+            </button>
+            <a
+              href={waFeeHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold transition"
+            >
+              WhatsApp Metni Hazırla
+            </a>
+          </div>
+
           <select
             value={selectedMonth}
             onChange={(e) => {
@@ -811,21 +1028,33 @@ export function DuesTab({
                     </button>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      {!isPaid && (
+                      {!isPaid ? (
                         <button
                           type="button"
-                          disabled={savingPayment}
+                          disabled={savingPayment || bulkMarking}
                           onClick={() => {
                             setSelectedPlayerId(p.id);
-                            void recordPaymentForPlayer(
-                              p.id,
-                              defaultPayAmount,
-                              paymentDate || `${selectedMonth}-01`
-                            );
+                            // Onay kapısından geçer: tek tıkla yanlış ödeme
+                            // kaydı açılamaz (handlePaymentSubmit ile aynı).
+                            void handleRowMarkPaid(p);
                           }}
                           className="px-2.5 py-1 rounded-lg bg-[var(--brand-navy)] hover:opacity-90 text-white text-[11px] font-extrabold cursor-pointer transition disabled:opacity-50"
                         >
                           Ödendi Yap ({defaultPayAmount} TL)
+                        </button>
+                      ) : (
+                        // Yanlışlıkla eklenen ödeme: bu sporcunun seçili
+                        // dönemdeki ödemiş satırlarını iptal edip siler.
+                        <button
+                          type="button"
+                          disabled={cancelingDueId !== null || deletingMonth}
+                          onClick={() => void handleCancelPlayerDue(p)}
+                          title="Yanlışlıkla eklenen ödemeyi sil"
+                          className="px-2.5 py-1 rounded-lg border border-[var(--brand-red)] text-[var(--brand-red)] hover:bg-[var(--brand-red)] hover:text-white text-[11px] font-extrabold cursor-pointer transition disabled:opacity-50"
+                        >
+                          {cancelingDueId === p.id
+                            ? "İptal ediliyor..."
+                            : "Ödemeyi İptal"}
                         </button>
                       )}
                       <span

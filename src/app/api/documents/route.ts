@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { sporcuyuDogrula } from "@/lib/player-session";
+import { sporcuyuDogrula, OYUNCU_CEREZ_ADI } from "@/lib/player-session";
 import { personeliDogrula } from "@/lib/staff-session";
 import { istemciIp, metinTemizle, sinirla, sinirYaniti } from "@/lib/rate-limit";
 import {
@@ -10,6 +10,7 @@ import {
   DOC_PREFIX,
   docLabel,
 } from "@/lib/documents";
+import { kulupPushGonder } from "@/lib/club-push";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,8 +24,9 @@ export const dynamic = "force-dynamic";
  *
  *  Sporcu (x-player-session):
  *    islem="benim"   → kendi talepleri + yüklediği belgeler
- *    islem="yukle"   → { docType, base64Pdf, fileName?, requestId? }
+ *    islem="yukle"   → { docType, base64Pdf, fileName?, requestId?, expiresAt? }
  *                       PDF club-documents'e yazılır + player_documents satırı
+ *                       expiresAt opsiyonel "YYYY-MM-DD" (boş = süre yok)
  *    islem="belge-sil-kendi" → { documentId } — YALNIZ kendine ait ve hâlâ
  *                       "yuklendi" (incelenmemiş) belge; satır + storage temizliği
  *
@@ -33,13 +35,57 @@ export const dynamic = "force-dynamic";
  *    islem="talep-ac"     → { playerId, category, docTypes[], note? }
  *    islem="talep-karar"  → { requestId, durum: tamamlandi|kapatildi }
  *    islem="belge-karar"  → { documentId, karar: onaylandi|reddedildi, adminNote? }
+ *    islem="belge-sure"   → { documentId, expiresAt: "YYYY-MM-DD" | "" }
+ *                       Süre Sonu (ops.): boş string kolonu temizler; geçmiş
+ *                       tarih KABULDÜR ama yanıtta "uyar" alanı döner
  *    islem="belge-sil"    → { documentId } (satır + storage nesneleri)
+ *
+ *  Her iki oturumla (sporcu VEYA personel — auth dalından bağımsız):
+ *    islem="url-al"       → { documentId } (tercih) VEYA { yol } — yalnız o
+ *                       satırın storage_path + preview_paths değerleri için
+ *                       900 sn imzalı URL döner; sporcu YALNIZ kendi satırını
+ *                       alabilir, personel herhangi birini.
+ *
+ * KVKK: club-documents bucket'ı service_role ile PRIVATE yapıldı — çocukların
+ * sağlık raporu/kimlik/muvafakat dosyaları herkese açık linklerde durmasın;
+ * okuma artık 900 saniyelik imzalı URL ile yapılıyor (getPublicUrl YOK).
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SURE_RX = /^\d{4}-\d{2}-\d{2}$/; // player_documents.expires_at (date)
+
+/**
+ * Süre Sonu (expires_at) çözümleyicisi — "belge-sure" ve "yukle" ortak kapısı.
+ * Boş/eksik → null (serbest); "YYYY-MM-DD" → doğrulanmış tarih.
+ * GEÇMİŞ TARİH REDDEDİLMEZ: kabul edilir, yanıtta "uyar" alanı döner
+ * (dolmuş belge de sisteme işlenir; listelerde zaten rozetle işaretlenir).
+ */
+function cozSureSonu(deger: unknown): {
+  deger: string | null;
+  hata?: string;
+  uyar?: string;
+} {
+  const s = String(deger ?? "").trim();
+  if (!s) return { deger: null };
+  if (!SURE_RX.test(s) || Number.isNaN(Date.parse(s))) {
+    return { deger: null, hata: 'expiresAt biçimi "YYYY-MM-DD" olmalı (boş = süre yok).' };
+  }
+  const bugun = new Date();
+  const bugunSo = `${bugun.getFullYear()}-${String(bugun.getMonth() + 1).padStart(2, "0")}-${String(
+    bugun.getDate()
+  ).padStart(2, "0")}`;
+  if (s < bugunSo) {
+    return {
+      deger: s,
+      uyar: "Not: süre sonu bugünden eski — belge listesinde “Süresi dolmuş” olarak görünecek.",
+    };
+  }
+  return { deger: s };
+}
 const DOC_TURLERI = new Set(DOC_CATALOG.map((d) => d.key));
 const KATEGORILER = new Set<string>(DOC_CATEGORIES.map((c) => c.key));
 const MAKS_PDF_B64 = 7_000_000; // ≈5 MB PDF
+const IMZA_SN = 900; // imzalı URL geçerliliği (sn) — bucket private, KVKK
 
 function reddet(durum: number, error: string, kod?: string) {
   return NextResponse.json(
@@ -55,17 +101,39 @@ export async function POST(req: Request) {
   > | null;
   const islem = String(govde?.islem ?? "").toLowerCase();
 
-  const STAFF_ISLEMLER = ["liste", "talep-ac", "talep-karar", "belge-karar", "belge-sil"];
+  const STAFF_ISLEMLER = ["liste", "talep-ac", "talep-karar", "belge-karar", "belge-sure", "belge-sil"];
   const SPORCU_ISLEMLER = ["benim", "yukle", "belge-sil-kendi"];
-  if (!STAFF_ISLEMLER.includes(islem) && !SPORCU_ISLEMLER.includes(islem)) {
-    return reddet(400, "Geçersiz islem (benim | yukle | belge-sil-kendi | liste | talep-ac | talep-karar | belge-karar | belge-sil).", "bad_islem");
+  // "url-al" her iki oturum türüyle de çağrılabilir; kimlik aşağıda çözülür.
+  const ORTAK_ISLEMLER = ["url-al"];
+  if (
+    !STAFF_ISLEMLER.includes(islem) &&
+    !SPORCU_ISLEMLER.includes(islem) &&
+    !ORTAK_ISLEMLER.includes(islem)
+  ) {
+    return reddet(400, "Geçersiz islem (benim | yukle | belge-sil-kendi | url-al | liste | talep-ac | talep-karar | belge-karar | belge-sure | belge-sil).", "bad_islem");
   }
 
   const limit = sinirla(`docs:${istemciIp(req)}`, 90, 10 * 60 * 1000);
   if (!limit.izinli) return sinirYaniti(limit, "Çok fazla belge işlemi. Lütfen biraz bekleyin.");
 
   let sporcuKimligi: string | null = null;
-  if (SPORCU_ISLEMLER.includes(islem)) {
+  if (ORTAK_ISLEMLER.includes(islem)) {
+    // Auth dalından bağımsız: önce sporcu, olmazsa personel doğrulanır.
+    const sporcu = await sporcuyuDogrula(req);
+    if (sporcu.ok) {
+      sporcuKimligi = sporcu.playerId; // url-al'da satır sahipliği zorunlu
+    } else {
+      const personel = await personeliDogrula(req);
+      if (!personel.ok) {
+        // İstek sporcu oturumu taşıyorduysa sporcunun dili daha anlaşılır
+        const sporcuKimlikTasidi =
+          Boolean(req.headers.get("x-player-session")) ||
+          (req.headers.get("cookie") || "").includes(`${OYUNCU_CEREZ_ADI}=`);
+        const son = sporcuKimlikTasidi ? sporcu : personel;
+        return reddet(son.durum, son.hata, "forbidden");
+      }
+    }
+  } else if (SPORCU_ISLEMLER.includes(islem)) {
     const yetki = await sporcuyuDogrula(req);
     if (!yetki.ok) return reddet(yetki.durum, yetki.hata, "forbidden");
     sporcuKimligi = yetki.playerId;
@@ -80,6 +148,74 @@ export async function POST(req: Request) {
   } catch (e) {
     console.error("documents: sunucu istemcisi kurulamadı", e instanceof Error ? e.message : e);
     return reddet(503, "Sunucu yapılandırması eksik.", "config");
+  }
+
+  // ── ORTAK (sporcu VEYA personel): url-al ─────────────────────────────
+  // Bucket PRIVATE (KVKK) → belge ancak 900 sn imzalı URL ile açılabilir.
+  // Yalnız o satırın KENDİ kolon değerleri imzalanır; gövdeden gelen yol
+  // asla doğrudan imzalanmaz (key injection engeli). Sporcu yalnız kendi
+  // satırınınkileri alabilir; personel herhangi bir satırı alabilir.
+  if (islem === "url-al") {
+    const documentId = String(govde?.documentId ?? "").trim();
+    const yolIstenen = String(govde?.yol ?? "").trim();
+    if (documentId && !UUID.test(documentId)) {
+      return reddet(400, "documentId geçersiz.", "bad_filter");
+    }
+    if (!documentId && !yolIstenen) {
+      return reddet(400, "documentId veya yol gerekli.", "bad_filter");
+    }
+
+    let sorgu = supabase
+      .from("player_documents")
+      .select("player_id, storage_path, preview_paths");
+    sorgu = documentId ? sorgu.eq("id", documentId) : sorgu.eq("storage_path", yolIstenen);
+    const { data: satir, error: okuErr } = await sorgu.maybeSingle();
+    if (okuErr) {
+      console.error("documents/url-al okuma:", okuErr.message);
+      return reddet(502, "Belge okunamadı.", "read_failed");
+    }
+    if (!satir) return reddet(404, "Belge bulunamadı.");
+    const s = satir as {
+      player_id?: string;
+      storage_path?: string;
+      preview_paths?: string[];
+    };
+    if (sporcuKimligi && String(s.player_id ?? "") !== String(sporcuKimligi)) {
+      return reddet(403, "Bu belge sana ait değil.", "forbidden");
+    }
+    const anaYol = typeof s.storage_path === "string" ? s.storage_path : "";
+    const onizlemeYollari = (Array.isArray(s.preview_paths) ? s.preview_paths : []).filter(
+      (x): x is string => typeof x === "string" && x.length > 0
+    );
+    // {yol} ile istenen değer, bulunan satırın kolonlarından biri olmalı
+    if (!documentId && yolIstenen !== anaYol && !onizlemeYollari.includes(yolIstenen)) {
+      return reddet(404, "Belge bulunamadı.");
+    }
+    if (!anaYol) return reddet(502, "Belgenin dosya kaydı yok.", "read_failed");
+
+    // İndirme istenirse (web "İndir" butonu) content-disposition eklenir.
+    const indirmeAdi = metinTemizle(govde?.ad, 120) || undefined;
+    const { data: imza, error: imzaErr } = await supabase.storage
+      .from(DOC_BUCKET)
+      .createSignedUrl(anaYol, IMZA_SN, indirmeAdi ? { download: indirmeAdi } : undefined);
+    if (imzaErr || !imza?.signedUrl) {
+      console.error("documents/url-al imza:", imzaErr?.message);
+      return reddet(502, "Belge bağlantısı oluşturulamadı. Lütfen tekrar deneyin.", "sign_failed");
+    }
+    const onizlemeler: string[] = [];
+    if (onizlemeYollari.length > 0) {
+      const sonuclar = await Promise.all(
+        onizlemeYollari.map((y) =>
+          supabase.storage.from(DOC_BUCKET).createSignedUrl(y, IMZA_SN)
+        )
+      );
+      for (const r of sonuclar) if (r.data?.signedUrl) onizlemeler.push(r.data.signedUrl);
+    }
+    return NextResponse.json({
+      ok: true,
+      url: imza.signedUrl,
+      ...(onizlemeler.length > 0 ? { onizlemeler } : {}),
+    });
   }
 
   // ── SPORCU: benim ────────────────────────────────────────────────────
@@ -132,6 +268,10 @@ export async function POST(req: Request) {
       return reddet(400, "requestId geçersiz.", "bad_filter");
     }
 
+    // Opsiyonel Süre Sonu — sporcu genelde boş geçer; boş = süre tanımsız.
+    const sure = cozSureSonu(govde?.expiresAt);
+    if (sure.hata) return reddet(400, sure.hata, "bad_date");
+
     const yol = `${DOC_PREFIX}/${sporcuKimligi}/${docType}/${Date.now()}.pdf`;
     const { error: yukErr } = await supabase.storage
       .from(DOC_BUCKET)
@@ -152,6 +292,7 @@ export async function POST(req: Request) {
         file_name: metinTemizle(govde?.fileName, 120) || `${docLabel(docType)}.pdf`,
         status: "yuklendi",
         uploaded_by: "Sporcu",
+        expires_at: sure.deger,
       })
       .select("id, status, storage_path")
       .single();
@@ -160,13 +301,19 @@ export async function POST(req: Request) {
       await supabase.storage.from(DOC_BUCKET).remove([yol]);
       return reddet(502, "Belge kaydı eklenemedi.", "write_failed");
     }
-    const { data: publicUrlData } = supabase.storage
+    // Bucket private (KVKK): herkese açık URL yerine 900 sn imzalı URL.
+    const { data: imzali, error: imzaErr } = await supabase.storage
       .from(DOC_BUCKET)
-      .getPublicUrl(yol);
+      .createSignedUrl(yol, IMZA_SN);
+    if (imzaErr || !imzali?.signedUrl) {
+      console.error("documents/yukle imza:", imzaErr?.message);
+      return reddet(502, "Belge yüklendi ancak görüntüleme bağlantısı oluşturulamadı.", "sign_failed");
+    }
     return NextResponse.json({
       ok: true,
       id: (satir as { id: string }).id,
-      url: publicUrlData.publicUrl,
+      url: imzali.signedUrl,
+      ...(sure.uyar ? { uyar: sure.uyar } : {}),
     });
   }
 
@@ -275,16 +422,21 @@ export async function POST(req: Request) {
       return reddet(502, "Talep oluşturulamadı.", "write_failed");
     }
 
-    // Sporcu duyuru akışından da görsün (eski sendDocumentRequest kalıbı).
-    await supabase.from("club_messages").insert({
-      body: `${(sporcu as { full_name: string }).full_name} için belge talebi: ${docKeys
-        .map(docLabel)
-        .join(" • ")}`,
-      message_text: `Belge talebi oluşturuldu (${category}).`,
-      age_group: "Yönetim",
-      sender_name: "Personel",
-      created_at: new Date().toISOString(),
-    });
+    // Yönetim iç işlemi DUYURU PANOSUNA düşmez (herkes görmez);
+    // yalnız ilgili sporcunun cihazına hedefli bildirim gider.
+    try {
+      await kulupPushGonder({
+        supabase,
+        ageGroups: [],
+        playerIds: [playerId],
+        title: "📄 Belge Talebi",
+        body: `${(sporcu as { full_name: string }).full_name} için belge talebi: ${docKeys
+          .map(docLabel)
+          .join(" • ")} — Belge Merkezi'nden yükleyebilirsin.`,
+      });
+    } catch {
+      // bildirim başarısız olsa da talep kaydı geçerlidir
+    }
 
     return NextResponse.json({ ok: true, id: (satir as { id: string }).id });
   }
@@ -323,6 +475,25 @@ export async function POST(req: Request) {
       .eq("id", documentId);
     if (error) return reddet(502, "Karar kaydedilemedi.", "write_failed");
     return NextResponse.json({ ok: true });
+  }
+
+  // ── PERSONEL: belge-sure ─────────────────────────────────────────────
+  // Belgeye opsiyonel "Süre Sonu" (expires_at, date) girer/kaldırır.
+  // expiresAt boş string → kolon NULL'a çekilir (süre tanımı kaldırılır).
+  if (islem === "belge-sure") {
+    const documentId = String(govde?.documentId ?? "");
+    if (!UUID.test(documentId)) return reddet(400, "documentId geçersiz.", "bad_filter");
+    const sure = cozSureSonu(govde?.expiresAt);
+    if (sure.hata) return reddet(400, sure.hata, "bad_date");
+    const { error } = await supabase
+      .from("player_documents")
+      .update({ expires_at: sure.deger, updated_at: new Date().toISOString() })
+      .eq("id", documentId);
+    if (error) {
+      console.error("documents/belge-sure:", error.message);
+      return reddet(502, "Süre sonu kaydedilemedi.", "write_failed");
+    }
+    return NextResponse.json({ ok: true, ...(sure.uyar ? { uyar: sure.uyar } : {}) });
   }
 
   // ── PERSONEL: belge-sil ──────────────────────────────────────────────

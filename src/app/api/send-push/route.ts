@@ -74,6 +74,23 @@ export async function POST(req: Request) {
         .slice(0, 50)
     : [];
 
+  // Kitle ayrımı: "sporcu" | "veli" | "herkes". Gönderilmezse "herkes" →
+  // bu alan eklenmeden önceki tüm çağıranların (auto-notify, eski panel)
+  // davranışı birebir korunur.
+  const kitleHam =
+    typeof govde.kitle === "string"
+      ? govde.kitle
+      : typeof govde.audience === "string"
+      ? govde.audience
+      : "";
+  const kitleNorm = kitleHam.trim().toLocaleLowerCase("tr-TR");
+  const kitle: "sporcu" | "veli" | "herkes" =
+    kitleNorm === "veli"
+      ? "veli"
+      : kitleNorm === "sporcu" || kitleNorm === "oyuncu"
+      ? "sporcu"
+      : "herkes";
+
   let supabase;
   try {
     supabase = createServerSupabaseClient();
@@ -112,6 +129,7 @@ export async function POST(req: Request) {
   const sonuc = await kulupPushGonder({
     supabase,
     ageGroups,
+    kitle,
     playerIds: hedefOyuncular.length > 0 ? hedefOyuncular : undefined,
     title,
     body,

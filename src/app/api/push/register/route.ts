@@ -39,6 +39,23 @@ function sqlstateHata(error: unknown) {
   };
 }
 
+/**
+ * Kitle ayrımı (sporcu / veli): şemada veli ayrı bir giriş rolü değil
+ * (pin-login yalnız player/coach tanır; veli players satırında
+ * parent_name/parent_phone niteliğidir). Bu yüzden cihazın hangi taraftan
+ * bildirim aldığı YALNIZ istemcinin söylemesiyle bilinir: mobil uygulama
+ * veli hesabıyla kaydedilen cihazda gövdeye kitle:"veli" (veya audience)
+ * ekler. Alan hiç gönderilmezse YAZILMAZ — DB varsayılanı 'sporcu' eski
+ * davranışın aynısıdır. Kolon migration'ı (20261217120000_veli_push_kolu)
+ * henüz uygulanmadıysa alan göndermeyen istemciler etkilenmez; 'veli'
+ * gönderen olursa yazma 42703 verir ve hata olarak yukarı taşınır.
+ */
+function normalizeKitle(ham: unknown): "sporcu" | "veli" | null {
+  const s = metinTemizle(ham, 16).toLocaleLowerCase("tr-TR");
+  if (!s) return null; // alan yok → kolona dokunma (DB varsayılanı 'sporcu')
+  return s === "veli" ? "veli" : "sporcu";
+}
+
 function normalizeGrupGuvenli(hamGrup?: string | null): string {
   const raw = typeof hamGrup === "string" ? hamGrup.trim() : "";
   if (!raw) return BELIRTILMEMIS_YAS_GRUBU;
@@ -341,6 +358,11 @@ export async function POST(req: Request) {
         uyarilar.push("Cihazdaki eski sporcu kayıtları temizlenemedi.");
       }
 
+      // Kitle alanı: istemci gönderdiyse (sporcu ya da veli) AÇIKÇA yazılır —
+      // upsert verilmeyen kolonu güncellemez, eski 'veli' değeri cihaz sporcu
+      // olarak yeniden kaydolursa üzernde kalırdı. İstemci hiç göndermediyse
+      // kolona dokunulmaz (migration öncesi şemada yazma hatası olmaz).
+      const kitle = normalizeKitle(govde?.kitle ?? govde?.audience);
       const { error } = await supabase
         .from("player_push_tokens")
         .upsert(
@@ -348,6 +370,7 @@ export async function POST(req: Request) {
             expo_push_token: token,
             player_id: oyuncu.playerId,
             age_group: grup,
+            ...(kitle ? { push_kitle: kitle } : {}),
           },
           { onConflict: "expo_push_token" }
         );
