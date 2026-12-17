@@ -375,9 +375,9 @@ function AdminPanel() {
   // koruyucu sarıcıdan geçer — içerik aynıysa eski dizi kimliği korunur ve
   // mounted sekmelerin memo/effect'leri boşuna yeniden hesaplanmaz.
   // Tüketici denetimi: Çocuklardaki [players]/[dues]/[attendance] bağımlı
-  // effect'ler ya saf memo ya ref korumalı tek seferlik derleme; kimlik
-  // değişimine bilinçli dayanan tek yer MatchResultsTab'in [tasks] effect'i
-  // (raporda not edildi).
+  // effect'ler ya saf memo ya ref korumalı tek seferlik derleme. Kimliğe
+  // bilinçli dayanan tek yer olan MatchResultsTab'in [tasks] effect'i
+  // kaldırıldı — skorlar artık kendi match_results realtime aboneliğinden.
   const setPlayers = useMemo(() => kimligiKoru(setPlayersHam), [setPlayersHam]);
   const setRequests = useMemo(
     () => kimligiKoru(setRequestsHam),
@@ -1011,6 +1011,7 @@ function AdminPanel() {
             onLogActivity={logActivity}
             onRefreshPlayers={refreshPlayers}
             initialPlayerId={sporcuParam || undefined}
+            aktifMi={t === tab}
           />
         );
 
@@ -1149,6 +1150,7 @@ function AdminPanel() {
             logs={logs}
             onLogsChange={setLogs}
             role={role}
+            aktifMi={t === tab}
           />
         );
 

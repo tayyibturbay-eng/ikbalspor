@@ -9,6 +9,7 @@ import { Player, TaskAssignment } from "@/types/club";
 import { PlayerPicker } from "@/components/admin/PlayerPicker";
 import { EASE, SPRING } from "@/lib/motion";
 import { uygunKategoriler, ligEtikettenKategori } from "@/lib/age-groups";
+import { subscribeClubTables } from "@/lib/realtime-club";
 
 /** Corumfit "maç" yazar; "mac"/"match"/boş (eski) yazımlar da maç sayılır. */
 function macGoreviMi(taskType?: string | null): boolean {
@@ -72,37 +73,73 @@ export function MatchResultsTab({
   const [onlyCurrentWeek, setOnlyCurrentWeek] = useState<boolean>(true);
   const [onlyUnscoredMatches, setOnlyUnscoredMatches] = useState<boolean>(true);
 
-  useEffect(() => {
-    let active = true;
-    void (async () => {
-      const { data } = await supabase
-        .from("match_results")
-        .select("match_id, is_finalized, home_goals, away_goals");
-      if (!active || !data) return;
-      const doneSet = new Set<string>();
-      for (const row of data as Array<{
-        match_id?: string | null;
-        is_finalized?: boolean | null;
-        home_goals?: number | null;
-        away_goals?: number | null;
-      }>) {
-        if (!row.match_id) continue;
-        if (
-          row.is_finalized ||
-          (row.home_goals !== null &&
-            row.home_goals !== undefined &&
-            row.away_goals !== null &&
-            row.away_goals !== undefined)
-        ) {
-          doneSet.add(row.match_id);
-        }
+  // (a) KENDİ KAYNAĞINDAN CANLI: skorlar artık match_results realtime
+  // aboneliğiyle taze (subscribeClubTables: 180 ms burst, satır bazlı merge,
+  // kopuş/bulkThreshold üstü yazımda tek tam tazeleme). Eski [tasks]
+  // bağımlılığı kaldırıldı — tasks değişse de skor durumu kendi kanalından
+  // gelir; keep-alive ile sekme gizliyken de canlı kalır.
+  const skorlariYenile = useCallback(async () => {
+    const { data } = await supabase
+      .from("match_results")
+      .select("match_id, is_finalized, home_goals, away_goals");
+    if (!data) return;
+    const doneSet = new Set<string>();
+    for (const row of data as Array<{
+      match_id?: string | null;
+      is_finalized?: boolean | null;
+      home_goals?: number | null;
+      away_goals?: number | null;
+    }>) {
+      if (!row.match_id) continue;
+      if (
+        row.is_finalized ||
+        (row.home_goals !== null &&
+          row.home_goals !== undefined &&
+          row.away_goals !== null &&
+          row.away_goals !== undefined)
+      ) {
+        doneSet.add(row.match_id);
       }
-      setFinalizedMatchIds(doneSet);
-    })();
-    return () => {
-      active = false;
-    };
-  }, [tasks]);
+    }
+    setFinalizedMatchIds(doneSet);
+  }, []);
+
+  useEffect(() => {
+    void skorlariYenile();
+  }, [skorlariYenile]);
+
+  useEffect(
+    () =>
+      subscribeClubTables({
+        supabase,
+        tables: ["match_results"],
+        channelName: "admin-mac-sonucu-skor",
+        onReload: () => void skorlariYenile(),
+        onEvents: (events) => {
+          setFinalizedMatchIds((prev) => {
+            let next: Set<string> | null = null;
+            for (const e of events) {
+              const satir = e.eventType === "DELETE" ? e.old : e.new;
+              const matchId =
+                typeof satir.match_id === "string" ? satir.match_id : "";
+              if (!matchId) continue;
+              const bitti =
+                e.eventType !== "DELETE" &&
+                Boolean(
+                  satir.is_finalized ||
+                    (satir.home_goals != null && satir.away_goals != null)
+                );
+              if (bitti === prev.has(matchId)) continue;
+              next = next ?? new Set(prev);
+              if (bitti) next.add(matchId);
+              else next.delete(matchId);
+            }
+            return next ?? prev;
+          });
+        },
+      }),
+    [skorlariYenile]
+  );
 
   const weeklyMatchList = useMemo(() => {
     if (!onlyCurrentWeek) return matchList;

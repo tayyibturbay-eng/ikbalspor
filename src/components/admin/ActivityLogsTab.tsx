@@ -14,6 +14,8 @@ interface ActivityLogsTabProps {
   onLogsChange?: (nextLogs: ActivityLog[]) => void;
   /** Panel yalnız admin'e açık; geri alma çöpü de admin koşullu (sunucu da zorlar). */
   role?: UserRole;
+  /** KEEP-ALIVE: sekme görünür mü? Her görünüşte bonus bankası tazelenir. */
+  aktifMi?: boolean;
 }
 
 /** /api/admin/yonetici-bonus "listele-son" satırı. */
@@ -53,7 +55,7 @@ async function yoneticiBonusHeaderlari(): Promise<Record<string, string>> {
   return h;
 }
 
-export function ActivityLogsTab({ logs, onLogsChange, role }: ActivityLogsTabProps) {
+export function ActivityLogsTab({ logs, onLogsChange, role, aktifMi = true }: ActivityLogsTabProps) {
   const { onay } = useOnay();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkDeleting, setBulkDeleting] = useState<boolean>(false);
@@ -98,10 +100,13 @@ export function ActivityLogsTab({ logs, onLogsChange, role }: ActivityLogsTabPro
     }
   }
 
+  // KEEP-ALIVE (d): bonus bankası mount-tek'ti; sekme unmount edilmediği için
+  // uzun oturumda bayatlıyordu. Sekme her görünür olduğunda tazelenir
+  // (aktifMi default true → mount'ta eski davranış aynen geçerli).
   useEffect(() => {
-    void bonuslariGetir();
+    if (aktifMi) void bonuslariGetir();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [aktifMi]);
 
   async function bonusGeriAl(b: BonusKaydi) {
     // Onay METNİ bilinçli olarak uzun: telafinin nasıl işlediğini (banka →

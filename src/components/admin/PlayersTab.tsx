@@ -39,6 +39,8 @@ interface PlayersTabProps {
   onRefreshPlayers: () => Promise<void>;
   /** URL'deki ?sporcu=<id> derin bağlantısı: bulunca arama kutusuna yazar. */
   initialPlayerId?: string;
+  /** KEEP-ALIVE: sekme görünür mü? Gizlenince miktar kartları kapatılır. */
+  aktifMi?: boolean;
 }
 
 export function PlayersTab({
@@ -49,6 +51,7 @@ export function PlayersTab({
   onLogActivity,
   onRefreshPlayers,
   initialPlayerId,
+  aktifMi = true,
 }: PlayersTabProps) {
   const { onay } = useOnay();
   const azaltilmis = useReducedMotion();
@@ -77,6 +80,14 @@ export function PlayersTab({
   const [eksiHedef, setEksiHedef] = useState<ExtendedPlayer | null>(null);
   const [eksiPuan, setEksiPuan] = useState<string>("5");
   const [eksiYapiliyor, setEksiYapiliyor] = useState(false);
+  // KEEP-ALIVE (b): miktar kartları sabit konumlu overlay; sekme `hidden` ile
+  // gizlenince perdenin arkasında AÇIK kalmasın — sekmeden ayrılırken kapanır.
+  useEffect(() => {
+    if (!aktifMi) {
+      setBonusHedef(null);
+      setEksiHedef(null);
+    }
+  }, [aktifMi]);
   const [addingPlayer, setAddingPlayer] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
 
