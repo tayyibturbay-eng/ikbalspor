@@ -59,16 +59,16 @@ export function PlayersTab({
     }
   }, [initialPlayerId, players]);
   const [selectedGroupFilter, setSelectedGroupFilter] = useState<string>("Tümü");
-  // 17.12 düzen: araç çubuğundaki serbest "Puan Adımı" sayısı kaldırıldı —
-  // tek sabit hızlı adım. Bonus miktarı artık + kartından seçiliyor.
-  const PUAN_ADIMI = 5;
-  // KULÜP BONUSU TEK EKLEME YERİ (17.12): satır içi "+" bu kartı açar;
-  // düzenleme modalındaki puan kutusu BU KARARLA KALDIRILDI (iki ekleme
-  // yeri tek yerde toplandı).
+  // 17.12 düzen: "+" ve "−" artık MİKTAR KARTI açıyor (araç çubuğundaki
+  // "Puan Adımı" sayısı ve modaldaki ikinci puan kutusu kaldırıldı — her
+  // puan hareketi tek yerden, miktarını kullanarak veriyor).
   const [bonusHedef, setBonusHedef] = useState<ExtendedPlayer | null>(null);
   const [bonusPuan, setBonusPuan] = useState<string>("10");
   const [bonusNot, setBonusNot] = useState("");
   const [bonusGonderiliyor, setBonusGonderiliyor] = useState(false);
+  const [eksiHedef, setEksiHedef] = useState<ExtendedPlayer | null>(null);
+  const [eksiPuan, setEksiPuan] = useState<string>("5");
+  const [eksiYapiliyor, setEksiYapiliyor] = useState(false);
   const [addingPlayer, setAddingPlayer] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -322,6 +322,20 @@ export function PlayersTab({
       setBonusHedef(null);
       setBonusNot("");
     }
+  }
+
+  /** Eksi kartının "Düş"ü: bonusun tersi — doğrudan kart puanından düşer. */
+  async function eksiKartUygula() {
+    if (!eksiHedef) return;
+    const n = Math.trunc(Number(eksiPuan) || 0);
+    if (!Number.isFinite(n) || n < 1 || n > 500) {
+      onFeedback("Düşülecek puan 1 ile 500 arasında olmalı.");
+      return;
+    }
+    setEksiYapiliyor(true);
+    await adjustPlayerPoints(eksiHedef, -n);
+    setEksiYapiliyor(false);
+    setEksiHedef(null);
   }
 
   async function adjustPlayerPoints(p: ExtendedPlayer, delta: number) {
@@ -1162,12 +1176,18 @@ export function PlayersTab({
                           )}
                           {canManageCategories && (
                             <td className="p-3">
-                              <div className="flex flex-wrap items-center gap-1.5 min-w-[140px]">
+                              {/* 17.12 UX: aksiyonlar tek hizada, sağa yaslı,
+                                  eş boy — flex-wrap yok (butonlar birbirinin
+                                  altına kırılıp "düzensiz" duruyordu).
+                                  Yuvarlak 36px: + bonus / − puan / sil.
+                                  Hap: Düzenle. */}
+                              <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
                                 {role === "admin" && (
                                   <>
                                     <motion.button
                                       whileTap={{ scale: 0.9 }}
                                       type="button"
+                                      aria-label="Kulüp bonusu gönder"
                                       title="Kulüp Bonusu gönder — miktar ve not kartı açılır (sporcunun ÖDÜLLERİM'ine düşer)"
                                       onClick={() => {
                                         setBonusHedef(p);
@@ -1181,13 +1201,15 @@ export function PlayersTab({
                                     <motion.button
                                       whileTap={{ scale: 0.9 }}
                                       type="button"
-                                      title={`−${PUAN_ADIMI} puanı doğrudan kartından düşer`}
-                                      onClick={() =>
-                                        adjustPlayerPoints(p, -PUAN_ADIMI)
-                                      }
+                                      aria-label="Puan düş"
+                                      title="Puan düş — miktar kartı açılır (doğrudan kart puanından iner)"
+                                      onClick={() => {
+                                        setEksiHedef(p);
+                                        setEksiPuan("5");
+                                      }}
                                       className="w-9 h-9 rounded-full border-2 border-red-600/70 bg-red-500/10 hover:bg-red-600 hover:text-white text-red-700 dark:text-red-300 flex items-center justify-center text-base font-black cursor-pointer transition shrink-0"
                                     >
-                                      -
+                                      −
                                     </motion.button>
                                   </>
                                 )}
@@ -1199,13 +1221,16 @@ export function PlayersTab({
                                   {isEditingThisRow ? "Kapat" : "Düzenle"}
                                 </button>
                                 {role === "admin" && (
-                                  <button
+                                  <motion.button
+                                    whileTap={{ scale: 0.9 }}
                                     type="button"
+                                    aria-label="Sporcuyu sil"
+                                    title="Sporcuyu kadrodan sil"
                                     onClick={() => deletePlayer(p.id, p.full_name)}
-                                    className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[var(--status-danger-bg)] hover:opacity-85 text-[var(--status-danger-text)] text-xs font-extrabold cursor-pointer transition shrink-0"
+                                    className="w-9 h-9 rounded-full border-2 border-[var(--status-danger-text)]/40 bg-[var(--status-danger-bg)] hover:border-[var(--status-danger-text)]/80 text-[var(--status-danger-text)] flex items-center justify-center text-sm cursor-pointer transition shrink-0"
                                   >
-                                    Sil
-                                  </button>
+                                    🗑
+                                  </motion.button>
                                 )}
                               </div>
                             </td>
@@ -1614,6 +1639,86 @@ export function PlayersTab({
                 className="k-buton k-buton--lacivert min-h-[38px] !px-5 !text-xs disabled:opacity-60"
               >
                 {bonusGonderiliyor ? "Gönderiliyor…" : "Bonusu Gönder"}
+              </motion.button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PUAN DÜŞME KARTI (17.12): "+ kartının kırmızı ikizi — aynı düzen,
+          ters yön. Bonusun aksine ANINDA kart puanından iner (beklemez). */}
+      {eksiHedef && (
+        <div
+          className="fixed inset-0 z-[9000] bg-black/50 flex items-center justify-center p-4"
+          onClick={() => !eksiYapiliyor && setEksiHedef(null)}
+        >
+          <div
+            className="w-[min(92vw,400px)] rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="text-sm font-black text-[var(--text-primary)]">
+              − Puan Düş — {eksiHedef.full_name}
+            </div>
+            <div className="text-[11px] text-[var(--text-secondary)] mt-1 leading-relaxed">
+              Seçilen puan <b>doğrudan</b> sporcunun kart puanından düşülür
+              (bonus gibi ÖDÜLLERİM&apos;de beklemez). Kart puanı en fazla 0&apos;a
+              iner.
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 mt-4">
+              {[5, 10, 25, 50].map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setEksiPuan(String(c))}
+                  className={`min-h-[36px] px-4 rounded-xl text-xs font-black border-2 transition cursor-pointer ${
+                    eksiPuan === String(c)
+                      ? "border-red-500 bg-red-500/15 text-red-600 dark:text-red-300"
+                      : "border-[var(--border-strong)] text-[var(--text-secondary)] hover:border-red-500/60"
+                  }`}
+                >
+                  −{c}
+                </button>
+              ))}
+              <input
+                type="number"
+                min={1}
+                max={500}
+                value={eksiPuan}
+                onChange={(e) =>
+                  setEksiPuan(e.target.value.replace(/[^0-9]/g, "").slice(0, 3))
+                }
+                aria-label="Düşülecek puan"
+                className="w-20 k-alan text-center font-black min-h-[36px]"
+              />
+            </div>
+
+            <div className="text-[11px] text-[var(--text-secondary)] mt-2">
+              Mevcut puan: <b>{eksiHedef.skill_points ?? 20}p</b> → en fazla{" "}
+              <b>{Math.max(0, Math.trunc(Number(eksiHedef.skill_points ?? 20)))}p</b>{" "}
+              düşülebilir.
+            </div>
+
+            <div className="flex items-center justify-end gap-2 mt-4">
+              <button
+                type="button"
+                onClick={() => setEksiHedef(null)}
+                disabled={eksiYapiliyor}
+                className="k-buton min-h-[38px] !px-4 !text-xs text-[var(--text-secondary)]"
+              >
+                Vazgeç
+              </button>
+              <motion.button
+                whileTap={{ scale: 0.97 }}
+                type="button"
+                onClick={() => void eksiKartUygula()}
+                disabled={
+                  eksiYapiliyor ||
+                  !(Number(eksiPuan) >= 1 && Number(eksiPuan) <= 500)
+                }
+                className="k-buton min-h-[38px] !px-5 !text-xs bg-red-600 text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                {eksiYapiliyor ? "Düşülüyor…" : "Puanı Düş"}
               </motion.button>
             </div>
           </div>
