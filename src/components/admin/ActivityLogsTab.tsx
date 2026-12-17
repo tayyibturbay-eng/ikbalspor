@@ -28,6 +28,14 @@ type BonusKaydi = {
   created_by: string | null;
 };
 
+/**
+ * Pencereleme (bağımlılıksız): günlük sunucuda 200 ile sınırlı ama 200 satır
+ * düz map ilk çizimde ağır. İlk 50 satır DOM'a girer; "Daha fazla göster"
+ * her tıkta +50 açar. Seçme/silme eylemleri bilerek PENCEREYİ DEĞİL, tüm
+ * `logs` dizisini kullanmaya devam eder (filtre yok, tam veri kümesi).
+ */
+const LOG_PENCERE_ADIMI = 50;
+
 const GERI_AL_ONAYI =
   "Bu bonus geri alınacak. Alınmadıysa sadece silinir. Toplandıysa: önce sporcunun harcamadığı puanlardan düşülür; harcadıysa en yüksek yetenek özelliklerinden (20 tabanına kadar) telafi edilir. Onaylıyor musun?";
 
@@ -50,6 +58,8 @@ export function ActivityLogsTab({ logs, onLogsChange, role }: ActivityLogsTabPro
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkDeleting, setBulkDeleting] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<string>("");
+  // Başlangıçta yalnız ilk LOG_PENCERE_ADIMI satır çizilir (bkz. pencere notu).
+  const [gorunenLogSiniri, setGorunenLogSiniri] = useState<number>(LOG_PENCERE_ADIMI);
 
   // ------------------------- 🎁 KULÜP BONUSLARI PANELİ ---------------------
   const [bonuslar, setBonuslar] = useState<BonusKaydi[]>([]);
@@ -235,6 +245,10 @@ export function ActivityLogsTab({ logs, onLogsChange, role }: ActivityLogsTabPro
     }
   }
 
+  // Pencere: yalnız dilim çizilir; sayaç metinleri her zaman TAM liste üzerinden.
+  const gorunenLogs = logs.slice(0, gorunenLogSiniri);
+  const kalanLog = Math.max(0, logs.length - gorunenLogs.length);
+
   return (
     <div className="k-artik p-6 space-y-4 text-[var(--text-primary)] tabular-nums">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
@@ -310,7 +324,7 @@ export function ActivityLogsTab({ logs, onLogsChange, role }: ActivityLogsTabPro
       ) : (
         <div className="divide-y divide-[var(--border-subtle)]">
           <AnimatePresence initial={false}>
-            {logs.map((log) => {
+            {gorunenLogs.map((log) => {
               const isSelected = selectedIds.includes(log.id);
               return (
                 <motion.div
@@ -358,6 +372,23 @@ export function ActivityLogsTab({ logs, onLogsChange, role }: ActivityLogsTabPro
               );
             })}
           </AnimatePresence>
+
+          {kalanLog > 0 && (
+            <div className="flex flex-col items-center gap-2 pt-3">
+              <p className="text-xs text-[var(--text-secondary)]">
+                İlk {gorunenLogs.length} / {logs.length} kayıt gösteriliyor.
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  setGorunenLogSiniri((s) => s + LOG_PENCERE_ADIMI)
+                }
+                className="k-buton k-buton--hayalet !py-1.5 !px-3.5 !text-xs"
+              >
+                Daha fazla göster (+{Math.min(LOG_PENCERE_ADIMI, kalanLog)})
+              </button>
+            </div>
+          )}
         </div>
       )}
 

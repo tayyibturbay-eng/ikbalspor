@@ -29,6 +29,78 @@ export interface FixtureData {
   scores: MatchScoreRow[];
 }
 
+/* ------------------------------------------------------------------ */
+/*  MODÜL DÜZEYİ ÖNBELLEK — 2026-12-17                                 */
+/*                                                                     */
+/*  fetchFixtureData her mount'ta baştan çalışıyordu: tasks_assignments */
+/*  sayfalama turu + match_results isteği. İstemcide FiksturView ve     */
+/*  PlayerPuanDurumuSection AYNI singleton client'ı paylaşır             */
+/*  (lib/supabase/client.ts), fikstür↔sporcu gezinmesinde her tam       */
+/*  lig (~400+ satır) yeniden iniyordu.                                 */
+/*                                                                     */
+/*  Anahtar SupabaseClient ÖRNEĞİ (WeakMap):                            */
+/*   - İstemci: singleton → bileşenler arası paylaşım, mount fırtınası  */
+/*     ve gezinme tekrarı tek çekime iner.                              */
+/*   - Sunucu: createServerSupabaseClient() her çağrıda YENİ örnek      */
+/*     döner → istekler arası hiçbir veri paylaşılmaz (RLS sızıntısı    */
+/*     imkânsız); sayfa zaten unstable_cache/revalidate=45 ile           */
+/*     önbellekli, WeakMap sadece aynı render içindeki eşzamanlı          */
+/*     çağrıları birleştirir.                                           */
+/*   - WeakMap olduğu için client çöp toplayıcıya yenik düşünce girdi    */
+/*     de düşer; uzun ömürlü sızıntı yok.                               */
+/*                                                                     */
+/*  TTL 2 dk: fikstür/skor canlısı realtime ile zaten geliyor            */
+/*  (FiksturView applyFixtureEvents). Önbellek yalnız mount-tekerrürünü */
+/*  keser; bayatlık tavanı TTL'dir — realtime kopmasında reload en      */
+/*  kötü 2 dk eski snapshot döner, sonra taze çekilir.                  */
+/*                                                                     */
+/*  Dönen nesne PAYLAŞILIR ve salt-okunur kabul edilir: FiksturView      */
+/*  güncellemeyi prev.slice()/filter() kopyası üzerinde yapar,           */
+/*  PlayerPuanDurumuSection yalnız okur — kanıtlı, önbellek mutasyona   */
+/*  uğramıyor.                                                           */
+/* ------------------------------------------------------------------ */
+const FIXTURE_CACHE_TTL_MS = 2 * 60 * 1000;
+
+interface FixtureCacheEntry {
+  promise: Promise<FixtureData>;
+  /** Uçarken Infinity (eşzamanlı çağıran aynı söze bağlanır),
+   *  çözülünce Date.now() + TTL; hata girişimi önbelleğe alınmaz. */
+  expiresAt: number;
+}
+
+const fixtureCache = new WeakMap<SupabaseClient, FixtureCacheEntry>();
+
+export function fetchFixtureData(
+  supabase: SupabaseClient
+): Promise<FixtureData> {
+  const cached = fixtureCache.get(supabase);
+  if (cached && cached.expiresAt > Date.now()) return cached.promise;
+
+  const promise = cekFixtureData(supabase).then(
+    (veri) => {
+      const guncel = fixtureCache.get(supabase);
+      if (guncel && guncel.promise === promise) {
+        fixtureCache.set(supabase, {
+          promise,
+          expiresAt: Date.now() + FIXTURE_CACHE_TTL_MS,
+        });
+      }
+      return veri;
+    },
+    (hata) => {
+      // Başarısız çekim önbelleğe alınmaz: sonraki mount anında dener.
+      const guncel = fixtureCache.get(supabase);
+      if (guncel && guncel.promise === promise) fixtureCache.delete(supabase);
+      throw hata;
+    }
+  );
+
+  // Girdiyi ilk await'den ÖNCE yaz: eşzamanlı çağıranlar (StrictMode
+  // çift mount, realtime onReload fırtınası, iki bileşen) bu söze bağlanır.
+  fixtureCache.set(supabase, { promise, expiresAt: Infinity });
+  return promise;
+}
+
 /**
  * PUAN DURUMU LİG GENELİNİN TÜM MAÇLARINA MUHTAÇ: Corumfit senkronu
  * 350+ maç yazar, Supabase tek istekte ~1000 satır döner; yine de
@@ -37,7 +109,7 @@ export interface FixtureData {
  * Eskiden burada bir .limit(120) vardı — sezon ilerledikçe maç kesme
  * riski taşıyordu; sayfalamalı çekim o riski kapatır.
  */
-export async function fetchFixtureData(
+async function cekFixtureData(
   supabase: SupabaseClient
 ): Promise<FixtureData> {
   const [tumSatirlar, scoresRes] = await Promise.all([

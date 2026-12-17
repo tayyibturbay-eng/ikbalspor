@@ -71,6 +71,17 @@ async function adminYaz(params: {
 
 const TARIH_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
+/**
+ * Pencereleme (bağımlılıksız): bu bileşende "satır ekseni" dikey akar —
+ * 1) geçmiş etkinlik kartları (sessions.map, her biri framer-motion layout)
+ *    ve 2) editör açılınca tüm sporcu kadrosu (roster.map). İkisi de
+ *    sınırsız büyür; ilki kart başına katılım×sporcu taraması da yapıyordu.
+ * Her iki eksende de ilk 30 çizilir, "Daha fazla göster" +30 açar. Filtreler
+ * (yaş grubu sıralaması, kadro arama) TAM veri kümesi üzerinde çalışmaya
+ * devam eder; pencere yalnız çizimi sınırlar.
+ */
+const SATIR_PENCERE_ADIMI = 30;
+
 export function AttendanceReport({
   isAdmin = false,
   onSessionDeleted,
@@ -94,6 +105,9 @@ export function AttendanceReport({
   const [kaydediyor, setKaydediyor] = useState(false);
   const [toggleBusy, setToggleBusy] = useState<string | null>(null);
   const [rosterArama, setRosterArama] = useState("");
+  // Pencere sınırları: ilk SATIR_PENCERE_ADIMI satır çizilir (bkz. pencere notu).
+  const [oturumSiniri, setOturumSiniri] = useState<number>(SATIR_PENCERE_ADIMI);
+  const [rosterSiniri, setRosterSiniri] = useState<number>(SATIR_PENCERE_ADIMI);
 
   const loadReport = async () => {
     const [sRes, aRes, pRes] = await Promise.all([
@@ -147,6 +161,8 @@ export function AttendanceReport({
     setBaslik(sess.title);
     setTarih(sess.session_date);
     setRosterArama("");
+    // Yeni oturum editörü: kadro penceresi baştan başlar.
+    setRosterSiniri(SATIR_PENCERE_ADIMI);
   }
 
   async function kaydetOturum(sess: SessionRow) {
@@ -292,6 +308,29 @@ export function AttendanceReport({
     return ["Tümü", ...Array.from(set)];
   }, [players]);
 
+  // Kadro araması TAM listenin üstünde filtreler (eskiden her oturum kartı
+  // için ayrı ayrı hesaplanıyordu); pencere yalnızca çizilen dilimi küçültür.
+  const roster = useMemo(
+    () =>
+      players.filter((p) =>
+        p.full_name.toLowerCase().includes(rosterArama.toLowerCase())
+      ),
+    [players, rosterArama]
+  );
+  const rosterGorunen = roster.slice(0, rosterSiniri);
+  const rosterKalan = Math.max(0, roster.length - rosterGorunen.length);
+
+  // Kart başına isim dizesi artık O(1) harita okuması (eskiden players.find).
+  const oyuncuAdlari = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const p of players) m.set(p.id, p.full_name);
+    return m;
+  }, [players]);
+
+  // Satır ekseni penceresi: geçmiş etkinlik kartları (en yeniler önce).
+  const gorunenOturumlar = sessions.slice(0, oturumSiniri);
+  const kalanOturum = Math.max(0, sessions.length - gorunenOturumlar.length);
+
   if (loading) {
     return (
       <div className="k-artik p-5 space-y-3">
@@ -393,18 +432,13 @@ export function AttendanceReport({
         ) : (
           <div className="space-y-2.5">
             <AnimatePresence initial={false}>
-              {sessions.map((s) => {
+              {gorunenOturumlar.map((s) => {
                 const sessAtt = attendance.filter((a) => a.session_id === s.id);
                 const names = sessAtt
-                  .map(
-                    (a) => players.find((p) => p.id === a.player_id)?.full_name
-                  )
+                  .map((a) => oyuncuAdlari.get(a.player_id))
                   .filter(Boolean);
                 const acik = duzenleId === s.id;
                 const presentIds = new Set(sessAtt.map((a) => a.player_id));
-                const roster = players.filter((p) =>
-                  p.full_name.toLowerCase().includes(rosterArama.toLowerCase())
-                );
                 return (
                   <motion.div
                     layout
@@ -499,13 +533,18 @@ export function AttendanceReport({
                           {/* ORTAK arama kutusu (PlayerPicker modülü) */}
                           <PlayerSearchInput
                             value={rosterArama}
-                            onChange={setRosterArama}
+                            onChange={(deger) => {
+                              setRosterArama(deger);
+                              // Arama değişince pencere baştan açılsın ki
+                              // eşleşen ilk 30 sporcu hemen görünsün.
+                              setRosterSiniri(SATIR_PENCERE_ADIMI);
+                            }}
                             placeholder="İsim ara..."
                             className="!w-44 !py-1.5 text-xs"
                           />
                         </div>
                         <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
-                          {roster.map((p) => {
+                          {rosterGorunen.map((p) => {
                             const ok = presentIds.has(p.id);
                             const anahtar = `${s.id}:${p.id}`;
                             const busy = toggleBusy === anahtar;
@@ -548,6 +587,24 @@ export function AttendanceReport({
                               Aramayla eşleşen sporcu yok.
                             </p>
                           )}
+                          {rosterKalan > 0 && (
+                            <div className="flex flex-col items-center gap-1.5 pt-1">
+                              <p className="text-[11px] font-bold text-[var(--text-muted)]">
+                                {rosterGorunen.length} / {roster.length} sporcu
+                                gösteriliyor.
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setRosterSiniri((n) => n + SATIR_PENCERE_ADIMI)
+                                }
+                                className="w-full py-1.5 rounded-xl bg-[var(--brand-navy)] hover:opacity-85 text-white text-xs font-extrabold cursor-pointer transition"
+                              >
+                                Daha fazla göster (+
+                                {Math.min(SATIR_PENCERE_ADIMI, rosterKalan)})
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </div>
                     )}
@@ -555,6 +612,24 @@ export function AttendanceReport({
                 );
               })}
             </AnimatePresence>
+
+            {kalanOturum > 0 && (
+              <div className="flex flex-col items-center gap-1.5 pt-1">
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {gorunenOturumlar.length} / {sessions.length} etkinlik
+                  gösteriliyor (en yeniler önce).
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOturumSiniri((n) => n + SATIR_PENCERE_ADIMI)
+                  }
+                  className="k-buton k-buton--hayalet !py-1.5 !px-3.5 !text-xs"
+                >
+                  Daha fazla göster (+{Math.min(SATIR_PENCERE_ADIMI, kalanOturum)})
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

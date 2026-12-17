@@ -1229,6 +1229,13 @@ export function InventoryManager({
         reader.onerror = () => reject(reader.error);
         reader.readAsDataURL(file);
       });
+      /* Önek BİR KEZ burada sıyrılır: JSON gövdesi artık ham base64 taşır.
+         /api/admin/media sunucu yanında "/^data:[^;]+;base64,/" önekinı
+         hâlâ soyuyor — önekle gönderen eski istemciler (mobil) olduğu gibi
+         çalışır, iki biçim de geçerli. Kalan ~%33 taban tabana base64'ün
+         kendisidir (JSON taşımasının kaçınılmaz oranı); DB'ye photo_url
+         olarak hiçbir zaman gömülmez, yalnız public URL yazılır. */
+      const b64Govde = b64.replace(/^data:[^;]+;base64,/, "");
       // Web paneli personel API'lerini Supabase bearer ile çağırır (AttendanceReport
       // / DocumentsTab kalıbı); mobil x-staff-session gönderir. İkisini de kabul eder.
       const { data: oturum } = await supabase.auth.getSession();
@@ -1241,7 +1248,7 @@ export function InventoryManager({
         },
         credentials: "include",
         body: JSON.stringify({
-          base64Govde: b64,
+          base64Govde: b64Govde,
           uzanti: ext,
           klasor: "inventory",
         }),

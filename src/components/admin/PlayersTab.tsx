@@ -16,6 +16,14 @@ import { seciliKategori } from "@/lib/age-groups";
 
 const supabase = createClient();
 
+/**
+ * PERFORMANS (pencereleme): kadro yüzlerce satıra ulaşınca tablonun tamamı
+ * tek seferde DOM'a çiziliyordu. Yalnızca ÇİZİM bu ilk satır sayısıyla
+ * sınırlıdır — arama/filtre TAM veri kümesinde çalışmaya devam eder,
+ * sayılar da tam sayısı gösterir; "Daha fazla göster" pencereyi büyütür.
+ */
+const RENDER_LIMIT = 50;
+
 type ExtendedPlayer = Player & {
   skill_points?: number | null;
   secondary_age_group?: string | null;
@@ -152,12 +160,32 @@ export function PlayersTab({
 
     setYasGuncelleniyor(true);
     const basarisizlar: string[] = [];
+    // PERFORMANS (N+1 düzeltme): eskiden her sporcu için AYRI bir UPDATE
+    // gidiyordu (yüzlerce sporcuda yüzlerce sorgu). Değişimler hedef yaş
+    // grubuna göre gruplanır ve her hedef değer için TEK bir `.in("id", ...)`
+    // güncellemesi atılır; id listesi 200'lük parçalara bölünür ki istek
+    // sınırı aşılmasın. Başarısız partideki her sporcu eski davranışla
+    // birebir aynı biçimde (`ad: mesaj`) basarisizlar'a yazılır.
+    const hedefGruplari = new Map<string, Degisim[]>();
     for (const d of degisimler) {
-      const { error } = await supabase
-        .from("players")
-        .update({ age_group: d.yeni })
-        .eq("id", d.id);
-      if (error) basarisizlar.push(`${d.ad}: ${error.message}`);
+      const liste = hedefGruplari.get(d.yeni) ?? [];
+      liste.push(d);
+      hedefGruplari.set(d.yeni, liste);
+    }
+    for (const [yeni, liste] of hedefGruplari) {
+      for (let i = 0; i < liste.length; i += 200) {
+        const parti = liste.slice(i, i + 200);
+        const { error } = await supabase
+          .from("players")
+          .update({ age_group: yeni })
+          .in(
+            "id",
+            parti.map((d) => d.id)
+          );
+        if (error) {
+          for (const d of parti) basarisizlar.push(`${d.ad}: ${error.message}`);
+        }
+      }
     }
     setYasGuncelleniyor(false);
 
@@ -229,6 +257,40 @@ export function PlayersTab({
       })).filter((x) => x.items.length > 0),
     [filteredPlayers]
   );
+
+  // Pencereleme durumu: "Daha fazla göster" her tıklamada pencereyi ikiye
+  // katlar; arama veya kategori filtresi değişince pencere başa döner.
+  const [renderLimit, setRenderLimit] = useState(RENDER_LIMIT);
+  useEffect(() => {
+    setRenderLimit(RENDER_LIMIT);
+  }, [playerSearch, selectedGroupFilter]);
+
+  // groupedPlayers'ı ÇİZİM penceresine indirger. Dönen `toplam` her zaman
+  // grubun TAM (filtrelenmiş) sayısıdır — başlıktaki "X Oyuncu" sayıları
+  // bu yüzden hiç küçülmez. Tek turluk bütçe gruplar arasında paylaşılır:
+  // ilk renderLimit sporcu çizilir, sıradaki grup(lar) butonla açılır.
+  const duzenlenenId = editingPlayer?.id;
+  const pencerenliGruplar = useMemo(() => {
+    let kalan = renderLimit;
+    const gruplar: { group: string; items: Player[]; toplam: number }[] = [];
+    let cizilen = 0;
+    let filtreliToplam = 0;
+    for (const g of groupedPlayers) {
+      filtreliToplam += g.items.length;
+      if (kalan <= 0) continue; // kalan gruplar butonla gün yüzüne çıkar
+      let items: Player[] = g.items.slice(0, kalan);
+      // Açık düzenleme formu pencere dışında kaldıysa o satırı ayrıca çiz —
+      // kullanıcı ortasında formu kaybetmesin.
+      if (duzenlenenId && !items.some((x) => x.id === duzenlenenId)) {
+        const ek = g.items.find((x) => x.id === duzenlenenId);
+        if (ek) items = [...items, ek];
+      }
+      kalan -= items.length;
+      cizilen += items.length;
+      gruplar.push({ group: g.group, items, toplam: g.items.length });
+    }
+    return { gruplar, gizli: Math.max(0, filtreliToplam - cizilen) };
+  }, [groupedPlayers, renderLimit, duzenlenenId]);
 
   function openPlayerEditor(p: ExtendedPlayer) {
     if (editingPlayer?.id === p.id) {
@@ -1038,7 +1100,7 @@ export function PlayersTab({
           </div>
         </div>
 
-        {groupedPlayers.map(({ group, items }) => (
+        {pencerenliGruplar.gruplar.map(({ group, items, toplam }) => (
           <div
             key={group}
             className="border border-[var(--border-subtle)] rounded-2xl overflow-hidden shadow-2xs"
@@ -1048,7 +1110,8 @@ export function PlayersTab({
                 {group} Kategorisi
               </span>
               <span className="px-2.5 py-0.5 rounded-full k-cam--marka text-[11px] font-black">
-                {items.length} Oyuncu
+                {items.length < toplam ? `${items.length} / ${toplam}` : toplam}{" "}
+                Oyuncu
               </span>
             </div>
             <div className="overflow-x-auto">
@@ -1573,6 +1636,18 @@ export function PlayersTab({
             </div>
           </div>
         ))}
+
+        {/* Pencereleme butonu: çizilmeyen satırlar burada açılır. Yazan
+            sayı filtrenin TAM sonucundan düşülen satır sayısıdır. */}
+        {pencerenliGruplar.gizli > 0 && (
+          <button
+            type="button"
+            onClick={() => setRenderLimit((n) => n * 2)}
+            className="k-buton k-buton--lacivert w-full min-h-[42px] !text-xs"
+          >
+            Daha fazla göster (kalan {pencerenliGruplar.gizli} sporcu)
+          </button>
+        )}
 
         {/* 17.12 UX denetimi: arama/filtre boş küme dönerse tablo hiçbir şey
             çizmiyordu — "site çöktü" gibi görünüyordu. Görünür boş durum. */}
