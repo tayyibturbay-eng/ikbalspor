@@ -18,9 +18,9 @@ export const dynamic = "force-dynamic";
  * hiçbiri geri gelmedi) yaşanan çaresizlik bir daha yaşanmasın diye.
  *
  * GÜVENLİK / EMNİYET:
- *  - Yalnız YÖNETİCİ: cookie'de kimliğin başı "admin:", Bearer yolunda
- *    coach/antrenör rolü AÇIKÇA reddedilir (mac-yenile kalıbının aynısı).
- *    İstemci başına 1 istek / 10 dakika.
+ *  - Yönetim (17.12 sürümü): panel çerezi (kulübün kod+PIN oturumu) = yönetim;
+ *    Bearer yolunda coach/antrenör rolü AÇIKÇA reddedilir (A-4, mac-yenile
+ *    kalıbının aynısı). İstemci başına 1 istek / 10 dakika.
  *  - Silmeden ÖNCE şu anki maç satırlarının tam dökümü club_settings.
  *    "mac_yedek_kaza" anahtarına yazılır; yazılamazsa hiçbir şey silinmez.
  *    Böylece "geri yüklemeyi çalıştırmak" asla geri alınamaz kayıp doğurmaz.

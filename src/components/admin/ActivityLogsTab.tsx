@@ -31,6 +31,20 @@ type BonusKaydi = {
 const GERI_AL_ONAYI =
   "Bu bonus geri alınacak. Alınmadıysa sadece silinir. Toplandıysa: önce sporcunun harcamadığı puanlardan düşülür; harcadıysa en yüksek yetenek özelliklerinden (20 tabanına kadar) telafi edilir. Onaylıyor musun?";
 
+/**
+ * 17.12 401 FACIASI: bonus uçları Authorization göndermiyordu; e-posta ile
+ * giriş yapmış yönetici "yetkili kulüp personeli olmalısınız" alıyordu.
+ * DocumentsTab deseni artık burada da: Supabase oturum token'ı bearer olarak
+ * eklenir (cookie'li personel yolu aynen çalışmaya devam eder).
+ */
+async function yoneticiBonusHeaderlari(): Promise<Record<string, string>> {
+  const h: Record<string, string> = { "Content-Type": "application/json" };
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (token) h.Authorization = `Bearer ${token}`;
+  return h;
+}
+
 export function ActivityLogsTab({ logs, onLogsChange, role }: ActivityLogsTabProps) {
   const { onay } = useOnay();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -51,7 +65,7 @@ export function ActivityLogsTab({ logs, onLogsChange, role }: ActivityLogsTabPro
     try {
       const res = await fetch("/api/admin/yonetici-bonus", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await yoneticiBonusHeaderlari(),
         body: JSON.stringify({ islem: "listele-son" }),
       });
       const d = (await res.json().catch(() => null)) as
@@ -59,7 +73,9 @@ export function ActivityLogsTab({ logs, onLogsChange, role }: ActivityLogsTabPro
         | null;
       if (!res.ok || !d?.ok) {
         setBonusHata(
-          d?.error || `Bonus listesi alınamadı (HTTP ${res.status}).`
+          res.status === 401
+            ? "Oturumunuz düşmüş — lütfen panele yeniden giriş yapın."
+            : d?.error || `Bonus listesi alınamadı (HTTP ${res.status}).`
         );
         return;
       }
@@ -87,7 +103,7 @@ export function ActivityLogsTab({ logs, onLogsChange, role }: ActivityLogsTabPro
     try {
       const res = await fetch("/api/admin/yonetici-bonus", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await yoneticiBonusHeaderlari(),
         body: JSON.stringify({ islem: "sil", grantId: b.id }),
       });
       const d = (await res.json().catch(() => null)) as {
@@ -102,7 +118,10 @@ export function ActivityLogsTab({ logs, onLogsChange, role }: ActivityLogsTabPro
 
       if (!res.ok || !d?.ok) {
         setBonusSonuc(
-          "Geri alınamadı: " + (d?.error || `sunucuya ulaşılamadı (HTTP ${res.status}).`)
+          res.status === 401
+            ? "Oturumunuz düşmüş — lütfen panele yeniden giriş yapın."
+            : "Geri alınamadı: " +
+              (d?.error || `sunucuya ulaşılamadı (HTTP ${res.status}).`)
         );
         return;
       }

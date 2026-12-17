@@ -59,7 +59,16 @@ export function PlayersTab({
     }
   }, [initialPlayerId, players]);
   const [selectedGroupFilter, setSelectedGroupFilter] = useState<string>("Tümü");
-  const [pointStep, setPointStep] = useState<number>(5);
+  // 17.12 düzen: araç çubuğundaki serbest "Puan Adımı" sayısı kaldırıldı —
+  // tek sabit hızlı adım. Bonus miktarı artık + kartından seçiliyor.
+  const PUAN_ADIMI = 5;
+  // KULÜP BONUSU TEK EKLEME YERİ (17.12): satır içi "+" bu kartı açar;
+  // düzenleme modalındaki puan kutusu BU KARARLA KALDIRILDI (iki ekleme
+  // yeri tek yerde toplandı).
+  const [bonusHedef, setBonusHedef] = useState<ExtendedPlayer | null>(null);
+  const [bonusPuan, setBonusPuan] = useState<string>("10");
+  const [bonusNot, setBonusNot] = useState("");
+  const [bonusGonderiliyor, setBonusGonderiliyor] = useState(false);
   const [addingPlayer, setAddingPlayer] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -78,8 +87,6 @@ export function PlayersTab({
   const [editingPlayer, setEditingPlayer] = useState<ExtendedPlayer | null>(
     null
   );
-  const [editPointSign, setEditPointSign] = useState<"+" | "-" | null>(null);
-  const [editPointAmount, setEditPointAmount] = useState<string>("5");
   const [yasGuncelleniyor, setYasGuncelleniyor] = useState(false);
 
   /**
@@ -229,8 +236,6 @@ export function PlayersTab({
       return;
     }
     setEditingPlayer({ ...p });
-    setEditPointSign(null);
-    setEditPointAmount("5");
   }
 
   /**
@@ -242,23 +247,40 @@ export function PlayersTab({
    */
   async function kulupBonusuGonder(
     sporcu: { id: string; full_name: string },
-    puan: number
+    puan: number,
+    aciklama = "Yönetim paneli"
   ): Promise<boolean> {
     try {
+      // 17.12 401 FACIASI: bu uç (ve İşlemler sekmesinin bonus uçları)
+      // Authorization göndermiyordu; e-posta ile giriş yapmış yöneticiye
+      // server "yetkili personel değilsin" diyordu — Diğer sekmelerdeki
+      // DocumentsTab deseni artık burada da uygulanıyor.
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      const { data: sess } = await supabase.auth.getSession();
+      const token = sess.session?.access_token;
+      if (token) headers.Authorization = `Bearer ${token}`;
       const res = await fetch("/api/admin/yonetici-bonus", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           islem: "ekle",
           playerId: sporcu.id,
           puan,
-          aciklama: "Yönetim paneli",
+          aciklama,
         }),
       });
       const sonuc = (await res.json().catch(() => null)) as {
         ok?: boolean;
         error?: string;
       } | null;
+      if (res.status === 401) {
+        onFeedback(
+          "Oturumunuz düşmüş — lütfen panele yeniden giriş yapın ve tekrar deneyin."
+        );
+        return false;
+      }
       if (!res.ok || !sonuc?.ok) {
         onFeedback(
           "Kulüp bonusu gönderilemedi: " +
@@ -281,8 +303,30 @@ export function PlayersTab({
     return true;
   }
 
+  /** Bonus kartının "Gönder"i: doğrula → gönder → kartı kapat. */
+  async function bonusKartGonder() {
+    if (!bonusHedef) return;
+    const n = Math.trunc(Number(bonusPuan) || 0);
+    if (!Number.isFinite(n) || n < 1 || n > 500) {
+      onFeedback("Bonus puanı 1 ile 500 arasında olmalı.");
+      return;
+    }
+    setBonusGonderiliyor(true);
+    const ok = await kulupBonusuGonder(
+      { id: bonusHedef.id, full_name: bonusHedef.full_name },
+      n,
+      bonusNot.trim() || "Yönetim paneli"
+    );
+    setBonusGonderiliyor(false);
+    if (ok) {
+      setBonusHedef(null);
+      setBonusNot("");
+    }
+  }
+
   async function adjustPlayerPoints(p: ExtendedPlayer, delta: number) {
-    // (+) DALI: bekleyen kulüp bonusu — skill_points'e dokunulmaz.
+    // (+) artık buradan geçmiyor: satırın "+" butonu bonus kartını açar.
+    // Yine de savunma amaçlı dalsın — olası eski çağıranlar bonusu bozmasın.
     if (delta > 0) {
       await kulupBonusuGonder(p, delta);
       return;
@@ -582,22 +626,10 @@ export function PlayersTab({
     const repGroup = isRep ? editingPlayer.representative_group || "Tümü" : "Tümü";
     const cleanLicense = editingPlayer.license_no?.trim() || null;
 
-    const rawAmount = Math.max(
-      1,
-      Math.min(99, parseInt(editPointAmount, 10) || 0)
-    );
-    // KULÜP BONUSU (2026-12-17): "+" seçimi skill_points'i DEĞİŞTİRMEZ —
-    // kayıt sonrası bekleyen bonus satırı olarak gönderilir (aşağıda).
-    // "-" ve seçim yok eski davranışta kalır (doğrudan güncelleme).
-    const plusBonus = editPointSign === "+" && rawAmount > 0 ? rawAmount : 0;
-    const signedDelta = plusBonus
-      ? 0
-      : editPointSign === "-"
-      ? -rawAmount
-      : 0;
-    const basePoints = Number(editingPlayer.skill_points ?? 20);
-    const nextSkillPoints = Math.max(0, basePoints + signedDelta);
-
+    // 17.12 DÜZEN: düzenleme modalı puanı DEĞİŞTİRMEZ. Bonusun tek yeri
+    // satırın "+" kartı, eksi alma tek yeri satırın "−" butonu. Bu,
+    // "modalda da +/− vardı, satırda da var — hangisi geçerli?" kargaşasını
+    // bitirme kararıdır (kullanıcı: "bonus için hâlâ iki ekleme yeri var").
     const updatedRecord: ExtendedPlayer = {
       ...editingPlayer,
       full_name: editingPlayer.full_name.trim(),
@@ -615,7 +647,7 @@ export function PlayersTab({
       is_representative: isRep,
       license_no: cleanLicense,
       bound_device_id: editingPlayer.bound_device_id,
-      skill_points: nextSkillPoints,
+      skill_points: editingPlayer.skill_points ?? 20,
     };
 
     setSavingEdit(true);
@@ -624,18 +656,7 @@ export function PlayersTab({
     );
     setEditingPlayer(null);
 
-    const pointLogText = plusBonus
-      ? ` (+${plusBonus} puan KULÜP BONUSU olarak gönderildi — ÖDÜLLERİM'de bekliyor)`
-      : Boolean(editPointSign && rawAmount > 0)
-      ? ` (${editPointSign}${rawAmount}p -> ${nextSkillPoints}p)`
-      : "";
-    onFeedback(
-      plusBonus
-        ? `${updatedRecord.full_name} bilgileri güncelleniyor (+${plusBonus} puan kulüp bonusu sıraya alındı).`
-        : Boolean(editPointSign && rawAmount > 0)
-        ? `${updatedRecord.full_name} bilgileri güncellendi (${editPointSign}${rawAmount}p • Yeni Puan: ${nextSkillPoints}).`
-        : `${updatedRecord.full_name} bilgileri güncellendi.`
-    );
+    onFeedback(`${updatedRecord.full_name} bilgileri güncellendi.`);
 
     const { error } = await supabase
       .from("players")
@@ -652,10 +673,8 @@ export function PlayersTab({
         is_representative: isRep,
         license_no: cleanLicense,
         bound_device_id: updatedRecord.bound_device_id,
-        // "+" seçiliyse skill_points'E YAZILMAZ: puan bekleyen kulüp bonusu
-        // olur (aşağıdaki kulupBonusuGonder). Bu, aynı anda mobilde "Topla"ma
-        // yarışında bankayı ezmemek için de gerekli.
-        ...(plusBonus ? {} : { skill_points: nextSkillPoints }),
+        // skill_points BİLİNLİKLE payload'da yok (17.12): puanın tek yolu
+        // satırın "+" bonus kartı / "−" butonu. Modal puanı ezmesin.
       })
       .eq("id", updatedRecord.id);
 
@@ -690,20 +709,11 @@ export function PlayersTab({
       }
     }
 
-    // "+" seçimi: profil kaydı BAŞARILI olduktan sonra bekleyen kulüp bonusu
-    // olarak gönderilir (skill_points güncellemesi payload'da yoktu).
-    if (plusBonus) {
-      await kulupBonusuGonder(
-        { id: updatedRecord.id, full_name: updatedRecord.full_name },
-        plusBonus
-      );
-    }
-
     await onLogActivity(
       "Oyuncu Düzenleme",
       `${updatedRecord.full_name} (${updatedAgeGroup}${
         cleanSecondGroup ? ` + ${cleanSecondGroup}` : ""
-      }) güncellendi${pointLogText}.`
+      }) güncellendi.`
     );
     await onRefreshPlayers();
   }
@@ -1005,21 +1015,6 @@ export function PlayersTab({
                   : "Yaş Gruplarını Otomatik Güncelle (TFF)"}
               </motion.button>
             )}
-            {role === "admin" && (
-              <div className="flex items-center gap-1.5 bg-[var(--bg-subtle)] border border-[var(--border-subtle)] rounded-xl px-3 py-1.5 min-h-[38px]">
-                <span className="k-koz text-[10px]">Puan Adımı:</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={100}
-                  value={pointStep}
-                  onChange={(e) =>
-                    setPointStep(Math.max(1, Number(e.target.value) || 1))
-                  }
-                  className="w-14 border border-[var(--border-strong)] bg-[var(--bg-surface)] rounded-lg px-2 py-0.5 text-xs font-black text-[var(--text-primary)] text-center"
-                />
-              </div>
-            )}
             <input
               placeholder="İsim, ID veya lisans ara..."
               value={playerSearch}
@@ -1173,10 +1168,12 @@ export function PlayersTab({
                                     <motion.button
                                       whileTap={{ scale: 0.9 }}
                                       type="button"
-                                      title={`+${pointStep} Kulüp Bonusu — sporcunun ÖDÜLLERİM'ine gönderir`}
-                                      onClick={() =>
-                                        adjustPlayerPoints(p, pointStep)
-                                      }
+                                      title="Kulüp Bonusu gönder — miktar ve not kartı açılır (sporcunun ÖDÜLLERİM'ine düşer)"
+                                      onClick={() => {
+                                        setBonusHedef(p);
+                                        setBonusPuan("10");
+                                        setBonusNot("");
+                                      }}
                                       className="w-9 h-9 rounded-full border-2 border-emerald-600/70 bg-emerald-500/10 hover:bg-emerald-600 hover:text-white text-emerald-700 dark:text-emerald-300 flex items-center justify-center text-base font-black cursor-pointer transition shrink-0"
                                     >
                                       +
@@ -1184,9 +1181,9 @@ export function PlayersTab({
                                     <motion.button
                                       whileTap={{ scale: 0.9 }}
                                       type="button"
-                                      title={`-${pointStep} Puan`}
+                                      title={`−${PUAN_ADIMI} puanı doğrudan kartından düşer`}
                                       onClick={() =>
-                                        adjustPlayerPoints(p, -pointStep)
+                                        adjustPlayerPoints(p, -PUAN_ADIMI)
                                       }
                                       className="w-9 h-9 rounded-full border-2 border-red-600/70 bg-red-500/10 hover:bg-red-600 hover:text-white text-red-700 dark:text-red-300 flex items-center justify-center text-base font-black cursor-pointer transition shrink-0"
                                     >
@@ -1243,85 +1240,11 @@ export function PlayersTab({
                                   </button>
                                 </div>
 
-                                {role === "admin" && (
-                                  <div className="rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] p-4 flex flex-wrap items-center justify-between gap-4">
-                                    <div>
-                                      <div className="text-xs font-black text-[var(--text-primary)]">
-                                        Oyuncu Puan Düzenle (Mevcut:{" "}
-                                        {editingPlayer.skill_points ?? 20}p)
-                                      </div>
-                                      <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                                        1–99 arası puan girin: + bekleyen{" "}
-                                        <b>KULÜP BONUSU</b> gönderir (sporcunun
-                                        ÖDÜLLERİM'inde), - doğrudan puandan
-                                        düşer (Varsayılan: +5)
-                                      </div>
-                                    </div>
-
-                                    <div className="flex items-center gap-3">
-                                      <div className="flex items-center gap-2">
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setEditPointSign((prev) =>
-                                              prev === "+" ? null : "+"
-                                            )
-                                          }
-                                          aria-label="Puan Ekle (+)"
-                                          className={`w-11 h-11 rounded-full border-2 flex items-center justify-center text-xl font-black transition cursor-pointer ${
-                                            editPointSign === "+"
-                                              ? "border-emerald-500 bg-emerald-500/20 text-emerald-400 ring-2 ring-emerald-400 scale-105"
-                                              : "border-emerald-600/60 bg-[var(--bg-surface)] text-emerald-500 opacity-75 hover:opacity-100"
-                                          }`}
-                                        >
-                                          +
-                                        </button>
-
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setEditPointSign((prev) =>
-                                              prev === "-" ? null : "-"
-                                            )
-                                          }
-                                          aria-label="Puan Düş (-)"
-                                          className={`w-11 h-11 rounded-full border-2 flex items-center justify-center text-2xl font-black transition cursor-pointer ${
-                                            editPointSign === "-"
-                                              ? "border-red-500 bg-red-500/20 text-red-400 ring-2 ring-red-400 scale-105"
-                                              : "border-red-600/60 bg-[var(--bg-surface)] text-red-500 opacity-75 hover:opacity-100"
-                                          }`}
-                                        >
-                                          -
-                                        </button>
-                                      </div>
-
-                                      <input
-                                        type="number"
-                                        min={1}
-                                        max={99}
-                                        disabled={editPointSign === null}
-                                        value={editPointAmount}
-                                        onChange={(e) => {
-                                          const digits = e.target.value.replace(
-                                            /[^0-9]/g,
-                                            ""
-                                          );
-                                          if (!digits) {
-                                            setEditPointAmount("");
-                                            return;
-                                          }
-                                          const n = Math.min(
-                                            99,
-                                            parseInt(digits, 10)
-                                          );
-                                          setEditPointAmount(String(n));
-                                        }}
-                                        aria-label="Puan Miktarı"
-                                        className="w-20 k-alan text-center font-black"
-                                      />
-                                    </div>
-                                  </div>
-                                )}
+                                {/* 17.12: "Oyuncu Puan Düzenle" kutusu buradan
+                                    KALDIRILDI — bonusun tek ekleme yeri satırın
+                                    "+" kartı, eksi almanın tek yeri satırın "−"
+                                    butonu (kullanıcı: iki ekleme yeri + dağınık
+                                    puan adımı şikâyeti). */}
 
                                 <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
                                   <div>
@@ -1612,6 +1535,90 @@ export function PlayersTab({
           </div>
         ))}
       </div>
+
+      {/* KULÜP BONUSU — TEK EKLEME YERİ (17.12). Satırın "+" butonu açar:
+          hızlı miktar çipleri + serbest sayı + isteğe bağlı not. Eski
+          "modalda ikinci +/− kutusu" ve araç çubuğundaki "Puan Adımı"
+          sayısı bu kartla birlikte kaldırıldı. */}
+      {bonusHedef && (
+        <div
+          className="fixed inset-0 z-[9000] bg-black/50 flex items-center justify-center p-4"
+          onClick={() => !bonusGonderiliyor && setBonusHedef(null)}
+        >
+          <div
+            className="w-[min(92vw,400px)] rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="text-sm font-black text-[var(--text-primary)]">
+              🎁 Kulüp Bonusu — {bonusHedef.full_name}
+            </div>
+            <div className="text-[11px] text-[var(--text-secondary)] mt-1 leading-relaxed">
+              Puan sporcunun <b>ÖDÜLLERİM</b> ekranına bekleyen ödül olarak
+              düşer; sporcusu "Topla" dediğinde kartına işlenir.
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 mt-4">
+              {[5, 10, 25, 50].map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setBonusPuan(String(c))}
+                  className={`min-h-[36px] px-4 rounded-xl text-xs font-black border-2 transition cursor-pointer ${
+                    bonusPuan === String(c)
+                      ? "border-emerald-500 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300"
+                      : "border-[var(--border-strong)] text-[var(--text-secondary)] hover:border-emerald-500/60"
+                  }`}
+                >
+                  +{c}
+                </button>
+              ))}
+              <input
+                type="number"
+                min={1}
+                max={500}
+                value={bonusPuan}
+                onChange={(e) =>
+                  setBonusPuan(e.target.value.replace(/[^0-9]/g, "").slice(0, 3))
+                }
+                aria-label="Bonus puanı"
+                className="w-20 k-alan text-center font-black min-h-[36px]"
+              />
+            </div>
+
+            <input
+              type="text"
+              maxLength={200}
+              value={bonusNot}
+              onChange={(e) => setBonusNot(e.target.value)}
+              placeholder="Not (isteğe bağlı) — örn: antrenman disiplini"
+              className="k-alan w-full mt-3 min-h-[38px]"
+            />
+
+            <div className="flex items-center justify-end gap-2 mt-4">
+              <button
+                type="button"
+                onClick={() => setBonusHedef(null)}
+                disabled={bonusGonderiliyor}
+                className="k-buton min-h-[38px] !px-4 !text-xs text-[var(--text-secondary)]"
+              >
+                Vazgeç
+              </button>
+              <motion.button
+                whileTap={{ scale: 0.97 }}
+                type="button"
+                onClick={() => void bonusKartGonder()}
+                disabled={
+                  bonusGonderiliyor ||
+                  !(Number(bonusPuan) >= 1 && Number(bonusPuan) <= 500)
+                }
+                className="k-buton k-buton--lacivert min-h-[38px] !px-5 !text-xs disabled:opacity-60"
+              >
+                {bonusGonderiliyor ? "Gönderiliyor…" : "Bonusu Gönder"}
+              </motion.button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
