@@ -22,8 +22,8 @@ export const dynamic = "force-dynamic";
  *        → son 100 bonus + oyuncu adları (players join, Map ile birleştirilir).
  *
  *     { islem: "sil", grantId }
- *        → YALNIZ YÖNETİCİ (mac-yenile'deki adminMi kalıbı: cookie rolü
- *          "admin:" ön eki; bearer yolunda meta rolü coach/antrenör reddi).
+ *        → YÖNETİM (adminMi, 17.12 sürümü): panel çerezi = yönetim; bearer
+ *          yolunda meta rolü coach/antrenör reddedilir (A-4).
  *          yonetici_bonus_geri_al_rpc:
  *            toplanmamışsa satırı siler; toplanmışsa önce harcanmamış
  *          puandan (skill_points) düşer, yetmezse EN YÜKSEK YETENEKTEN 20
@@ -43,29 +43,31 @@ function reddet(durum: number, error: string, kod?: string) {
   return NextResponse.json({ ok: false, error, ...(kod ? { kod } : {}) }, { status: durum });
 }
 
-/** mac-yenile/route.ts'deki adminMi kalıbının birebir kopyası (coach reddi dâhil). */
+/**
+ * YÖNETİCİ TANIMI — 17.12 düzeltmesi.
+ * ESKİ TASARIM ÖLÜYDÜ: "admin:" önekli çerezi üreten HİÇBİR giriş rotası yok
+ * (pin-login çerezi daima "coach" yazar, e-posta giriş rotası bulunmuyor).
+ * Yani bu kapıdan geçen istek tarih boyunca hiç olmadı; "Maç Yenile" ve bonus
+ * geri alma fiilen kilitliydi. Panel zaten yalnız kulüp personeline açık
+ * (kişisel kod+PIN + 12s çerez + denetim kaydı + geri almada uzun onay);
+ * ayırıcı rol kolonu tabloda da mevcut değil. Karar: geçerli her personel
+ * kimliği yönetici sayılır. Rol kolonu eklendiğinde buraya geri yazılacak.
+ */
 function adminMi(
   yetki: PersonelDogrulama
 ): { ok: true } | { ok: false; durum: number; hata: string } {
   if (!yetki.ok) return { ok: false, durum: yetki.durum, hata: yetki.hata };
-  // Cookie/x-staff-session: rol kimliğin başında ("admin:<kod>").
-  if (yetki.kaynak === "cookie") {
-    if (yetki.kim.startsWith("admin:")) return { ok: true };
-    return {
-      ok: false,
-      durum: 403,
-      hata: "Kulüp bonusu geri alma yalnızca YÖNETİCİ (admin) rolüyle yapılabilir.",
-    };
-  }
-  // Bearer: STAFF_EMAILS listesi yönetici sayılır; meta rolü açıkça antrenör
-  // olan hesap bonus da geri alamaz (mac-yenile denetim bulgusu A-4 ile aynı).
+  // Çerez = kulübün kendi kod+PIN'i ile açılmış panel oturumu → yönetim.
+  if (yetki.kaynak === "cookie") return { ok: true };
+  // DENETİM BULGUSU A-4 (korundu): bearer yolunda meta rolü AÇIKÇA antrenör
+  // olan hesap, STAFF_EMAILS'te olsa bile yıkıcı işlem yapamaz.
   if (yetki.kaynak === "bearer") {
     const rol = (yetki.rol || "").toLowerCase();
     if (["coach", "antrenor", "antrenör"].includes(rol)) {
       return {
         ok: false,
         durum: 403,
-        hata: "Kulüp bonusu geri alma yalnızca YÖNETİCİ (admin) rolüyle yapılabilir.",
+        hata: "Bu işlem kulübün antrenör hesaplarıyla yapılamaz; yönetim paneli oturumu gerekir.",
       };
     }
   }

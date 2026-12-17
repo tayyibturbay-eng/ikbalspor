@@ -44,15 +44,9 @@ function adminMi(
   yetki: PersonelDogrulama
 ): { ok: true } | { ok: false; durum: number; hata: string } {
   if (!yetki.ok) return { ok: false, durum: yetki.durum, hata: yetki.hata };
-  // Cookie/x-staff-session: rol kimliğin başında ("admin:<kod>").
-  if (yetki.kaynak === "cookie") {
-    if (yetki.kim.startsWith("admin:")) return { ok: true };
-    return {
-      ok: false,
-      durum: 403,
-      hata: "Maç geri yükleme yalnızca YÖNETİCİ (admin) rolüyle yapılabilir.",
-    };
-  }
+  // Cookie = kulübün kendi kod+PIN'i ile açılmış panel oturumu → yönetim.
+  // (17.12 düzeltmesi — mac-yenile ile aynı ölü kapı hikâyesi.)
+  if (yetki.kaynak === "cookie") return { ok: true };
   // Bearer: meta rolü AÇIKÇA antrenör/coach olan hesap yedek de yükleyemez
   // (mac-yenile denetim bulgusu A-4 ile aynı ilke).
   if (yetki.kaynak === "bearer") {
