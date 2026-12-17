@@ -46,6 +46,15 @@ function formatPushSummary(pushRes: ExtendedPushResult): string {
   if (typeof pushRes.rejected === "number" && pushRes.rejected > 0) {
     parts.push(`${pushRes.rejected} reddedildi`);
   }
+  if (typeof pushRes.delivered === "number" && pushRes.delivered > 0) {
+    parts.push(`${pushRes.delivered} teslim alındı`);
+  }
+  if (typeof pushRes.undelivered === "number" && pushRes.undelivered > 0) {
+    parts.push(`${pushRes.undelivered} teslim EDİLMEDİ`);
+  }
+  if (typeof pushRes.pendingReceipt === "number" && pushRes.pendingReceipt > 0) {
+    parts.push(`${pushRes.pendingReceipt} makbuz bekliyor`);
+  }
   const warningText = pushRes.uyari ? ` Uyarı: ${pushRes.uyari}` : "";
   return `${parts.join(" · ")}.${warningText}`;
 }
@@ -140,9 +149,6 @@ interface TasksTabProps {
 }
 
 export function TasksTab({
-  role,
-  adminName,
-  activeCoach,
   players,
   tasks,
   onFeedback,
@@ -357,24 +363,9 @@ export function TasksTab({
       });
       const msg = `${baseMsg}\nKonum Haritası: ${mapsLink}`;
 
-      const taskCombined = `MAÇ / ETKİNLİK BİLGİLENDİRMESİ: ${computedTitle} (${newTask.age_group})\n${msg}`;
-      await supabase.from("club_messages").insert({
-        body: taskCombined,
-        message_text: taskCombined,
-        age_group: newTask.age_group || "Tümü",
-        sender_name:
-          role === "coach" && activeCoach
-            ? `Antrenör ${activeCoach.full_name}`
-            : adminName || "Yönetici",
-        created_at: new Date().toISOString(),
-      });
-
-      const pushRes = (await sendPushViaApi(
-        ["Tümü"],
-        `Yeni Maç / Etkinlik: ${computedTitle}`,
-        `${formattedDate} ${newTask.match_time} • ${newTask.age_group} • ${finalLocation}`
-      )) as ExtendedPushResult;
-
+      // YÖNETİM İÇ İŞLEMİ: maç eklemek duyuru panosuna düşmez, anlık push da
+      // gitmez. Oyuncular maç bildirimlerini otomasyondan alır (Pazartesi 20:00
+      // haftalık + maçtan bir gece önce 20:00 hatırlatma — /api/auto-notify).
       await onLogActivity(
         "Maç Ekleme",
         `${computedTitle} (${newTask.age_group}) — ${formattedDate} ${finalLocation}`
@@ -383,15 +374,9 @@ export function TasksTab({
         message: msg,
         targets: players,
       });
-      if (pushRes.error) {
-        onFeedback(
-          `Maç kaydedildi; ancak bildirim gönderilemedi: ${pushRes.error}`
-        );
-      } else {
-        onFeedback(
-          `Maç ve harita bağlantısı kaydedildi; oyunculara bildirim: ${formatPushSummary(pushRes)}`
-        );
-      }
+      onFeedback(
+        "Maç fikstüre eklendi. Panoya düşmedi; oyuncular maç bildirimini otomatik olarak alacak (Pazartesi haftalık + maçtan bir gece önce 20:00)."
+      );
       setNewTask({
         title: "",
         task_type: "mac",
@@ -508,6 +493,148 @@ export function TasksTab({
     );
     await onRefreshTasks();
     setDeletedIds((prev) => prev.filter((id) => id !== task.id));
+  }
+
+  // ——— TOPLU SİLME ———
+  // Liste başındaki "Tümünü seç" + satır onay kutularıyla seç; tek onay
+  // penceresiyle hepsi silinir. Optimistik gider, hata olursa geri yüklenir.
+  const [seciliIds, setSeciliIds] = useState<string[]>([]);
+  const [topluSiliyor, setTopluSiliyor] = useState(false);
+  const secimDegistir = (id: string) =>
+    setSeciliIds((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const tumunuSec = (liste: TaskAssignment[]) =>
+    setSeciliIds((p) => {
+      const ids = liste.map((t) => t.id);
+      const hepsiSecili = ids.every((id) => p.includes(id));
+      return hepsiSecili
+        ? p.filter((id) => !ids.includes(id))
+        : Array.from(new Set([...p, ...ids]));
+    });
+  async function topluSil(ids: string[]) {
+    if (ids.length === 0 || topluSiliyor) return;
+    if (
+      !(await onay(
+        `${ids.length} kayıt kalıcı olarak silinecek. Bu işlem geri alınamaz. Emin misiniz?`,
+        {
+          baslik: "Toplu Silme",
+          olumluMetin: `Evet, ${ids.length} Kaydı Sil`,
+        }
+      ))
+    )
+      return;
+
+    setTopluSiliyor(true);
+    setDeletedIds((prev) => [...prev, ...ids]);
+    setSeciliIds((p) => p.filter((id) => !ids.includes(id)));
+
+    const { error } = await supabase
+      .from("tasks_assignments")
+      .delete()
+      .in("id", ids);
+
+    if (error) {
+      setDeletedIds((prev) => prev.filter((id) => !ids.includes(id)));
+      onFeedback("Toplu silme başarısız, kayıtlar geri yüklendi: " + error.message);
+    } else {
+      onFeedback(`${ids.length} kayıt silindi.`);
+      await onLogActivity(
+        "Toplu Maç / Etkinlik Silme",
+        `${ids.length} kayıt toplu silmeyle kaldırıldı.`
+      );
+      await onRefreshTasks();
+      setDeletedIds((prev) => prev.filter((id) => !ids.includes(id)));
+    }
+    setTopluSiliyor(false);
+  }
+
+  // Panel yalnız İKBAL maçlarını gösterir; veritabanında panelde GÖRÜNMEYEN
+  // satırlar da vardır (eski senkronlar, İkbal-dışı satırlar). "Tümünü seç"
+  // yalnız görünenleri kapsar; bu düğme REST üzerinden FİLTRESİZ siler —
+  // Corumfit yenilemesinden önce temiz sayfa açmak için tasarlandı.
+  async function tumKayitlariSil() {
+    if (topluSiliyor) return;
+    if (
+      !(await onay(
+        "DİKKAT: maç ve görev kayıtlarının TAMAMI — panelde görünmeyenler dahil — kalıcı olarak silinecek. Puan durumu geçmişi bu kayıtlardan beslendiği için o da boşalır. Corumfit'i baştan çekmeden önce temiz sayfa açmak için uygundur. Emin misiniz?",
+        {
+          baslik: "TÜM Kayıtları Sil",
+          olumluMetin: "Evet, hepsini kalıcı olarak sil",
+        }
+      ))
+    )
+      return;
+    setTopluSiliyor(true);
+    const { error } = await supabase
+      .from("tasks_assignments")
+      .delete()
+      .not("id", "is", null);
+    if (error) {
+      onFeedback("Tüm kayıtlar silinemedi: " + error.message);
+    } else {
+      setSeciliIds([]);
+      onFeedback("Tüm maç/görev kayıtları silindi.");
+      await onLogActivity(
+        "Toplu Maç / Etkinlik Silme",
+        "TÜM tasks_assignments kayıtları (görünmeyenler dahil) panelden silindi."
+      );
+      await onRefreshTasks();
+    }
+    setTopluSiliyor(false);
+  }
+
+  // ——— SON YEDEKTEN GERİ YÜKLE ———
+  // Gece cron'u (/api/mac-yedek, 03:30 TR) maç satırlarının tam dökümünü
+  // club_settings."mac_yedek" anahtarına yazar. Bu düğme admin onarıyla o
+  // dökümü orijinal id'lerle geri yükletir; 16.12.2026 kazasında senkron
+  // 324 satırı silmiş ve el yedeği olmadan kurtarılamamıştı. Sunucu tarafı
+  // geri yüklemeden önce şimdiki listeyi "mac_yedek_kaza"ya da yazar, yani
+  // bu düğmenin kendisi de geri alınabilir (mac-geri-yukle route'u).
+  const [geriYukluyor, setGeriYukluyor] = useState(false);
+  async function macGeriYukle() {
+    if (geriYukluyor) return;
+    // Çift onay: bu iş mevcut TÜM maç satırlarını silip üstüne yedeği yazar.
+    if (
+      !window.confirm(
+        "⛑️ SON YEDEKTEN GERİ YÜKLE\n\nŞu anki maç kayıtlarının TAMAMI silinip son gecenin yedeği (orijinal id'lerle) yüklenecek. Sildiğimiz anın dökümü sunucuda ayrıca 'mac_yedek_kaza' anahtarına yazılır.\n\nDevam edilsin mi?"
+      )
+    )
+      return;
+    if (!window.confirm("Emin misin? Bu adım hemen uygulanır.")) return;
+
+    setGeriYukluyor(true);
+    try {
+      const res = await fetch("/api/admin/mac-geri-yukle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({}),
+      });
+      const son = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        geri_yuklenen?: number;
+        error?: string;
+      } | null;
+      if (res.ok && son?.ok) {
+        onFeedback(
+          `Geri yüklendi: ${
+            son.geri_yuklenen ?? 0
+          } maç satırı son yedekten yerine kondu (kaza anı 'mac_yedek_kaza'da saklı).`
+        );
+        await onLogActivity(
+          "Maç Geri Yükleme",
+          `Son yedekten ${son.geri_yuklenen ?? 0} maç satırı geri yüklendi.`
+        );
+        await onRefreshTasks();
+      } else {
+        onFeedback(`Geri yükleme başarısız: ${son?.error || `HTTP ${res.status}`}`);
+      }
+    } catch (e) {
+      onFeedback(
+        "Geri yükleme isteği gönderilemedi: " +
+          (e instanceof Error ? e.message : String(e))
+      );
+    }
+    setGeriYukluyor(false);
   }
 
   async function sendOneDayBeforeReminder(t: TaskAssignment) {
@@ -910,6 +1037,41 @@ export function TasksTab({
             Yaklaşan Maçlar &amp; Etkinlikler ({upcomingTasks.length})
           </h3>
         </div>
+        {upcomingTasks.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex items-center gap-2 text-xs font-extrabold text-[var(--text-secondary)] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                className="size-4 accent-[var(--brand-navy)]"
+                checked={
+                  upcomingTasks.length > 0 &&
+                  upcomingTasks.every((t) => seciliIds.includes(t.id))
+                }
+                onChange={() => tumunuSec(upcomingTasks)}
+              />
+              Tümünü seç
+            </label>
+            {seciliIds.length > 0 ? (
+              <button
+                type="button"
+                disabled={topluSiliyor}
+                onClick={() => void topluSil(seciliIds)}
+                className="px-3 py-1.5 rounded-xl bg-[var(--status-danger-bg)] hover:opacity-85 text-[var(--status-danger-text)] text-xs font-extrabold cursor-pointer transition disabled:opacity-50"
+              >
+                {topluSiliyor ? "Siliniyor..." : `Seçilenleri Sil (${seciliIds.length})`}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              disabled={topluSiliyor}
+              onClick={() => void tumKayitlariSil()}
+              className="text-[11px] font-extrabold text-[var(--status-danger-text)] hover:underline cursor-pointer disabled:opacity-50"
+              title="Panelde görünmeyen eski/İkbal-dışı satırlar dahil tüm tasks kayıtlarını siler"
+            >
+              Tüm kayıtları sil (görünmeyenler dahil)
+            </button>
+          </div>
+        ) : null}
         {upcomingTasks.length === 0 ? (
           <p className="text-xs text-[var(--text-secondary)]">
             Yaklaşan kayıt yok.
@@ -930,7 +1092,16 @@ export function TasksTab({
                     className="py-3.5 first:pt-0 last:pb-0 text-sm space-y-2.5"
                   >
                     <div className="flex flex-wrap justify-between items-center gap-3">
-                      <div className="space-y-1">
+                      <label className="inline-flex items-center cursor-pointer select-none shrink-0">
+                        <input
+                          type="checkbox"
+                          className="size-4 accent-[var(--brand-navy)]"
+                          checked={seciliIds.includes(t.id)}
+                          onChange={() => secimDegistir(t.id)}
+                          aria-label={`${t.title} kaydını seç`}
+                        />
+                      </label>
+                      <div className="space-y-1 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <TeamLogoBox teamName={left} />
                           <strong className="text-[var(--text-primary)]">
@@ -1106,13 +1277,56 @@ export function TasksTab({
             </AnimatePresence>
           </div>
         )}
+        {/* Tehlikeli bölgenin altında, kalıcı görünür: kaza sonrası liste
+            BOŞALSA bile ("Yaklaşan kayıt yok.") düğmeye erişilebilsin. */}
+        <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border-subtle)] pt-3.5">
+          <button
+            type="button"
+            disabled={geriYukluyor}
+            onClick={() => void macGeriYukle()}
+            className="px-3 py-1.5 rounded-xl border border-[var(--status-danger-text)] text-[var(--status-danger-text)] text-xs font-extrabold hover:bg-[var(--status-danger-bg)] cursor-pointer transition disabled:opacity-50"
+            title="Her gece cron'un aldığı club_settings.mac_yedek dökümünü orijinal id'lerle geri yükler; şu anki liste 'mac_yedek_kaza'ya yazılır"
+          >
+            {geriYukluyor ? "Geri yükleniyor..." : "⛑️ Son Yedekten Geri Yükle"}
+          </button>
+          <span className="text-[11px] text-[var(--text-secondary)]">
+            Gece yedeği (03:30 TR) son iki gecenin tam dökümünü tutar; bu
+            düğme tüm maçları silip son yedeği geri koyar.
+          </span>
+        </div>
       </div>
 
       {pastTasks.length > 0 && (
         <div className="k-artik bg-[var(--bg-subtle)] p-5 space-y-2.5">
-          <h3 className="k-koz text-[10px]">
-            Geçmiş Maçlar &amp; Etkinlikler ({pastTasks.length})
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="k-koz text-[10px]">
+              Geçmiş Maçlar &amp; Etkinlikler ({pastTasks.length})
+            </h3>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex items-center gap-2 text-[11px] font-extrabold text-[var(--text-secondary)] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  className="size-3.5 accent-[var(--brand-navy)]"
+                  checked={
+                    pastTasks.length > 0 &&
+                    pastTasks.every((t) => seciliIds.includes(t.id))
+                  }
+                  onChange={() => tumunuSec(pastTasks)}
+                />
+                Geçmişin tümünü seç
+              </label>
+              {seciliIds.length > 0 ? (
+                <button
+                  type="button"
+                  disabled={topluSiliyor}
+                  onClick={() => void topluSil(seciliIds)}
+                  className="px-3 py-1.5 rounded-xl bg-[var(--status-danger-bg)] hover:opacity-85 text-[var(--status-danger-text)] text-xs font-extrabold cursor-pointer transition disabled:opacity-50"
+                >
+                  {topluSiliyor ? "Siliniyor..." : `Seçilenleri Sil (${seciliIds.length})`}
+                </button>
+              ) : null}
+            </div>
+          </div>
           {pastTasks.slice(0, 20).map((t) => {
             const { left, right } = parseSidesFromTitle(t.title);
             return (
@@ -1121,6 +1335,13 @@ export function TasksTab({
                 className="border-b border-[var(--border-subtle)] last:border-b-0 pb-2 last:pb-0 text-xs text-[var(--text-secondary)] flex flex-wrap justify-between items-center gap-2"
               >
                 <span className="inline-flex items-center gap-2 flex-wrap">
+                  <input
+                    type="checkbox"
+                    className="size-3.5 accent-[var(--brand-navy)]"
+                    checked={seciliIds.includes(t.id)}
+                    onChange={() => secimDegistir(t.id)}
+                    aria-label={`${t.title} kaydını seç`}
+                  />
                   <TeamLogoBox teamName={left} />
                   <strong className="text-[var(--text-primary)]">
                     {t.title}

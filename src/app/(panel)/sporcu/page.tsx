@@ -31,6 +31,8 @@ import { PlayerProgramTab } from "@/components/sporcu/PlayerProgramTab";
 import { PlayerEquipmentTab } from "@/components/sporcu/PlayerEquipmentTab";
 import { DueDisplayItem, PlayerDuesTab } from "@/components/sporcu/PlayerDuesTab";
 import { PlayerProfileTab } from "@/components/sporcu/PlayerProfileTab";
+import { PlayerRewardsSection } from "@/components/sporcu/PlayerRewardsSection";
+import { PlayerPuanDurumuSection } from "@/components/sporcu/PlayerPuanDurumuSection";
 import { MatchPredictionCard } from "@/components/ikbal/MatchPredictionCard";
 import { PlayerRankingBadge } from "@/components/kadro/PlayerRankingBadge";
 import SmartImage from "@/components/ui/SmartImage";
@@ -658,7 +660,11 @@ export default function SporcuPage() {
               className="w-full text-left k-artik k-kart p-5 flex items-center justify-between cursor-pointer"
             >
               <div>
-                <span className="k-koz text-koz block">Aidat Durumu</span>
+                {/* Etiket netliği (kullanıcı geri bildirimi 17.12.2026): sayı,
+                    sporcunun ÖDENMEMİŞ aidat dönemlerinin adedidir. */}
+                <span className="k-koz text-koz block">
+                  Aidatlar — Ödenmemiş Dönem
+                </span>
                 <Metrik
                   className={`text-2xl sm:text-3xl font-black mt-1 ${
                     unpaidCount > 0
@@ -666,7 +672,16 @@ export default function SporcuPage() {
                       : "text-emerald-600"
                   }`}
                 >
-                  {unpaidCount > 0 ? `${unpaidCount} Bekleyen` : "Güncel"}
+                  {unpaidCount > 0 ? (
+                    <>
+                      Ödenmemiş: {unpaidCount}{" "}
+                      <span className="text-xs font-extrabold text-[var(--text-secondary)]">
+                        dönem
+                      </span>
+                    </>
+                  ) : (
+                    "Güncel"
+                  )}
                 </Metrik>
               </div>
               <span
@@ -679,6 +694,24 @@ export default function SporcuPage() {
             </motion.button>
           </SiraOgesi>
         </Sira>
+
+        {/* 🏆 ÖDÜLLERİM — mobil Ana Sayfa'daki birleşik ödül şeridinin web
+            karşılığı: tek kompakt kart, yeni sekme yok (kullanıcı kararı). */}
+        <PlayerRewardsSection
+          welcomeClaimed={Boolean(
+            (player as { welcome_bonus_claimed?: boolean | null })
+              .welcome_bonus_claimed
+          )}
+          onClaimed={() => void loadPlayerData(player.id)}
+        />
+
+        {/* PUAN DURUMU — kullanıcı isteği 17.12.2026: "Puan durumu ve fikstürü
+            nerede görecez? Sporcu kısmına da ekle." Hesap byte-identical
+            lib/puan-durumu.ts'te; fikstürün kendisi /fikstur'da (kopyalanmaz). */}
+        <PlayerPuanDurumuSection
+          playerAgeGroup={player.age_group}
+          playerSecondaryAgeGroup={player.secondary_age_group}
+        />
 
         <div className="k-artik p-2 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-1.5">
           {tabs.map((item) => {

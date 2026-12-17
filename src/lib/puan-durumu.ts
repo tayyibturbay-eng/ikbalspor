@@ -19,14 +19,23 @@
 export type PuanMaaci = {
   home: string;
   away: string;
+  /**
+   * OYNANMAMIŞ maç için NaN geçilir (Number.isFinite eler). Bileşenler
+   * skoru boş satırları NaN + tarih ile taşır — BAŞLAMAMIŞ LİGLER çıktısı
+   * bunun üzerine kurulur.
+   */
   homeGoals: number;
   awayGoals: number;
   /**
-   * A/B gibi alt grup etiketi. Corumfit parse'ında grup adı yakalanıyor ama
-   * tasks_assignments'a YAZILMIYOR; bugün boş gelir. Boş geldikçe gruplar
-   * oynanan maçların bağlantısından türetilir (puanDurumuGruplari'na bakın).
+   * A/B gibi alt grup etiketi. 2026-12-16'dan beri Corumfit senkronu
+   * tasks_assignments.lig_grubu kolonuna yazar ("A Grubu"); bileşenler bu
+   * kolonu doldurur. Boş geldikçe gruplar oynanan maçların bağlantısından
+   * türetilir (puanDurumuGruplari'na bakın).
    */
   grup?: string | null;
+  /** Maç tarihi (ISO "YYYY-MM-DD" veya timestamp). Oynanmamış satırlar için
+   * BAŞLAMAMIŞ LİG kararında kullanılır: tarihi gelmemiş satırlar planlıdır. */
+  tarih?: string | null;
 };
 
 export type PuanSatiri = {
@@ -167,6 +176,12 @@ export type PuanGrubu = {
   takimSayisi: number;
   macAdedi: number;
   satirlar: PuanSatiri[];
+  /**
+   * false → BAŞLAMAMIŞ lig: hiç oynanmış maç yok; tablo planlanmış
+   * (tarihi gelmemiş) maç satırlarındaki takımların 0/0/0/0 satırlarıdır.
+   * true/undefined → normal (oynanmış maçlardan hesaplanmış) tablo.
+   */
+  basladiMi?: boolean;
 };
 
 const GRUP_HARFLERI = ["A", "B", "C", "D", "E", "F", "G", "H"];
@@ -176,9 +191,12 @@ const GRUP_HARFLERI = ["A", "B", "C", "D", "E", "F", "G", "H"];
  * üretir (puanDurumu aynı, TFF ikili averaj dahil — bozulmaz).
  *
  * Grup karar sırası:
- *  1) TÜM geçerli maçlarda `grup` etiketi doluySA etikete göre bölünür.
- *     (Corumfit parse'ı "A GRUBU" başlığını yakalıyor ama tasks_assignments
- *     kolonu olmadığı için bugün boş; kolon gelirse kendiliğinden devreye girer.)
+ *  0) Hiç OYNANMIŞ maç yok ama planlanmış (tarihi gelmemiş) satır varsa
+ *     BAŞLAMAMIŞ LİG tablosu üretilir: o maçlardaki tüm takımlar
+ *     0/0/0/0 satırlarla girer, basladiMi=false (bkz. PuanGrubu).
+ *  1) TÜM geçerli maçlarda `grup` etiketi doluySA ÖNCE etikete göre bölünür
+ *     (tasks_assignments.lig_grubu 2026-12-16 migration'ıyla dolu gelir;
+ *     eski satırlarda boş kalabilir — o zaman 2'ye düşülür).
  *  2) Etiket yoksa gruplar OYNANAN maçların BAĞLANTI GRAFİĞİNDEN türetilir:
  *     kendi arasında oynayan takımlar birbirine bağlıdır; lig ikiye bölünmüşse
  *     grafiğin iki ayrı kümesi çıkar (Aralık 2026 verisinde U17 ve 1. Amatör
@@ -188,12 +206,26 @@ const GRUP_HARFLERI = ["A", "B", "C", "D", "E", "F", "G", "H"];
  *     bileşenler birleşir ve tek genel tablo doğru davranış olur.
  *  3) Bölünecek bir şey yoksa TEK tablo döner (ad: "").
  *
- * Yalnız skorlu maçlar kullanılır; oynanmamış maç ne tabloya ne grup kararına
- * girer. Bileşenler takım sayısına göre büyükten küçüğe, eşitlikte ilk takım
+ * LİG BAŞLAMIŞSA yalnız skorlu maçlar kullanılır; oynanmamış maç ne tabloya
+ * ne grup kararına girer (tek istisna 0. madde: lig HİÇ başlamamışsa
+ * oynanmamış satırların kendisi tabloyu üretir). Bileşenler takım sayısına göre büyükten küçüğe, eşitlikte ilk takım
  * adına göre sıralanır ve "A GRUBU", "B GRUBU"… diye adlandırılır (etiket
  * türetilmiştir, Corumfit'in A/B eşleşmesiyle birebir olmak ZORUNDA değildir).
  */
 const MIN_BILESSEN_TAKIM = 3;
+
+/**
+ * "BAY" bir takım DEĞİLDİR: bay geçen hafta satırları ("X - BAY") puana ve
+ * grup kararına GİRMEZ; aksi halde tabloya hayalet "BAY" takımı eklenir.
+ */
+function bayTakimMi(ad: string): boolean {
+  const a = ad.trim().toLocaleUpperCase("tr-TR");
+  return (
+    a === "BAY" ||
+    /^BAY[\s).\-–—]/.test(a) ||
+    /[\s(\-–—]BAY[).\s\-–—]*$/.test(a)
+  );
+}
 
 export function puanDurumuGruplari(meslar: PuanMaaci[]): PuanGrubu[] {
   const gecerli = meslar.filter(
@@ -201,10 +233,11 @@ export function puanDurumuGruplari(meslar: PuanMaaci[]): PuanGrubu[] {
       m.home.trim() &&
       m.away.trim() &&
       m.home.trim() !== m.away.trim() &&
+      !bayTakimMi(m.home) &&
+      !bayTakimMi(m.away) &&
       Number.isFinite(m.homeGoals) &&
       Number.isFinite(m.awayGoals)
   );
-  if (gecerli.length === 0) return [];
 
   const tabloYap = (ad: string, altMeslar: PuanMaaci[]): PuanGrubu => {
     const satirlar = puanDurumu(altMeslar);
@@ -213,8 +246,72 @@ export function puanDurumuGruplari(meslar: PuanMaaci[]): PuanGrubu[] {
       takimSayisi: satirlar.length,
       macAdedi: altMeslar.length,
       satirlar,
+      basladiMi: true,
     };
   };
+
+  // 0) BAŞLAMAMIŞ LİG — hiç oynanmış maç yok ama planlanmış (tarihi
+  //    gelmemiş ya da tarihi yazılmamış) maç satırları var: o maçlardaki
+  //    TÜM takımlar 0/0/0/0 satırlarla tabloya girer ("puan durumu
+  //    oluştur"). Grup etiketi varsa tablolara böler; bağlantı grafiği
+  //    oynanmamış maçlardan türetilemeyeceği için tek tablo da olabilir.
+  if (gecerli.length === 0) {
+    const bugun = new Date().toISOString().slice(0, 10);
+    const planli = meslar.filter((m) => {
+      if (!m.home.trim() || !m.away.trim()) return false;
+      if (m.home.trim() === m.away.trim()) return false;
+      if (bayTakimMi(m.home) || bayTakimMi(m.away)) return false; // bay haftası
+      if (Number.isFinite(m.homeGoals) || Number.isFinite(m.awayGoals))
+        return false; // oynanmış sayılır
+      const gun = (m.tarih || "").slice(0, 10);
+      return !gun || gun >= bugun; // tarihi gelmemiş (veya tarihi yok)
+    });
+    if (planli.length === 0) return [];
+
+    const sifirTabloYap = (ad: string, altMeslar: PuanMaaci[]): PuanGrubu => {
+      const takimlar = Array.from(
+        new Set(altMeslar.flatMap((m) => [m.home.trim(), m.away.trim()]))
+      ).sort((a, b) => a.localeCompare(b, "tr"));
+      return {
+        ad,
+        takimSayisi: takimlar.length,
+        macAdedi: altMeslar.length,
+        satirlar: takimlar.map((team) => ({
+          team,
+          played: 0,
+          won: 0,
+          drawn: 0,
+          lost: 0,
+          goalsFor: 0,
+          goalsAgainst: 0,
+          goalDiff: 0,
+          points: 0,
+        })),
+        basladiMi: false,
+      };
+    };
+
+    const hepsiGruplu = planli.every(
+      (m) => (m.grup || "").trim().length > 0
+    );
+    if (hepsiGruplu) {
+      const kovalar = new Map<string, PuanMaaci[]>();
+      for (const m of planli) {
+        const ad = (m.grup || "").trim().toLocaleUpperCase("tr-TR");
+        const arr = kovalar.get(ad) ?? [];
+        arr.push(m);
+        kovalar.set(ad, arr);
+      }
+      if (kovalar.size > 1) {
+        return Array.from(kovalar.keys())
+          .sort((a, b) => a.localeCompare(b, "tr"))
+          .map((ad) => sifirTabloYap(ad, kovalar.get(ad) ?? []));
+      }
+    }
+    return [sifirTabloYap("", planli)];
+  }
+
+  // not: 0) bloğu erken döner; buradan sonrası yalnız OYNANMIŞ maçlar.
 
   // 1) Etiketli gruplar.
   const hepsiGruplu = gecerli.every((m) => (m.grup || "").trim().length > 0);

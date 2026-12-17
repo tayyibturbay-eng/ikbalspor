@@ -5,6 +5,8 @@ export interface FixtureRow {
   title?: string | null;
   task_type?: string | null;
   age_group?: string | null;
+  /** Ligin A/B alt grup etiketi ("A Grubu"); 2026-12-16 migration'ıyla dolar. */
+  lig_grubu?: string | null;
   event_date?: string | null;
   match_time?: string | null;
   location?: string | null;

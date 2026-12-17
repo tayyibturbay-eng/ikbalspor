@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import { TaskAssignment } from "@/types/club";
 import { ikbalMacMi } from "@/lib/ikbal-mac";
 import { resolveTeamLogoUrl } from "@/lib/team-logo-matcher";
@@ -115,6 +115,7 @@ function TeamCrest({ name }: { name: string }) {
 
 export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
   const [mode, setMode] = useState<"fixtures" | "results">("fixtures");
+  const azaltilmis = useReducedMotion();
 
   const nowKey = useMemo(() => {
     const now = new Date();
@@ -238,6 +239,7 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
           <button
             type="button"
             onClick={() => setMode("fixtures")}
+            aria-pressed={mode === "fixtures"}
             className={`px-5 py-1.5 rounded-full text-xs font-black transition cursor-pointer ${
               mode === "fixtures"
                 ? "bg-[var(--brand-navy)] text-white"
@@ -249,6 +251,7 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
           <button
             type="button"
             onClick={() => setMode("results")}
+            aria-pressed={mode === "results"}
             className={`px-5 py-1.5 rounded-full text-xs font-black transition cursor-pointer ${
               mode === "results"
                 ? "bg-[var(--brand-red)] text-white"
@@ -275,7 +278,7 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
               return (
                 <motion.article
                   key={item.id}
-                  whileHover={{ y: -3 }}
+                  whileHover={azaltilmis ? undefined : { y: -3 }}
                   transition={SPRING.keskin}
                   className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-5 flex flex-col justify-between space-y-5 shadow-2xs"
                 >
@@ -354,7 +357,7 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
             return (
               <motion.article
                 key={res.id}
-                whileHover={{ y: -3 }}
+                whileHover={azaltilmis ? undefined : { y: -3 }}
                 transition={SPRING.keskin}
                 className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-5 flex flex-col justify-between space-y-5 shadow-2xs"
               >

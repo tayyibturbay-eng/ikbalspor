@@ -8,6 +8,7 @@ import { ikbalMacMi } from "@/lib/ikbal-mac";
 import { Player, TaskAssignment } from "@/types/club";
 import { PlayerPicker } from "@/components/admin/PlayerPicker";
 import { EASE, SPRING } from "@/lib/motion";
+import { uygunKategoriler, ligEtikettenKategori } from "@/lib/age-groups";
 
 /** Corumfit "maç" yazar; "mac"/"match"/boş (eski) yazımlar da maç sayılır. */
 function macGoreviMi(taskType?: string | null): boolean {
@@ -205,9 +206,17 @@ export function MatchResultsTab({
     if (squadIds.length > 0) {
       baseList = players.filter((p) => squadIds.includes(p.id));
     } else if (activeMatch.age_group && activeMatch.age_group !== "Tümü") {
-      const groupFiltered = players.filter(
-        (p) => p.age_group === activeMatch.age_group
-      );
+      // TFF yaşı motoru: doğum yılından HANGİ kategoriye uygun olduğu hesaplanır
+      // (etiket eşitliği yerine); 2011'li bir çocuk U19 maçının golcü havuzuna
+      // düşmez. Doğum yılı yoksa eski etiket eşitliğine düşülür.
+      const kategori = ligEtikettenKategori(activeMatch.age_group);
+      const groupFiltered = players.filter((p) => {
+        if (kategori) {
+          const izinli = uygunKategoriler(p.birth_date);
+          if (izinli.length > 0) return izinli.includes(kategori);
+        }
+        return p.age_group === activeMatch.age_group;
+      });
       baseList = groupFiltered.length > 0 ? groupFiltered : players;
     } else {
       baseList = players;

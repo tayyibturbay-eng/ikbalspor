@@ -10,6 +10,7 @@
 
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { puanLigEtiketi } from "@/lib/puan-durumu";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,6 +39,20 @@ function nowIstanbul(): { dateStr: string; weekday: number; hour: number } {
     weekday: d.getUTCDay(), // 0 Pazar ... 1 Pazartesi
     hour: d.getUTCHours(),
   };
+}
+
+// "Bay maç" filtresi: rakibi BAY olan / bay geçen satırlar bildirime konu
+// edilmez (bağ, tire, parantez gibi ayraçlarla gelen BAY/BAY MAÇI biçimleri).
+function bayMacMi(m: MatchRow): boolean {
+  const txt = `${m.title || ""} ${m.location || ""}`.toLocaleUpperCase("tr-TR");
+  return /(^|[\s\-/().])BAY([\s\-/().!]|$)/.test(txt);
+}
+
+function macSatiri(m: MatchRow): string {
+  const tarih = m.event_date.split("-").reverse().join(".");
+  return `${m.title} — ${tarih}${m.match_time ? ` ${m.match_time}` : ""}${
+    m.location ? ` • ${m.location}` : ""
+  }`;
 }
 
 function addDays(dateStr: string, days: number): string {
@@ -91,13 +106,21 @@ async function markSent(
 
 // Verilen yaş grubu listesi için hedef token'ları çözer:
 // grubun kendi tokenları + çift gruplu oyuncuların tokenları.
+// ETİKET NORMALİZASYONU: maç satırları "U14 LİGİ" yazar, token/sporcu
+// kayıtları "U14" tutabilir — puan-durumu'nun tek kaynak kovasıyla
+// (puanLigEtiketi) iki taraf da aynı etikete çekilir; eskiden küme
+// eşleşmesi sessizce boş dönüyordu ve bildirim hiç kimseye gitmiyordu.
 function resolveTokens(tokens: TokenRow[], players: PlayerRow[], groups: string[]): string[] {
-  const groupSet = new Set(groups);
+  const norm = (s?: string | null) => {
+    const t = (s || "").trim();
+    return t ? puanLigEtiketi(t) : "";
+  };
+  const groupSet = new Set(groups.map((g) => norm(g)).filter(Boolean));
   const playerIdByGroupHit = new Set<string>();
   for (const p of players) {
     if (
-      (p.age_group && groupSet.has(p.age_group)) ||
-      (p.secondary_age_group && groupSet.has(p.secondary_age_group))
+      (p.age_group && groupSet.has(norm(p.age_group))) ||
+      (p.secondary_age_group && groupSet.has(norm(p.secondary_age_group)))
     ) {
       playerIdByGroupHit.add(p.id);
     }
@@ -105,7 +128,7 @@ function resolveTokens(tokens: TokenRow[], players: PlayerRow[], groups: string[
   return tokens
     .filter(
       (t) =>
-        (t.age_group && groupSet.has(t.age_group)) ||
+        (t.age_group && groupSet.has(norm(t.age_group))) ||
         (t.player_id && playerIdByGroupHit.has(t.player_id))
     )
     .map((t) => t.expo_push_token);
@@ -137,11 +160,12 @@ export async function GET(req: Request) {
     .from("tasks_assignments")
     .select("id,title,age_group,event_date,match_time,location")
     // Web paneli "mac" yazar, eski mobil derlemeler "Mac" yazmış olabilirdi.
-    .in("task_type", ["mac", "Mac"])
+    // Corumfit senkronu "maç" yazar; panel "mac"/"Mac" yazabiliyordu.
+    .in("task_type", ["maç", "mac", "Mac", "match"])
     .gte("event_date", dateStr)
     .lte("event_date", addDays(dateStr, 8))
     .order("event_date", { ascending: true });
-  const matches = (matchRows || []) as MatchRow[];
+  const matches = ((matchRows || []) as MatchRow[]).filter((m) => !bayMacMi(m));
 
   const [{ data: tokenRows }, { data: playerRows }] = await Promise.all([
     supabase.from("player_push_tokens").select("expo_push_token,player_id,age_group"),
@@ -153,32 +177,29 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: true, skipped: "Kayıtlı cihaz yok" });
   }
 
-  // ——— 1) Pazartesi 20:00: hafta başı duyurusu (bay → sessiz) ———
+  // ——— 1) Pazartesi 20:00: hafta başı duyurusu ———
+  // Haftada birden fazla maç varsa HER MAÇ AYRI bildirim gider (kullanıcı
+  // kuralı); bay maçlar ve bay haftalar tamamen sessizdir.
   if (weekday === 1) {
-    const key = `weekly:${dateStr}`;
     const weekMatches = matches.filter(
       (m) => m.event_date >= dateStr && m.event_date <= addDays(dateStr, 7)
     );
     if (weekMatches.length === 0) {
       results.push("Bay hafta: Pazartesi bildirimi gönderilmedi.");
-    } else if (!(await alreadySent(supabase, key))) {
-      const groups = Array.from(new Set(weekMatches.map((m) => m.age_group)));
-      const list = weekMatches
-        .slice(0, 3)
-        .map(
-          (m) =>
-            `${m.event_date.split("-").reverse().join(".")}${m.match_time ? ` ${m.match_time}` : ""} ${m.title}`
-        )
-        .join(" • ");
+    }
+    for (const m of weekMatches) {
+      const key = `weekly:${m.id}`;
+      if (await alreadySent(supabase, key)) {
+        results.push(`Haftalık (${m.title}) zaten gönderilmişti.`);
+        continue;
+      }
       const sent = await sendExpoPush(
-        resolveTokens(tokens, players, groups),
+        resolveTokens(tokens, players, [m.age_group]),
         "🗓️ Bu Hafta İkbal'in Maçı Var!",
-        list
+        macSatiri(m)
       );
       await markSent(supabase, key);
-      results.push(`Haftalık bildirim ${sent} cihaza gönderildi (${groups.join(", ")}).`);
-    } else {
-      results.push("Haftalık bildirim bugün zaten gönderilmişti.");
+      results.push(`Haftalık bildirim ${sent} cihaza gönderildi (${m.title}).`);
     }
   }
 

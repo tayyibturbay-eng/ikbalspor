@@ -296,6 +296,9 @@ export default function FiksturView({
   // süzgeci YOK: tablo lig genelinin tamamına muhtaç). Corumfit senkronu ya
   // da panelden girilen skor match_results'ı güncellediği an realtime abonesi
   // sayfayı tazeler; tablo kendiliğinden yenilenir.
+  // OYNANMAMIŞ satırlar da kovaya girer (skor NaN + tarih + lig_grubu):
+  // puanDurumuGruplari bunu BAŞLAMAMIŞ LİG tablosuna çevirir — başlamayan
+  // ligin takımları 0/0/0/0'lık satırlarla görünür ("puan durumu oluştur").
   const puanLigleri = useMemo(() => {
     const byLig = new Map<string, PuanMaaci[]>();
     for (const m of matches) {
@@ -305,11 +308,19 @@ export default function FiksturView({
         sc?.home_goals !== null && sc?.home_goals !== undefined ? sc.home_goals : m.home_goals;
       const ag =
         sc?.away_goals !== null && sc?.away_goals !== undefined ? sc.away_goals : m.away_goals;
-      if (hg === null || hg === undefined || ag === null || ag === undefined) continue;
+      const oynanmis =
+        hg !== null && hg !== undefined && ag !== null && ag !== undefined;
       const { home, away } = parseMatchSides(m);
       const lig = normalizeGroupLabel(m.age_group);
       const arr = byLig.get(lig) ?? [];
-      arr.push({ home, away, homeGoals: hg, awayGoals: ag });
+      arr.push({
+        home,
+        away,
+        homeGoals: oynanmis ? Number(hg) : NaN,
+        awayGoals: oynanmis ? Number(ag) : NaN,
+        grup: m.lig_grubu ?? null,
+        tarih: m.event_date ?? null,
+      });
       byLig.set(lig, arr);
     }
     return byLig;
@@ -331,22 +342,31 @@ export default function FiksturView({
     );
     return ikballi ?? (puanLigEtiketleri[0] ?? null);
   }, [puanLigEtiketleri, puanLigleri]);
-  const [puanLigiSecim, setPuanLigiSecim] = useState<string | null>(null);
+  // LİG SEÇİMİ TEK YERDEN: üstteki lig çipleri (selectedGroup). Puan durumu
+  // bölümünün kendi lig seçici YOK — 17.12 talebi: üstte var, ikinci kopya
+  // gereksiz. "Tümü" seçiliyken İkbal'in ligi varsayılan olarak gösterilir.
   const aktifPuanLigi =
     selectedGroup !== "Tümü" && puanLigleri.has(selectedGroup)
       ? selectedGroup
-      : puanLigiSecim && puanLigleri.has(puanLigiSecim)
-        ? puanLigiSecim
-        : varsayilanPuanLigi;
+      : varsayilanPuanLigi;
 
-  // A/B GRUPLARI: grup etiketi DB'de tutulmuyor; puanDurumuGruplari() oynanan
-  // maçların bağlantısından ayırıyor (U17 ve 1. Amatör'de gerçek ikişer grup,
-  // U14 tek grup — Aralık 2026 verisiyle doğrulandı). Tek grublu ligde tek
-  // tablo, etiket çipi ÇIKMAZ.
+  // A/B GRUPLARI: grup etiketi artık tasks_assignments.lig_grubu kolonunda
+  // (Corumfit "A GRUBU" başlığı normalize edilip yazılıyor); puanDurumuGruplari
+  // ÖNCE bu etikete bakar, boşsa oynanan maçların bağlantısından ayırır.
+  // Tek grupta tek tablo, etiket çipi ÇIKMAZ. Hiç oynamayan ligde sıfırlık
+  // tablo üretilir (basladiMi=false) — lig çipi "Başlamadı" etiketiyle çıkar.
   const puanGruplari = useMemo(
     () => (aktifPuanLigi ? puanDurumuGruplari(puanLigleri.get(aktifPuanLigi) ?? []) : []),
     [aktifPuanLigi, puanLigleri]
   );
+  // YÜKSELME LİGLERİ: Süper Amatör ve 1. Amatör'de play-off OYNANMAZ —
+  // ödül, LİGİN 1. SIRASINA yükselmektir (büyüklerin ligleri). Yaş
+  // gruplarında (U14-U17) ilk 2 play-off'a kalır. Mobil PuanDurumuCard.tsx
+  // aynı kuralı uygular — iki tarafta birlikte değiştir.
+  const yukselmeLigiMi = useMemo(() => {
+    const l = (aktifPuanLigi || "").toLocaleUpperCase("tr-TR");
+    return l.includes("SÜPER AMATÖR") || /(^|[^0-9])1\s*\.?\s*AMATÖR/.test(l);
+  }, [aktifPuanLigi]);
   const [grupSecim, setGrupSecim] = useState<string | null>(null);
   const aktifGrup = useMemo(() => {
     if (puanGruplari.length === 0) return null;
@@ -413,7 +433,7 @@ export default function FiksturView({
         aciklama="Tüm yaş gruplarının yaklaşan ve tamamlanan müsabaka programlarını, saatlerini ve skorlarını tek ekranda takip edin."
         sagIcerik={
           <span className="k-etiket k-etiket--lacivert !bg-white/15 !text-amber-200 border border-amber-300/30">
-            {loading ? "..." : `${filteredMatches.length} Müsabaka`}
+            {loading ? "Yükleniyor…" : `${filteredMatches.length} Müsabaka`}
           </span>
         }
       />
@@ -478,7 +498,7 @@ export default function FiksturView({
 
           {aktifSekme === "puan" ? (
             <p className="text-[11px] font-semibold text-[var(--text-muted)]">
-              Lig sıralaması aşağıdaki tabloda • grup ve lig seçimi tabloda.
+              Lig seçimi üstteki çiplerden • grup seçimi tablonun içinde.
             </p>
           ) : (
             <p className="text-[11px] font-semibold text-[var(--text-muted)]">
@@ -596,37 +616,24 @@ export default function FiksturView({
 
         {aktifSekme === "puan" && puanSatirlari.length > 0 ? (
           <section className="k-artik p-5 sm:p-7 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <span className="k-koz text-[10px] block">/LİG SIRALAMASI</span>
-                <h2 className="k-posta text-lg text-[var(--text-primary)]">
-                  Puan Durumu
-                  {aktifGrup && puanGruplari.length > 1 ? (
-                    <span className="ml-2 text-xs align-middle text-[var(--text-muted)] font-bold">
-                      • {aktifGrup.ad}
-                    </span>
-                  ) : null}
-                </h2>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {puanLigEtiketleri.map((lig) => {
-                  const aktif = aktifPuanLigi === lig;
-                  return (
-                    <button
-                      key={lig}
-                      type="button"
-                      onClick={() => setPuanLigiSecim(lig)}
-                      className={`px-3 py-1 rounded-xl text-[11px] font-extrabold transition-colors cursor-pointer ${
-                        aktif
-                          ? "bg-[var(--brand-navy)] text-white"
-                          : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] border border-[var(--border-subtle)] hover:border-[var(--brand-navy)]"
-                      }`}
-                    >
-                      {lig}
-                    </button>
-                  );
-                })}
-              </div>
+            {/* Lig çipi tekrarı KALDIRILDI (17.12): lig seçimi sayfanın
+                üstündeki yaş-grubu çiplerinden yapılır. Başlık hangi ligin
+                tabloda olduğunu yazar. */}
+            <div>
+              <span className="k-koz text-[10px] block">/LİG SIRALAMASI</span>
+              <h2 className="k-posta text-lg text-[var(--text-primary)]">
+                Puan Durumu
+                {aktifPuanLigi ? (
+                  <span className="ml-2 text-xs align-middle text-[var(--text-muted)] font-bold">
+                    • {aktifPuanLigi}
+                  </span>
+                ) : null}
+                {aktifGrup && puanGruplari.length > 1 ? (
+                  <span className="ml-2 text-xs align-middle text-[var(--text-muted)] font-bold">
+                    • {aktifGrup.ad}
+                  </span>
+                ) : null}
+              </h2>
             </div>
 
             {puanGruplari.length > 1 ? (
@@ -658,6 +665,13 @@ export default function FiksturView({
               </div>
             ) : null}
 
+            {aktifGrup && aktifGrup.basladiMi === false ? (
+              <p className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-2 text-[11px] font-bold text-[var(--text-secondary)]">
+                Bu lig henüz başlamadı — tablo planlanan maçlardaki takımlardan
+                oluşturuldu; maçlar oynandıkça puanlar dolar.
+              </p>
+            ) : null}
+
             {/*
               HİZALAMA: table-fixed + colgroup ile kolon genişlikleri sabit;
               takım sola, sayısal kolonlar (O G B M A.Gol Y.Gol AV P) sağa
@@ -681,22 +695,23 @@ export default function FiksturView({
                 </colgroup>
                 <thead>
                   <tr className="k-koz text-[9px] !text-[var(--text-muted)]">
-                    <th className="sticky top-0 z-10 text-center font-extrabold py-2 px-2 bg-[var(--bg-surface)] border-b border-[var(--border-strong)]">
+                    <th scope="col" className="sticky top-0 z-10 text-center font-extrabold py-2 px-2 bg-[var(--bg-surface)] border-b border-[var(--border-strong)]">
                       #
                     </th>
-                    <th className="sticky top-0 z-10 text-left font-extrabold py-2 px-2 bg-[var(--bg-surface)] border-b border-[var(--border-strong)]">
+                    <th scope="col" className="sticky top-0 z-10 text-left font-extrabold py-2 px-2 bg-[var(--bg-surface)] border-b border-[var(--border-strong)]">
                       Takım
                     </th>
                     {["O", "G", "B", "M", "A.Gol", "Y.Gol", "AV", "P"].map((k) => (
                       <th
                         key={k}
+                        scope="col"
                         className="sticky top-0 z-10 text-right font-extrabold py-2 px-2 bg-[var(--bg-surface)] border-b border-[var(--border-strong)] k-sayi"
                       >
                         {k}
                       </th>
                     ))}
-                    <th className="sticky top-0 z-10 text-center font-extrabold py-2 px-2 bg-[var(--bg-surface)] border-b border-[var(--border-strong)]">
-                      Playoff
+                    <th scope="col" className="sticky top-0 z-10 text-center font-extrabold py-2 px-2 bg-[var(--bg-surface)] border-b border-[var(--border-strong)]">
+                      {yukselmeLigiMi ? "Yükselme" : "Playoff"}
                     </th>
                   </tr>
                 </thead>
@@ -705,10 +720,15 @@ export default function FiksturView({
                     const ikbalMi = i === ikbalSira;
                     const toplam = puanSatirlari.length;
                     // BANT KURALI (İKİ UÇ BİRLİKTE — mobil PuanDurumuCard.tsx
-                    // aynı kuralı uygular): her grubun İLK 2 TAKIMI yeşil =
-                    // PLAYOFF. Düşme bandı (kırmızı, son 2) tamamen kalktı:
-                    // iki kümeden 2şer takım play-off oynuyor, ligde düşme yok.
-                    const playoffMi = toplam >= 4 && i < 2;
+                    // aynı kuralı uygular): yaş gruplarında her grubun İLK 2
+                    // TAKIMI yeşil = PLAYOFF; Süper Amatör & 1. Amatör'de
+                    // play-off yok — İLK 1 TAKIM yeşil = 1. SIRAYA YÜKSELME.
+                    // Düşme bandı (kırmızı, son 2) tamamen kalktı: ligde
+                    // düşme hattı yoktur. BAŞLAMAMIŞ ligde bant YOK.
+                    const playoffMi =
+                      aktifGrup?.basladiMi !== false &&
+                      toplam >= 4 &&
+                      i < (yukselmeLigiMi ? 1 : 2);
                     const kenar = ikbalMi
                       ? "border-l-[3px] border-l-[var(--brand-red)]"
                       : playoffMi
@@ -761,7 +781,7 @@ export default function FiksturView({
                         <td className={`${tdTaban} text-center`}>
                           {playoffMi ? (
                             <span className="inline-block px-1.5 py-0.5 rounded-md bg-emerald-600/15 border border-emerald-600/40 text-emerald-700 text-[9px] font-black whitespace-nowrap">
-                              PLAYOFF
+                              {yukselmeLigiMi ? "1. SIRA" : "PLAYOFF"}
                             </span>
                           ) : null}
                         </td>
@@ -776,7 +796,9 @@ export default function FiksturView({
               {puanSatirlari.length >= 4 ? (
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500/70 inline-block" aria-hidden="true" />
-                  İlk 2 — Playoff'a yükselir
+                  {yukselmeLigiMi
+                    ? "1. Sıra — Yükselme"
+                    : "İlk 2 — Playoff'a yükselir"}
                 </span>
               ) : null}
               <span className="inline-flex items-center gap-1.5">
@@ -787,9 +809,12 @@ export default function FiksturView({
             <p className="text-[10px] font-semibold text-[var(--text-muted)]">
               Sıralamada eşitlik bozma önceliği: puan → ikili averaj (kendi aralarındaki maçlar) →
               genel averaj → atılan gol. Skorlar Corumfit senkronu ve panel girişleriyle otomatik
-              güncellenir. A/B grupları oynanan maçların bağlantısından otomatik ayrıştırılır;
-              lig tek küme oynuyorsa tek tablo gösterilir. Gruplarını ilk 2 sırada bitiren
-              takımlar play-off oynar; ligde düşme hattı yoktur.
+              güncellenir. A/B grupları Corumfit'in grup başlığından (lig_grubu) okunur;
+              etiket yoksa oynanan maçların bağlantısından otomatik ayrıştırılır ve lig tek
+              küme oynuyorsa tek tablo gösterilir.{" "}
+              {yukselmeLigiMi
+                ? "Bu ligde play-off oynanmaz; ligi 1. sırada bitiren takım bir üst lige yükselir. Ligde düşme hattı yoktur."
+                : "Gruplarını ilk 2 sırada bitiren takımlar play-off oynar; ligde düşme hattı yoktur."}
             </p>
           </section>
         ) : null}
