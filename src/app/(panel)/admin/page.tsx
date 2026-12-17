@@ -4,6 +4,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -156,6 +157,61 @@ const VALID_ADMIN_TABS: AdminTab[] = [
   "islemler",
 ];
 
+/** Yalnız admin'in açabildiği sekmeler (coach'ın 7 sekmesi dışarıda kalır). */
+const YALNIZ_ADMIN_SEKMELER: AdminTab[] = [
+  "talepler",
+  "aidat",
+  "envanter",
+  "antrenorler",
+  "sponsors",
+  "belgeler",
+  "islemler",
+];
+
+/** Rol görünürlük kuralı — eski `tab === "..." && role === "admin"` ile birebir. */
+function sekmeRoldeMi(t: AdminTab, role: UserRole): boolean {
+  return role === "admin" || !YALNIZ_ADMIN_SEKMELER.includes(t);
+}
+
+/**
+ * Tam tazelemeler (loadAll / refresh*) Supabase'den her çağrıda İÇERİK aynı
+ * kalsa bile yeni nesnelerle döner; bu diziyi state'e yazmak mounted tüm
+ * sekmelerin memo'larını geçersiz kılardı (memo churn). İçerik aynıysa eski
+ * dizi kimliği korunur.
+ * Güvenlik notu: anahtar sırası farklıysa (örn. realtime payload'ından
+ * merge edilmiş satırlar) karşılaştırma "farklı" der ve yazım yine yapılır —
+ * en kötü ihtimalle eski davranış sürer, asla bayat veriye düşmez.
+ */
+function diziAyniMi(
+  prev: readonly unknown[],
+  next: readonly unknown[]
+): boolean {
+  if (prev === next) return true;
+  if (prev.length !== next.length) return false;
+  try {
+    return JSON.stringify(prev) === JSON.stringify(next);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * "İçerik aynıysa eski kimliği koru" sarıcısı. Fonksiyonel güncelleyicilerle
+ * de çalışır; iç fonksiyon her React güncelleyicisi gibi saf olmalıdır.
+ */
+function kimligiKoru<T>(
+  base: Dispatch<SetStateAction<T[]>>
+): Dispatch<SetStateAction<T[]>> {
+  return (action) =>
+    base((prev) => {
+      const next =
+        typeof action === "function"
+          ? (action as (prev: T[]) => T[])(prev)
+          : action;
+      return diziAyniMi(prev, next) ? prev : next;
+    });
+}
+
 function getSavedAdminTab(): AdminTab | null {
   if (typeof window === "undefined") return null;
   try {
@@ -303,16 +359,56 @@ function AdminPanel() {
   const azaltilmis = useReducedMotion();
   const [yon, setYon] = useState(1);
 
-  const [players, setPlayers] = useState<Player[]>([]);
-  const [requests, setRequests] = useState<MembershipRequest[]>([]);
-  const [dues, setDues] = useState<Due[]>([]);
-  const [tasks, setTasks] = useState<TaskAssignment[]>([]);
-  const [sessions, setSessions] = useState<PrayerSession[]>([]);
-  const [attendance, setAttendance] = useState<PrayerAttendance[]>([]);
-  const [coaches, setCoaches] = useState<Coach[]>([]);
-  const [trainings, setTrainings] = useState<Training[]>([]);
-  const [logs, setLogs] = useState<ActivityLog[]>([]);
+  const [players, setPlayersHam] = useState<Player[]>([]);
+  const [requests, setRequestsHam] = useState<MembershipRequest[]>([]);
+  const [dues, setDuesHam] = useState<Due[]>([]);
+  const [tasks, setTasksHam] = useState<TaskAssignment[]>([]);
+  const [sessions, setSessionsHam] = useState<PrayerSession[]>([]);
+  const [attendance, setAttendanceHam] = useState<PrayerAttendance[]>([]);
+  const [coaches, setCoachesHam] = useState<Coach[]>([]);
+  const [trainings, setTrainingsHam] = useState<Training[]>([]);
+  const [logs, setLogsHam] = useState<ActivityLog[]>([]);
   const [monthlyFee, setMonthlyFee] = useState("500");
+
+  // MEMO CHURN FIX: tüm yazımlar (loadAll/refresh*, realtime merge ve çocuk
+  // sekmelere geçen setPlayers/setDues/onLogsChange prop'ları) kimlik
+  // koruyucu sarıcıdan geçer — içerik aynıysa eski dizi kimliği korunur ve
+  // mounted sekmelerin memo/effect'leri boşuna yeniden hesaplanmaz.
+  // Tüketici denetimi: Çocuklardaki [players]/[dues]/[attendance] bağımlı
+  // effect'ler ya saf memo ya ref korumalı tek seferlik derleme; kimlik
+  // değişimine bilinçli dayanan tek yer MatchResultsTab'in [tasks] effect'i
+  // (raporda not edildi).
+  const setPlayers = useMemo(() => kimligiKoru(setPlayersHam), [setPlayersHam]);
+  const setRequests = useMemo(
+    () => kimligiKoru(setRequestsHam),
+    [setRequestsHam]
+  );
+  const setDues = useMemo(() => kimligiKoru(setDuesHam), [setDuesHam]);
+  const setTasks = useMemo(() => kimligiKoru(setTasksHam), [setTasksHam]);
+  const setSessions = useMemo(
+    () => kimligiKoru(setSessionsHam),
+    [setSessionsHam]
+  );
+  const setAttendance = useMemo(
+    () => kimligiKoru(setAttendanceHam),
+    [setAttendanceHam]
+  );
+  const setCoaches = useMemo(() => kimligiKoru(setCoachesHam), [setCoachesHam]);
+  const setTrainings = useMemo(
+    () => kimligiKoru(setTrainingsHam),
+    [setTrainingsHam]
+  );
+  const setLogs = useMemo(() => kimligiKoru(setLogsHam), [setLogsHam]);
+
+  // KEEP-ALIVE: bir kez açılan sekme unmount edilmez, `hidden` sınıfıyla
+  // gizlenir (bkz. sekme render bloğu). Bu liste ziyaret edilen sekmeleri tutar.
+  const [ziyaretEdilenler, setZiyaretEdilenler] = useState<Set<AdminTab>>(
+    () => new Set<AdminTab>()
+  );
+  // Panelin AçILIŞINDA görünen ilk sekme sayfa geçişinin parçasıdır ve giriş
+  // animasyonu oynatmaz (eski AnimatePresence initial={false} davranışı);
+  // SONRADAN ilk kez açılan sekmeler ilk mount'larında animasyon oynatır.
+  const [sekmeIlkAcilis, setSekmeIlkAcilis] = useState(true);
 
   function setTab(nextTab: AdminTab) {
     if (nextTab !== tab) {
@@ -359,6 +455,25 @@ function AdminPanel() {
       }
     }
   }, [searchParams, tab]);
+
+  // KEEP-ALIVE listesi: aktif olan her sekme ziyaret edilmiş sayılır ve
+  // mounted kalır. Auth/login ekranındayken işaretlemeyiz: ?sekme=aidat ile
+  // açılan bir antrenör asla görmediği "oyuncular" sekmesini arka planda
+  // mount etmez. Sekme değişim render'ında yeni sekme zaten t === tab ile
+  // çizilir; bu liste yalnız eski sekmenin hayatta kalmasını sağlar.
+  useEffect(() => {
+    if (checkingAuth || role === "none") return;
+    setZiyaretEdilenler((prev) =>
+      prev.has(tab) ? prev : new Set(prev).add(tab)
+    );
+  }, [tab, checkingAuth, role]);
+
+  // İlk sekme commit EDİLDİKTEN sonra bayrak düşer: mount'ta initial=false
+  // ile çizilen ilk sekme animasyon oynatmaz, sonraki sekmeler oynatır.
+  useEffect(() => {
+    if (checkingAuth || role === "none") return;
+    setSekmeIlkAcilis(false);
+  }, [checkingAuth, role]);
 
   const refreshPlayers = useCallback(async () => {
     const { data } = await supabase
@@ -769,6 +884,10 @@ function AdminPanel() {
     setRole("none");
     setAdminName("");
     setActiveCoach(null);
+    // Keep-alive listesi oturuma aittir: çıkışta sıfırlanır, sonraki giriş
+    // (aynı sayfa örneği) sekmeleri baştan lazy yükler.
+    setZiyaretEdilenler(new Set<AdminTab>());
+    setSekmeIlkAcilis(true);
     window.dispatchEvent(new Event("ikbal-auth-changed"));
   }
 
@@ -874,6 +993,169 @@ function AdminPanel() {
       items: digerSekmeler.map(kisaEkle),
     });
   }
+
+  /**
+   * Sekme içeriği. Prop'lar eski `tab === "..." && ...` deseniyle birebir
+   * aynı; rol filtresi render tarafında sekmeRoldeMi ile uygulanır (rolde
+   * olmayan sekme hiç mount edilmez).
+   */
+  const sekmeIcerigi = (t: AdminTab) => {
+    switch (t) {
+      case "oyuncular":
+        return (
+          <PlayersTab
+            role={role}
+            players={players}
+            setPlayers={setPlayers}
+            onFeedback={setFeedback}
+            onLogActivity={logActivity}
+            onRefreshPlayers={refreshPlayers}
+            initialPlayerId={sporcuParam || undefined}
+          />
+        );
+
+      case "talepler":
+        return (
+          <RequestsTab
+            requests={requests}
+            onFeedback={setFeedback}
+            onLogActivity={logActivity}
+            onRefresh={loadAll}
+          />
+        );
+
+      case "antrenmanlar":
+        return (
+          <TrainingsTab
+            role={role}
+            adminName={adminName}
+            activeCoach={activeCoach}
+            players={players}
+            coaches={coaches}
+            trainings={trainings}
+            onFeedback={setFeedback}
+            onLogActivity={logActivity}
+            onRefreshTrainings={refreshTrainings}
+          />
+        );
+
+      case "aidat":
+        return (
+          <DuesTab
+            adminName={adminName}
+            players={players}
+            dues={dues}
+            setDues={setDues}
+            monthlyFee={monthlyFee}
+            setMonthlyFee={setMonthlyFee}
+            onFeedback={setFeedback}
+            onLogActivity={logActivity}
+            onRefreshDues={refreshDues}
+            initialPlayerId={sporcuParam || undefined}
+          />
+        );
+
+      case "envanter":
+        return (
+          <InventoryManager
+            players={players}
+            onFeedback={setFeedback}
+            onLogActivity={logActivity}
+          />
+        );
+
+      case "gorevler":
+        return (
+          <TasksTab
+            role={role}
+            adminName={adminName}
+            activeCoach={activeCoach}
+            players={players}
+            tasks={tasks}
+            onFeedback={setFeedback}
+            onLogActivity={logActivity}
+            onRefreshTasks={refreshTasks}
+          />
+        );
+
+      case "mac_sonucu":
+        return (
+          <MatchResultsTab
+            players={players}
+            tasks={tasks}
+            onFeedback={setFeedback}
+            onLogActivity={logActivity}
+          />
+        );
+
+      case "bildirim":
+        return (
+          <NotificationsTab
+            role={role}
+            adminName={adminName}
+            activeCoach={activeCoach}
+            onFeedback={setFeedback}
+            onLogActivity={logActivity}
+          />
+        );
+
+      case "medya":
+        return (
+          <MediaTab
+            role={role}
+            adminName={adminName}
+            activeCoach={activeCoach}
+            onFeedback={setFeedback}
+            onLogActivity={logActivity}
+          />
+        );
+
+      case "namaz":
+        return (
+          <QrAttendanceTab
+            role={role}
+            players={players}
+            sessions={sessions}
+            attendance={attendance}
+            onFeedback={setFeedback}
+            onLogActivity={logActivity}
+            onRefreshQr={refreshQr}
+          />
+        );
+
+      case "antrenorler":
+        return (
+          <CoachesTab
+            coaches={coaches}
+            onFeedback={setFeedback}
+            onLogActivity={logActivity}
+            onRefreshCoaches={refreshCoaches}
+          />
+        );
+
+      case "sponsors":
+        return (
+          <SponsorsTab onFeedback={setFeedback} onLogActivity={logActivity} />
+        );
+
+      case "belgeler":
+        return (
+          <DocumentsTab onFeedback={setFeedback} onLogActivity={logActivity} />
+        );
+
+      case "islemler":
+        return (
+          <ActivityLogsTab
+            logs={logs}
+            onLogsChange={setLogs}
+            role={role}
+          />
+        );
+
+      default:
+        return null;
+    }
+  };
 
   return (
     <OnaySaglayici>
@@ -1099,154 +1381,38 @@ function AdminPanel() {
             )}
           </AnimatePresence>
 
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={tab}
-              variants={sekmeGecis(yon)}
-              initial={azaltilmis ? false : "initial"}
-              animate="animate"
-              exit={azaltilmis ? undefined : "exit"}
-            >
-              {tab === "oyuncular" && (
-                <PlayersTab
-                  role={role}
-                  players={players}
-                  setPlayers={setPlayers}
-                  onFeedback={setFeedback}
-                  onLogActivity={logActivity}
-                  onRefreshPlayers={refreshPlayers}
-                  initialPlayerId={sporcuParam || undefined}
-                />
-              )}
-
-              {tab === "talepler" && role === "admin" && (
-                <RequestsTab
-                  requests={requests}
-                  onFeedback={setFeedback}
-                  onLogActivity={logActivity}
-                  onRefresh={loadAll}
-                />
-              )}
-
-              {tab === "antrenmanlar" && (
-                <TrainingsTab
-                  role={role}
-                  adminName={adminName}
-                  activeCoach={activeCoach}
-                  players={players}
-                  coaches={coaches}
-                  trainings={trainings}
-                  onFeedback={setFeedback}
-                  onLogActivity={logActivity}
-                  onRefreshTrainings={refreshTrainings}
-                />
-              )}
-
-              {tab === "aidat" && role === "admin" && (
-                <DuesTab
-                  adminName={adminName}
-                  players={players}
-                  dues={dues}
-                  setDues={setDues}
-                  monthlyFee={monthlyFee}
-                  setMonthlyFee={setMonthlyFee}
-                  onFeedback={setFeedback}
-                  onLogActivity={logActivity}
-                  onRefreshDues={refreshDues}
-                  initialPlayerId={sporcuParam || undefined}
-                />
-              )}
-
-              {tab === "envanter" && role === "admin" && (
-                <InventoryManager
-                  players={players}
-                  onFeedback={setFeedback}
-                  onLogActivity={logActivity}
-                />
-              )}
-
-              {tab === "gorevler" && (
-                <TasksTab
-                  role={role}
-                  adminName={adminName}
-                  activeCoach={activeCoach}
-                  players={players}
-                  tasks={tasks}
-                  onFeedback={setFeedback}
-                  onLogActivity={logActivity}
-                  onRefreshTasks={refreshTasks}
-                />
-              )}
-
-              {tab === "mac_sonucu" && (
-                <MatchResultsTab
-                  players={players}
-                  tasks={tasks}
-                  onFeedback={setFeedback}
-                  onLogActivity={logActivity}
-                />
-              )}
-
-              {tab === "bildirim" && (
-                <NotificationsTab
-                  role={role}
-                  adminName={adminName}
-                  activeCoach={activeCoach}
-                  onFeedback={setFeedback}
-                  onLogActivity={logActivity}
-                />
-              )}
-
-              {tab === "medya" && (
-                <MediaTab
-                  role={role}
-                  adminName={adminName}
-                  activeCoach={activeCoach}
-                  onFeedback={setFeedback}
-                  onLogActivity={logActivity}
-                />
-              )}
-
-              {tab === "namaz" && (
-                <QrAttendanceTab
-                  role={role}
-                  players={players}
-                  sessions={sessions}
-                  attendance={attendance}
-                  onFeedback={setFeedback}
-                  onLogActivity={logActivity}
-                  onRefreshQr={refreshQr}
-                />
-              )}
-
-              {tab === "antrenorler" && role === "admin" && (
-                <CoachesTab
-                  coaches={coaches}
-                  onFeedback={setFeedback}
-                  onLogActivity={logActivity}
-                  onRefreshCoaches={refreshCoaches}
-                />
-              )}
-
-              {tab === "sponsors" && role === "admin" && (
-                <SponsorsTab
-                  onFeedback={setFeedback}
-                  onLogActivity={logActivity}
-                />
-              )}
-
-              {tab === "belgeler" && role === "admin" && (
-                <DocumentsTab
-                  onFeedback={setFeedback}
-                  onLogActivity={logActivity}
-                />
-              )}
-
-              {tab === "islemler" && role === "admin" && (
-                <ActivityLogsTab logs={logs} onLogsChange={setLogs} role={role} />
-              )}
-            </motion.div>
-              </AnimatePresence>
+          {/*
+           * KEEP-ALIVE sekme düzeni (eski: AnimatePresence mode="wait" +
+           * key={tab}): bir kez ziyaret edilen sekme artık unmount edilmez,
+           * `hidden` sınıfıyla gizlenir. Böylece her girişte ilk çekimini
+           * yeniden atan sekmeler (islemler, belgeler, mac_sonucu) ve tek
+           * mount ile tasarlanan bileşenler (InventoryManager'ın realtime
+           * kanalı, QrAttendanceTab) her sekme değişiminde yıkılıp yeniden
+           * kurulmaz. Giriş animasyonu ilk mount'a indirgendi; çıkış
+           * animasyonu bilinçli olarak kaldırıldı. Henüz ziyaret edilmemiş
+           * sekme hiç çizilmez → next/dynamic lazy yükleme korunur.
+           */}
+          <div>
+            {VALID_ADMIN_TABS.map((t) => {
+              const mounted =
+                sekmeRoldeMi(t, role) &&
+                (t === tab || ziyaretEdilenler.has(t));
+              if (!mounted) return null;
+              return (
+                <motion.div
+                  key={t}
+                  variants={sekmeGecis(yon)}
+                  initial={
+                    azaltilmis || sekmeIlkAcilis ? false : "initial"
+                  }
+                  animate="animate"
+                  className={t === tab ? undefined : "hidden"}
+                >
+                  {sekmeIcerigi(t)}
+                </motion.div>
+              );
+            })}
+          </div>
             </div>
           </div>
         </div>
