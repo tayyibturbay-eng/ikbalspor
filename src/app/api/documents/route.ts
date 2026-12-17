@@ -84,7 +84,10 @@ function cozSureSonu(deger: unknown): {
 }
 const DOC_TURLERI = new Set(DOC_CATALOG.map((d) => d.key));
 const KATEGORILER = new Set<string>(DOC_CATEGORIES.map((c) => c.key));
-const MAKS_PDF_B64 = 7_000_000; // ≈5 MB PDF
+// 17.12 mobil denetim bulgusu: 7M karakter (~5 MB) Vercel'in 4.5 MB gövde
+// sınırını AŞIYOR — edge 413 atıyor, kullanıcı anlamsız hata görüyordu.
+// Kasa tarafı ~4 MB'a çekildi (base64 ≈ 1.33x kabarma + JSON çerçevesi payı).
+const MAKS_PDF_B64 = 4_200_000;
 const IMZA_SN = 900; // imzalı URL geçerliliği (sn) — bucket private, KVKK
 
 function reddet(durum: number, error: string, kod?: string) {
