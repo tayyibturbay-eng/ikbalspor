@@ -79,7 +79,7 @@ function drawLogoBadge(
     return;
   }
 
-  ctx.fillStyle = "#0b2545";
+  ctx.fillStyle = "#02274c";
   drawRoundedRect(ctx, x + 6, y + 6, size - 12, size - 12, Math.max(8, radius - 4));
   ctx.fill();
   ctx.fillStyle = "#fbbf24";
@@ -98,7 +98,7 @@ async function renderRosterCardPng(props: SquadShareBarProps): Promise<string> {
   const ctx = canvas.getContext("2d")!;
 
   const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, "#0b2545");
+  bg.addColorStop(0, "#02274c");
   bg.addColorStop(0.55, "#0f172a");
   bg.addColorStop(1, "#7f1d1d");
   ctx.fillStyle = bg;
@@ -208,8 +208,8 @@ async function renderPitchCardPng(props: SquadShareBarProps): Promise<string> {
   const ctx = canvas.getContext("2d")!;
 
   const hdr = ctx.createLinearGradient(0, 0, W, 170);
-  hdr.addColorStop(0, "#0b2545");
-  hdr.addColorStop(1, "#b91c1c");
+  hdr.addColorStop(0, "#02274c");
+  hdr.addColorStop(1, "#a60514");
   ctx.fillStyle = hdr;
   ctx.fillRect(0, 0, W, 170);
 
@@ -276,7 +276,7 @@ async function renderPitchCardPng(props: SquadShareBarProps): Promise<string> {
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = assigned ? "#b91c1c" : "rgba(255,255,255,0.2)";
+      ctx.fillStyle = assigned ? "#a60514" : "rgba(255,255,255,0.2)";
       drawRoundedRect(ctx, cx - 26, y + 10, 52, 28, 10);
       ctx.fill();
 
@@ -306,7 +306,7 @@ async function renderPitchCardPng(props: SquadShareBarProps): Promise<string> {
   });
 
   const benchTop = pitchTop + pitchH;
-  ctx.fillStyle = "#0b2545";
+  ctx.fillStyle = "#02274c";
   ctx.fillRect(0, benchTop, W, H - benchTop);
   ctx.fillStyle = "#fbbf24";
   ctx.font = "900 22px system-ui, -apple-system, sans-serif";

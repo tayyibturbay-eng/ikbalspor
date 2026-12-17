@@ -17,12 +17,12 @@ function makeAvatarSvg(bg: string, accent: string, emoji: string): string {
 }
 
 const PRESET_AVATARS = [
-  { id: "futbolcu", label: "Futbolcu", url: makeAvatarSvg("#0b2545", "#b91c1c", "⚽") },
-  { id: "kaleci", label: "Kaleci", url: makeAvatarSvg("#0f766e", "#0b2545", "🧤") },
-  { id: "yildiz", label: "Yıldız", url: makeAvatarSvg("#b45309", "#0b2545", "⭐") },
-  { id: "kupa", label: "Şampiyon", url: makeAvatarSvg("#b91c1c", "#7f1d1d", "🏆") },
+  { id: "futbolcu", label: "Futbolcu", url: makeAvatarSvg("#02274c", "#a60514", "⚽") },
+  { id: "kaleci", label: "Kaleci", url: makeAvatarSvg("#0f766e", "#02274c", "🧤") },
+  { id: "yildiz", label: "Yıldız", url: makeAvatarSvg("#b45309", "#02274c", "⭐") },
+  { id: "kupa", label: "Şampiyon", url: makeAvatarSvg("#a60514", "#7f1d1d", "🏆") },
   { id: "aslan", label: "Aslan", url: makeAvatarSvg("#1e3a8a", "#3b82f6", "🦁") },
-  { id: "kartal", label: "Atik", url: makeAvatarSvg("#334155", "#0b2545", "⚡") },
+  { id: "kartal", label: "Atik", url: makeAvatarSvg("#334155", "#02274c", "⚡") },
 ];
 
 interface PlayerProfileTabProps {

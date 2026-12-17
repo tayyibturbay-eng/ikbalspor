@@ -52,8 +52,8 @@ export default function ClubAboutPage() {
             </p>
             <p className="k-govde text-xs sm:text-sm">
               Mavi ve kırmızı renklerimiz; kurumsal kararlılığı,
-              saha tutkusunu ve gelişim ışığını temsil eder. Dijital kulüp
-              portallarımız sayesinde fikstür, duyuru, kadro planlama ve
+              saha tutkusunu ve gelişim ışığını temsil eder. Sitemiz üzerinden
+              fikstür, duyuru, kadro planlama ve
               iletişim süreçlerini şeffaf ve erişilebilir biçimde yönetiriz.
             </p>
           </section>

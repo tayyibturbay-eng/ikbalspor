@@ -1195,7 +1195,7 @@ function AdminPanel() {
                   onClick={() => setTab("islemler")}
                   className={`text-xs font-extrabold px-3.5 py-2 rounded-xl border cursor-pointer transition ${
                     tab === "islemler"
-                      ? "bg-amber-400 text-[#0b2545] border-amber-300"
+                      ? "bg-amber-400 text-[#02274c] border-amber-300"
                       : "bg-white/10 hover:bg-white/20 text-white border-white/20"
                   }`}
                 >

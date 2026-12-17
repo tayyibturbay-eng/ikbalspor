@@ -41,7 +41,7 @@ export default function GizlilikPolitikasiPage() {
               2. İşlenen Kişisel Veriler ve Amaçları
             </h2>
             <p>
-              Kulüp platformu ve ön kayıt/başvuru süreçleri aracılığıyla
+              Kulüp sitesi ve ön kayıt/başvuru süreçleri aracılığıyla
               paylaşılan sporcu ve veli/yasal temsilci ad-soyad, doğum tarihi,
               iletişim bilgileri, kategori/mevki ve başvuru notları; altyapı
               ve takım yerleştirme, antrenman ve müsabaka planlaması, lisans ve

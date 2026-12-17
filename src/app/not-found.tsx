@@ -21,13 +21,8 @@ export default function NotFound() {
             "repeating-linear-gradient(135deg, rgba(255,255,255,0.04) 0px, rgba(255,255,255,0.04) 2px, transparent 2px, transparent 14px)",
         }}
       />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 h-72 w-72 rounded-full bg-red-600/15 blur-3xl"
-      />
-
       <div className="relative z-10 w-full max-w-2xl flex flex-col items-center text-center">
-        <div className="mb-6 h-24 w-24 rounded-full border-2 border-amber-400/50 bg-[#0b2545] p-2 shadow-xl shadow-black/50 flex items-center justify-center overflow-hidden">
+        <div className="mb-6 h-24 w-24 rounded-full border-2 border-amber-400/50 bg-[#02274c] p-2 shadow-xl shadow-black/50 flex items-center justify-center overflow-hidden">
           <Image
             src="/logo-square.png"
             alt="Çorum İkbal Spor Kulübü Arması"
@@ -61,7 +56,7 @@ export default function NotFound() {
               <Link
                 key={item.href}
                 href={item.href}
-                className="group flex items-center justify-between rounded-xl border border-white/10 bg-[#0b2545]/75 px-4 py-3.5 text-xs sm:text-sm font-bold tracking-[0.12em] text-slate-100 transition hover:border-amber-400/60 hover:bg-[#0f315c]"
+                className="group flex items-center justify-between rounded-xl border border-white/10 bg-[#02274c]/75 px-4 py-3.5 text-xs sm:text-sm font-bold tracking-[0.12em] text-slate-100 transition hover:border-amber-400/60 hover:bg-[#0f315c]"
               >
                 <span>{item.label}</span>
                 <span className="text-slate-400 transition-transform group-hover:translate-x-1 group-hover:text-amber-300">

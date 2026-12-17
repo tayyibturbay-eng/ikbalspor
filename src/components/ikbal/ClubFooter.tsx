@@ -2,9 +2,6 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { motion, useReducedMotion } from "framer-motion";
-import { KayitBandi } from "@/components/ikbal/Motion";
-import { SPRING } from "@/lib/motion";
 
 const KULUP_LINKS = [
   { href: "/kulubumuz", label: "Kulübümüz" },
@@ -26,15 +23,6 @@ const PANEL_LINKS = [
   { href: "/admin", label: "Yönetim & Antrenör" },
 ] as const;
 
-const SLOGAN_SERIDI = [
-  "ALT YAPI",
-  "DİSİPLİN",
-  "SPOR AHLAKI",
-  "TEK YÜREK",
-  "ÇORUM İKBAL SPOR",
-  "2026–2027 SEZONU",
-] as const;
-
 function FooterKolonu({
   baslik,
   linkler,
@@ -44,13 +32,13 @@ function FooterKolonu({
 }) {
   return (
     <div className="space-y-2.5">
-      <div className="k-koz text-[10px] !text-amber-200/80">{baslik}</div>
+      <div className="k-koz text-[10px] !text-white/70">{baslik}</div>
       <ul className="space-y-1.5">
         {linkler.map((l) => (
           <li key={l.href}>
             <Link
               href={l.href}
-              className="k-altcizgi font-bold text-white/75 hover:text-amber-200 transition-colors"
+              className="k-altcizgi font-bold text-white/75 hover:text-white transition-colors"
             >
               {l.label}
             </Link>
@@ -62,9 +50,10 @@ function FooterKolonu({
 }
 
 export function ClubFooter() {
-  const azaltilmis = useReducedMotion();
-
   function enUsteCik() {
+    const azaltilmis = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
     window.scrollTo({
       top: 0,
       behavior: azaltilmis ? "auto" : "smooth",
@@ -73,15 +62,6 @@ export function ClubFooter() {
 
   return (
     <footer className="k-sahne mt-10 text-white">
-      <div className="border-b border-white/10 py-4 overflow-hidden">
-        <KayitBandi
-          ogeler={SLOGAN_SERIDI}
-          sure={34}
-          ariaLabel="Kulüp slogan şeridi"
-          className="text-[11px] sm:text-xs font-black uppercase tracking-[0.3em] text-amber-200/80"
-        />
-      </div>
-
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 pt-12 sm:pt-16 pb-8 space-y-10 sm:space-y-12">
         <Image
           src="/logo-square.png"
@@ -93,39 +73,11 @@ export function ClubFooter() {
           className="pointer-events-none absolute -right-8 -bottom-10 w-56 sm:w-72 h-auto opacity-[0.06] select-none rotate-[-6deg]"
         />
 
-        {/* Editoryal büyük logotip + azıcık daha yukarı alınmış gri konturlu alt katman */}
+        {/* Editoryal büyük logotip — tek düz beyaz katman */}
         <div className="relative overflow-hidden">
-          <div className="relative grid">
-            <div
-              aria-hidden="true"
-              className="col-start-1 row-start-1 k-buyukyazi leading-none whitespace-nowrap text-[clamp(2.25rem,9.5vw,8.5rem)] text-transparent select-none"
-              style={{
-                WebkitTextStroke: "1px rgba(255,255,255,0.32)",
-              }}
-            >
-              İKBAL SPOR
-            </div>
-            <div
-              aria-hidden="true"
-              className="col-start-1 row-start-1 k-buyukyazi leading-none whitespace-nowrap text-[clamp(2.25rem,9.5vw,8.5rem)] select-none"
-              style={{
-                background:
-                  "linear-gradient(100deg, #ffffff 30%, rgba(251,191,36,0.9) 55%, rgba(255,255,255,0.06) 80%)",
-                WebkitBackgroundClip: "text",
-                backgroundClip: "text",
-                color: "transparent",
-              }}
-            >
-              İKBAL SPOR
-            </div>
-          </div>
-
           <div
             aria-hidden="true"
-            className="pointer-events-none -mt-[0.68em] k-buyukyazi leading-none whitespace-nowrap text-[clamp(2.25rem,9.5vw,8.5rem)] text-transparent select-none"
-            style={{
-              WebkitTextStroke: "1px rgba(148, 163, 184, 0.55)",
-            }}
+            className="k-buyukyazi leading-none whitespace-nowrap text-[clamp(2.25rem,9.5vw,8.5rem)] text-white select-none"
           >
             İKBAL SPOR
           </div>
@@ -142,13 +94,13 @@ export function ClubFooter() {
                 width={44}
                 height={44}
                 sizes="44px"
-                className="w-11 h-11 rounded-xl bg-white p-1 object-contain border border-amber-300/40 shadow-lg"
+                className="w-11 h-11 rounded-xl bg-white p-1 object-contain border border-white/25 shadow-lg"
               />
               <div>
                 <div className="font-black text-sm tracking-tight text-white">
                   Çorum İkbal Spor Kulübü
                 </div>
-                <div className="text-[11px] font-bold text-amber-200">
+                <div className="text-[11px] font-bold text-white/60">
                   Resmi Dijital Kulüp Portalı
                 </div>
               </div>
@@ -180,23 +132,20 @@ export function ClubFooter() {
             </span>
           </div>
 
-          <motion.button
+          <button
             type="button"
             onClick={enUsteCik}
             aria-label="Sayfanın en üstüne dön"
-            whileHover={azaltilmis ? undefined : { y: -3 }}
-            whileTap={azaltilmis ? undefined : { scale: 0.92 }}
-            transition={SPRING.yay}
             className="group inline-flex items-center gap-2.5 px-4 py-2 rounded-full border border-white/25 bg-white/10 hover:bg-white/20 text-[11px] font-black uppercase tracking-wider text-white cursor-pointer transition-colors"
           >
             En Üste
             <span
               aria-hidden="true"
-              className="inline-flex w-5 h-5 items-center justify-center rounded-full bg-amber-300 text-slate-950 text-[11px] font-black transition-transform duration-300 group-hover:-translate-y-0.5"
+              className="text-sm font-black leading-none transition-transform duration-300 group-hover:-translate-y-0.5"
             >
               ↑
             </span>
-          </motion.button>
+          </button>
         </div>
       </div>
     </footer>

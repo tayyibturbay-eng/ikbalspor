@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AnimatePresence,
   motion,
-  useMotionValue,
   useReducedMotion,
   useScroll,
   useTransform,
@@ -44,29 +43,12 @@ export default function MediaView({
   const [loading, setLoading] = useState<boolean>(!initial);
   const azaltilmis = useReducedMotion();
 
+  // KARAR (17.12): sütunlar scroll'da yumuşakça zıt yönde salınır — kullanıcı
+  // bunu sevdi. Fare takipli YATAY parallax ise bilinçli kaldırıldı
+  // ("fotoğraflar sağa sola kayıyor" şikâyeti) ve geri eklenmemeli.
   const { scrollY } = useScroll();
-
-  // Fare sağa götürülünce sağa, sola götürülünce sola gider
-  const pointerNorm = useMotionValue(0);
-  const horizontalX = useTransform(pointerNorm, [-1, 1], [-52, 52]);
-
-  // Sütunlar scroll yaptıkça zıt yönde hareket eder gibi davranır
-  const colEvenScrollY = useTransform(scrollY, [0, 1000], [42, -42]);
-  const colOddScrollY = useTransform(scrollY, [0, 1000], [-42, 42]);
-
-  const handlePointerMove = useCallback(
-    (e: React.MouseEvent<HTMLElement>) => {
-      if (azaltilmis) return;
-      const w = window.innerWidth || 1;
-      const norm = (e.clientX / w) * 2 - 1;
-      pointerNorm.set(Math.min(1, Math.max(-1, norm)));
-    },
-    [azaltilmis, pointerNorm]
-  );
-
-  const handlePointerLeave = useCallback(() => {
-    pointerNorm.set(0);
-  }, [pointerNorm]);
+  const colEvenScrollY = useTransform(scrollY, [0, 1400], [26, -26]);
+  const colOddScrollY = useTransform(scrollY, [0, 1400], [-26, 26]);
 
   useEffect(() => {
     if (!selectedMedia) return;
@@ -175,11 +157,7 @@ export default function MediaView({
   }, [filteredItems]);
 
   return (
-    <div
-      onMouseMove={handlePointerMove}
-      onMouseLeave={handlePointerLeave}
-      className="min-h-screen text-[var(--text-primary)] overflow-x-clip pb-16 space-y-6"
-    >
+    <div className="min-h-screen text-[var(--text-primary)] overflow-x-clip pb-16 space-y-6">
       <SayfaBasligi
         rozet="Çorum İkbal Spor Kulübü • Medya Akışı"
         baslik="Kulüp Medya Arşivi"
@@ -220,10 +198,7 @@ export default function MediaView({
             Henüz paylaşılmış medya görseli bulunmuyor.
           </div>
         ) : (
-          <motion.div
-            style={azaltilmis ? undefined : { x: horizontalX }}
-            className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start will-change-transform"
-          >
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
             {columns.map((colItems, colIndex) => {
               const colScrollY =
                 colIndex === 1 ? colOddScrollY : colEvenScrollY;
@@ -247,7 +222,7 @@ export default function MediaView({
                         width={800}
                         height={600}
                         sizes="(min-width: 1024px) 33vw, (min-width: 768px) 33vw, 100vw"
-                        className={`w-full block object-cover transition-transform duration-300 group-hover:scale-[1.02] ${
+                        className={`w-full block object-cover transition-transform duration-300 group-hover:scale-[1.015] ${
                           idx % 2 === 1 ? "min-h-[300px]" : "min-h-[240px]"
                         }`}
                       />
@@ -270,7 +245,7 @@ export default function MediaView({
                 </motion.div>
               );
             })}
-          </motion.div>
+          </div>
         )}
       </div>
 
@@ -293,7 +268,7 @@ export default function MediaView({
               animate={{ opacity: 1, scale: 1 }}
               exit={azaltilmis ? undefined : { opacity: 0, scale: 0.96 }}
               transition={SPRING.keskin}
-              className="max-w-5xl w-full bg-[var(--bg-surface)] text-[var(--text-primary)] overflow-hidden shadow-2xl"
+              className="max-w-5xl w-full bg-[var(--bg-surface)] text-[var(--text-primary)] overflow-hidden shadow-2xl rounded-2xl"
             >
               <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-[var(--border-subtle)]">
                 <div className="min-w-0">
@@ -310,7 +285,7 @@ export default function MediaView({
                   onClick={() => setSelectedMedia(null)}
                   className="px-3 py-1 bg-[var(--brand-red)] text-white text-xs font-extrabold cursor-pointer shrink-0"
                 >
-                  Kapat ✕
+                  Kapat ×
                 </button>
               </div>
               <div className="bg-black flex items-center justify-center p-2 sm:p-4 max-h-[82vh]">

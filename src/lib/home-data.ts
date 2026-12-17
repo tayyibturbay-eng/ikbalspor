@@ -62,10 +62,17 @@ export function formatDateOnlyTR(raw?: string | null): string {
   if (!raw) return "";
   const dt = new Date(raw);
   if (!Number.isNaN(dt.getTime())) {
-    const d = String(dt.getDate()).padStart(2, "0");
-    const m = String(dt.getMonth() + 1).padStart(2, "0");
-    const y = dt.getFullYear();
-    return `${d}.${m}.${y}`;
+    // Günü Türkiye saatine göre bas: sunucu UTC'de yarıngece bölgesindeki
+    // created_at dünü bugüne kaydırabiliyordu (hydration mismatch, 17.12 #3).
+    const parts = new Intl.DateTimeFormat("tr-TR", {
+      timeZone: "Europe/Istanbul",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    }).formatToParts(dt);
+    const get = (t: Intl.DateTimeFormatPartTypes) =>
+      parts.find((p) => p.type === t)?.value ?? "";
+    return `${get("day")}.${get("month")}.${get("year")}`;
   }
   const dateOnly = raw.slice(0, 10);
   const parts = dateOnly.split("-");

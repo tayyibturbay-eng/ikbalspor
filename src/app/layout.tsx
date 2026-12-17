@@ -11,9 +11,9 @@ const jakartaSans = Plus_Jakarta_Sans({
 
 const SITE_URL = "https://www.ikbalspor.com";
 const LOGO_URL = `${SITE_URL}/logo-square.png`;
-const SITE_TITLE = "Çorum İkbal Spor Kulübü • Resmi Dijital Kulüp Portalı";
+const SITE_TITLE = "Çorum İkbal Spor Kulübü • Fikstür, Kadro ve Duyurular";
 const SITE_DESCRIPTION =
-  "Altyapıdan amatöre Çorum İkbal Spor Kulübü fikstür, kadro, duyuru ve medya platformu.";
+  "Fikstür, puan durumu, kadro, duyurular ve medya arşivi — Çorum İkbal Spor Kulübü.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -70,7 +70,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="tr" className={jakartaSans.variable}>
+    // suppressHydrationWarning: (genel) layout'taki erken tema script'i
+    // hydration'dan önce html'e class/attribute yazıyor — bilinen, kasıtlı fark.
+    <html lang="tr" className={jakartaSans.variable} suppressHydrationWarning>
       <body className="font-sans antialiased bg-[var(--bg-canvas)] text-[var(--text-primary)] selection:bg-[var(--brand-red)] selection:text-white">
         <script
           type="application/ld+json"

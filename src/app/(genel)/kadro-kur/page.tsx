@@ -77,7 +77,7 @@ const LINE_META: Record<
   Defans: {
     short: "DF",
     dot: "bg-slate-100",
-    saha: "bg-white/95 text-[#0b2545] border-white",
+    saha: "bg-white/95 text-[#02274c] border-white",
     havuz: "bg-[var(--brand-navy)] text-white",
   },
   "Orta Saha": {

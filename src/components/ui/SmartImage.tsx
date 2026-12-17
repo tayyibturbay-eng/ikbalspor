@@ -50,7 +50,18 @@ export default function SmartImage({
 }: SmartImageProps) {
   if (!isOptimizableImageSrc(src)) {
     // İzinli olmayan host / data: URI → optimize hattına sokma, ham bırak.
-    return <img src={src} alt={alt} width={width} height={height} loading={loading} {...rest} />;
+    // Ham <img> varsayılanı eager'dir; bilinçli lazy + async decode verilir.
+    return (
+      <img
+        src={src}
+        alt={alt}
+        width={width}
+        height={height}
+        loading={loading ?? "lazy"}
+        decoding="async"
+        {...rest}
+      />
+    );
   }
   return (
     <Image

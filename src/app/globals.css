@@ -4,7 +4,7 @@
 
 @theme {
   --text-koz: 0.6875rem;
-  --text-koz--letter-spacing: 0.16em;
+  --text-koz--letter-spacing: 0.02em;
   --text-baslik: clamp(1.55rem, 2.5vw, 2.3rem);
   --text-baslik--line-height: 1.14;
   --text-baslik--letter-spacing: -0.028em;
@@ -13,8 +13,8 @@
 :root {
   --font-sans: var(--font-club-sans), "Plus Jakarta Sans", -apple-system,
     BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --brand-navy: #0b2545;
-  --brand-red: #b91c1c;
+  --brand-navy: #02274c;
+  --brand-red: #a60514;
 }
 
 /* ------------------------------------------------------------------ */
@@ -26,7 +26,7 @@
 
   /* Marka derinlikleri */
   --brand-deep: #011830;
-  --brand-ink: #0b2545;
+  --brand-ink: #02274c;
   --brand-navy-hover: #13315c;
   --brand-navy-soft: rgba(11, 37, 69, 0.08);
   --brand-red-hover: #991b1b;
@@ -183,103 +183,31 @@ body {
 
 @keyframes k-parilti {
   0% {
-    background-position: 100% 50%;
+    transform: translateX(-100%);
   }
   100% {
-    background-position: 0% 50%;
+    transform: translateX(100%);
   }
 }
 
 @keyframes k-perde-acis {
   from {
-    transform: translateY(112%) rotate(1.2deg);
+    opacity: 0.001;
   }
   to {
-    transform: translateY(0) rotate(0deg);
-  }
-}
-
-@keyframes k-kayit-x {
-  from {
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    transform: translate3d(-50%, 0, 0);
-  }
-}
-
-@keyframes k-nefes {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) scale(1);
-    opacity: var(--nefes-min, 0.5);
-  }
-  50% {
-    transform: translate3d(0, -14px, 0) scale(1.06);
-    opacity: var(--nefes-maks, 0.9);
-  }
-}
-
-@keyframes k-suvar {
-  from {
-    transform: translateX(-130%) skewX(-18deg);
-  }
-  to {
-    transform: translateX(230%) skewX(-18deg);
-  }
-}
-
-@keyframes k-asagi-bakis {
-  0%,
-  100% {
-    transform: translateY(0);
-    opacity: 0.55;
-  }
-  50% {
-    transform: translateY(7px);
     opacity: 1;
-  }
-}
-
-@keyframes k-sarkac {
-  0%,
-  100% {
-    transform: rotate(-1.4deg);
-  }
-  50% {
-    transform: rotate(1.4deg);
-  }
-}
-
-@keyframes k-zemin-kayma {
-  from {
-    background-position:
-      0 0,
-      0 0;
-  }
-  to {
-    background-position:
-      220px 120px,
-      -160px 90px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .k-iskelet,
-  .k-perde > span,
-  .k-kayit-iz,
-  .k-nefes,
-  .k-bakis-cubugu,
-  .k-sarkac {
+  .k-iskelet::after,
+  .k-perde > span {
     animation: none !important;
   }
 
   .k-perde > span {
     transform: none !important;
-  }
-
-  .k-nefes {
-    opacity: 0.7;
   }
 }
 
@@ -288,7 +216,7 @@ body {
 /* ------------------------------------------------------------------ */
 
 @layer components {
-  /* — Sahne: katmanlı lacivert zemin (dekoratif gözler .k-nefes ile) — */
+  /* — Sahne: katmanlı lacivert zemin (grain + projektör çizgileri) — */
   .k-sahne {
     position: relative;
     isolation: isolate;
@@ -346,21 +274,14 @@ body {
     mask-image: linear-gradient(180deg, #000 0%, transparent 78%);
   }
 
-  /* Sahne üzerinde yavaş nefes alan ışık gözü (dekoratif span) */
-  .k-nefes {
-    animation: k-nefes var(--nefes-sure, 9s) ease-in-out infinite;
-    animation-delay: var(--nefes-gecikme, 0s);
-    will-change: transform, opacity;
-  }
-
-  /* — Koz: köşe etiketi / eyebrow — */
+  /* — Koz: köşe etiketi — kırmızı dikey şerit, düz okuma düzeni — */
   .k-koz {
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
-    font-weight: 800;
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: none;
     color: var(--text-muted);
     line-height: 1.4;
   }
@@ -368,14 +289,13 @@ body {
   .k-koz::before {
     content: "";
     /* 17.12 UX denetimi: Tailwind `block` yardımcıları .k-koz'un display'ini
-       ezdiğinde (inline-flex → block) nokta ::before'ı görünmez oluyordu —
-       ~17 başlık noktasız kalıyordu. Kendi display'ini sabitle. */
+       ezdiğinde (inline-flex → block) şerit ::before görünmez oluyordu —
+       ~17 başlıksız kalıyordu. Kendi display'ini sabitle. */
     display: inline-block;
-    width: 0.35em;
-    height: 0.35em;
-    border-radius: 999px;
-    background: currentColor;
-    opacity: 0.7;
+    width: 2px;
+    height: 10px;
+    border-radius: 1px;
+    background: var(--brand-red);
     flex: none;
   }
 
@@ -459,26 +379,6 @@ body {
       color 0.22s ease;
   }
 
-  /* Üzerinden kayan ışık huzmesi */
-  .k-buton::after {
-    content: "";
-    position: absolute;
-    top: -20%;
-    bottom: -20%;
-    left: 0;
-    width: 42%;
-    z-index: 0;
-    pointer-events: none;
-    background: linear-gradient(
-      100deg,
-      transparent,
-      var(--shine-edge),
-      transparent
-    );
-    opacity: 0;
-    transform: translateX(-130%) skewX(-18deg);
-  }
-
   .k-buton > * {
     position: relative;
     z-index: 1;
@@ -487,11 +387,6 @@ body {
   .k-buton:hover {
     transform: translateY(-2px);
     box-shadow: var(--lift-shadow);
-  }
-
-  .k-buton:hover::after {
-    opacity: 0.35;
-    animation: k-suvar 0.7s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .k-buton:active {
@@ -667,20 +562,30 @@ body {
     color: #fff;
   }
 
-  /* — İskelet: parıltılı yükleme — */
+  /* — İskelet: parıltılı yükleme — parlaklık transform ile kayar,
+     background-position boyamaz (boyama tetiklemez) — */
   .k-iskelet {
-    background: linear-gradient(
-      90deg,
-      var(--bg-subtle) 25%,
-      color-mix(in srgb, var(--border-strong) 55%, var(--bg-subtle)) 40%,
-      var(--bg-subtle) 60%
-    );
-    background-size: 400% 100%;
-    animation: k-parilti 1.5s ease-in-out infinite;
+    position: relative;
+    overflow: hidden;
+    background: var(--bg-subtle);
     border-radius: 0.75rem;
   }
 
-  /* — Perde: satır maskeli başlık açılışı (saf CSS) — */
+  .k-iskelet::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in srgb, var(--border-strong) 55%, var(--bg-subtle)),
+      transparent
+    );
+    animation: k-parilti 1.5s ease-in-out infinite;
+    will-change: transform;
+  }
+
+  /* — Perde: başlık açılışı — hızlı soluk alma (LCP'yi bekletmez) — */
   .k-perde {
     display: block;
     overflow: hidden;
@@ -690,47 +595,7 @@ body {
 
   .k-perde > span {
     display: block;
-    transform: translateY(112%);
-    animation: k-perde-acis 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-    animation-delay: var(--perde-gecikme, 0s);
-    will-change: transform;
-  }
-
-  /* — Kayıt bandı: sonsuz fuar şeridi, üzerine gelinir durur — */
-  .k-kayit {
-    position: relative;
-    overflow: hidden;
-    -webkit-mask-image: linear-gradient(
-      90deg,
-      transparent,
-      #000 6%,
-      #000 94%,
-      transparent
-    );
-    mask-image: linear-gradient(
-      90deg,
-      transparent,
-      #000 6%,
-      #000 94%,
-      transparent
-    );
-  }
-
-  .k-kayit-iz {
-    display: flex;
-    width: max-content;
-    align-items: center;
-    gap: var(--kayit-bosluk, 3.5rem);
-    /* Sonda bir boşluk kadar ped: -50% translate tam bir grubu
-       kaydırır ve döngü dikişsiz olur. */
-    padding-inline-end: var(--kayit-bosluk, 3.5rem);
-    animation: k-kayit-x var(--kayit-sure, 42s) linear infinite;
-    will-change: transform;
-  }
-
-  .k-kayit:hover .k-kayit-iz,
-  .k-kayit:focus-within .k-kayit-iz {
-    animation-play-state: paused;
+    animation: k-perde-acis 0.25s ease-out both;
   }
 
   /* — Kılçık: tablo / satır listesi satırı — */
@@ -744,7 +609,7 @@ body {
     border-bottom: 1px solid var(--border-subtle);
     transition:
       background-color 0.25s ease,
-      padding-left 0.25s ease;
+      transform 0.25s ease;
   }
 
   .k-kilcik::before {
@@ -770,7 +635,7 @@ body {
   }
 
   .k-kilcik:hover {
-    padding-left: 1.25rem;
+    transform: translateX(0.25rem);
   }
 
   /* — Kılçık sıra numarası — */
@@ -796,16 +661,6 @@ body {
       var(--border-strong),
       transparent
     );
-  }
-
-  /* — Sale: scroll ipucu oku — */
-  .k-bakis-cubugu {
-    animation: k-asagi-bakis 1.8s ease-in-out infinite;
-  }
-
-  .k-sarkac {
-    animation: k-sarkac 6s ease-in-out infinite;
-    transform-origin: 50% 12%;
   }
 
   /* — Büyük yazi: poster / wordmark ölçeği — */

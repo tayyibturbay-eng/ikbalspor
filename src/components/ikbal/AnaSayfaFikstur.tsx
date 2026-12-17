@@ -117,14 +117,22 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
   const [mode, setMode] = useState<"fixtures" | "results">("fixtures");
   const azaltilmis = useReducedMotion();
 
+  // Saat İSTANBUL'a sabit: sunucu UTC'de, ziyaretçi UTC+3'te üretirse SSR ile
+  // client ilk render farklı "yaklaşan maç" listesi basardı (hydration mismatch,
+  // 17.12 denetimi #3). Intl ile iki taraf da aynı anahtarı üretir.
   const nowKey = useMemo(() => {
-    const now = new Date();
-    const yyyy = now.getFullYear();
-    const mm = String(now.getMonth() + 1).padStart(2, "0");
-    const dd = String(now.getDate()).padStart(2, "0");
-    const hh = String(now.getHours()).padStart(2, "0");
-    const min = String(now.getMinutes()).padStart(2, "0");
-    return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
+    const parts = new Intl.DateTimeFormat("tr-TR", {
+      timeZone: "Europe/Istanbul",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(new Date());
+    const get = (t: Intl.DateTimeFormatPartTypes) =>
+      parts.find((p) => p.type === t)?.value ?? "00";
+    return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
   }, []);
 
   // Ana sayfa fikstür/sonuç vitrini YALNIZ kulübümüzün maçlarını gösterir;

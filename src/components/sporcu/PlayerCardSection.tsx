@@ -599,7 +599,7 @@ export function PlayerCardSection({
         );
         ctx.restore();
       } catch {
-        ctx.fillStyle = "#b91c1c";
+        ctx.fillStyle = "#a60514";
         ctx.beginPath();
         ctx.arc(centerX, avatarY, avatarR, 0, Math.PI * 2);
         ctx.fill();
@@ -614,7 +614,7 @@ export function PlayerCardSection({
         ctx.textAlign = "left";
       }
     } else {
-      ctx.fillStyle = "#b91c1c";
+      ctx.fillStyle = "#a60514";
       ctx.beginPath();
       ctx.arc(centerX, avatarY, avatarR, 0, Math.PI * 2);
       ctx.fill();

@@ -30,7 +30,8 @@ export function sekmeGecis(yon: number): Variants {
 }
 
 export const VITRIN: Variants = {
-  gizli: { opacity: 0, y: 20 },
+  // JS çalışmazsa içerik görünmez kalmasın: gizli durum tam opak değil
+  gizli: { opacity: 0.7, y: 20 },
   acik: {
     opacity: 1,
     y: 0,

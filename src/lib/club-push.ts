@@ -364,7 +364,7 @@ export async function kulupPushGonder(
     // çizilir; fotoğraf/JPEG ikon göndermek yapısal olarak çalışmaz ve cihazda
     // boş kare üretir. Uygulamanın kendi notification_icon'ı zaten marka
     // logosudur; per-message ikon override'ı bilinçli olarak kaldırıldı.
-    color: "#b91c1c",
+    color: "#a60514",
     data: {
       type: "club_message",
       sound: soundKey,

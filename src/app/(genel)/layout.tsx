@@ -3,7 +3,6 @@ import { Anton } from "next/font/google";
 import { Navbar } from "@/components/ikbal/Navbar";
 import { ClubFooter } from "@/components/ikbal/ClubFooter";
 import { KulupGenelKapsayici } from "@/components/ikbal/KulupGenelKapsayici";
-import { KaydirmaCubugu } from "@/components/ikbal/Motion";
 
 const anton = Anton({
   weight: "400",
@@ -33,7 +32,6 @@ export default function GenelLayout({
       >
         İçeriğe geç
       </a>
-      <KaydirmaCubugu />
       <Navbar />
       <main id="icerik" className="w-full flex-1">
         <KulupGenelKapsayici>{children}</KulupGenelKapsayici>

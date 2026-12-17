@@ -65,12 +65,12 @@ export default function HesapSilmePage() {
       <SayfaBasligi
         rozet="Veri & Hesap Talepleri"
         baslik="Hesap Silme Talebi"
-        aciklama="Kulüp platformundaki erişim kaydınızın ve ilişkili kişisel verilerinizin silinmesi için talep oluşturun."
+        aciklama="Sitedeki erişim kaydınızın ve ilişkili kişisel verilerinizin silinmesi için talep oluşturun."
       />
 
       <section className="k-artik p-6 sm:p-8 space-y-5 max-w-2xl mx-auto">
         <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
-          Kulüp platformundaki sporcu/veli erişim kaydınızın ve ilişkili
+          Sitedeki sporcu/veli erişim kaydınızın ve ilişkili
           kişisel verilerinizin silinmesini talep etmek için aşağıdaki formu
           doldurabilirsiniz.
         </p>

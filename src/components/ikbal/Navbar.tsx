@@ -1,16 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  AnimatePresence,
-  motion,
-  useReducedMotion,
-  type Variants,
-} from "framer-motion";
 import { ThemeSwitch } from "@/components/ikbal/ThemeSwitch";
-import { EASE, SPRING } from "@/lib/motion";
 
 const THEME_STORAGE_KEY = "ikbalspor_theme";
 
@@ -35,23 +29,9 @@ const MAIN_NAV_ITEMS = [
   { href: "/iletisim", label: "İletişim" },
 ] as const;
 
-const MOBIL_KAP: Variants = {
-  kapali: {},
-  acik: { transition: { staggerChildren: 0.045, delayChildren: 0.04 } },
-};
-
-const MOBIL_SATIR: Variants = {
-  kapali: { opacity: 0, y: -8 },
-  acik: {
-    opacity: 1,
-    y: 0,
-    transition: { duration: 0.3, ease: EASE.posta },
-  },
-};
-
 function ChevronDownIcon({ open }: { open: boolean }) {
   return (
-    <motion.svg
+    <svg
       width="14"
       height="14"
       viewBox="0 0 20 20"
@@ -61,18 +41,17 @@ function ChevronDownIcon({ open }: { open: boolean }) {
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
-      animate={{ rotate: open ? 180 : 0 }}
-      transition={SPRING.keskin}
-      className="w-3.5 h-3.5 shrink-0"
+      className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
+        open ? "rotate-180" : ""
+      }`}
     >
       <path d="M5 7.5L10 12.5L15 7.5" />
-    </motion.svg>
+    </svg>
   );
 }
 
 export function Navbar() {
   const pathname = usePathname();
-  const azaltilmis = useReducedMotion();
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const [clubMenuOpen, setClubMenuOpen] = useState(false);
@@ -80,7 +59,6 @@ export function Navbar() {
   const [mobileClubOpen, setMobileClubOpen] = useState(false);
   const [playerLoggedIn, setPlayerLoggedIn] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">("light");
-  const [logoSrc, setLogoSrc] = useState("/logo.png");
   const [kucuk, setKucuk] = useState(false);
 
   useEffect(() => {
@@ -183,7 +161,7 @@ export function Navbar() {
       {/* Üst kılcal: yalnızca kaydırınca belirir */}
       <span
         aria-hidden="true"
-        className={`absolute inset-x-0 bottom-0.5 h-px bg-gradient-to-r from-transparent via-amber-200/70 to-transparent transition-opacity duration-500 ${
+        className={`absolute inset-x-0 bottom-0.5 h-px bg-gradient-to-r from-transparent via-white/50 to-transparent transition-opacity duration-500 ${
           kucuk ? "opacity-100" : "opacity-0"
         }`}
       />
@@ -206,26 +184,23 @@ export function Navbar() {
           }}
           className="group flex items-center gap-2.5 shrink min-w-0"
         >
-          <motion.img
-            whileHover={azaltilmis ? undefined : { scale: 1.06, rotate: -2 }}
-            transition={SPRING.keskin}
-            src={logoSrc}
+          <Image
+            src="/logo-square.png"
             alt="Çorum İkbal Spor Kulübü Logosu"
-            decoding="sync"
-            loading="eager"
-            onError={() => {
-              if (logoSrc !== "/logo-square.png") setLogoSrc("/logo-square.png");
-            }}
-            className={`object-contain bg-white p-0.5 border border-amber-300/40 shrink-0 shadow-2xs rounded-xl transition-[width,height] duration-300 ${
-              kucuk ? "w-9 h-9 sm:w-9 sm:h-9" : "w-9 h-9 sm:w-10 sm:h-10"
+            width={40}
+            height={40}
+            sizes="(min-width: 640px) 40px, 36px"
+            priority
+            className={`object-contain bg-white p-0.5 border border-white/25 shrink-0 shadow-2xs rounded-xl transition-transform duration-200 group-hover:scale-[1.06] group-hover:-rotate-2 ${
+              kucuk ? "w-9 h-9" : "w-9 h-9 sm:w-10 sm:h-10"
             }`}
           />
           <div className="leading-tight min-w-0">
-            <div className="text-xs sm:text-sm font-black tracking-tight truncate group-hover:text-amber-200 transition-colors">
+            <div className="text-xs sm:text-sm font-black tracking-tight truncate">
               ÇORUM İKBAL SPOR
             </div>
             <div
-              className={`hidden sm:block text-[10px] font-bold text-amber-200 tracking-wider uppercase whitespace-nowrap transition-opacity duration-300 ${
+              className={`hidden sm:block text-[10px] font-bold text-white/60 tracking-wider uppercase whitespace-nowrap transition-opacity duration-300 ${
                 kucuk ? "opacity-0" : "opacity-100"
               }`}
             >
@@ -246,58 +221,44 @@ export function Navbar() {
               aria-label="Kulüp Menüsü"
               aria-expanded={clubMenuOpen}
               onClick={() => setClubMenuOpen((prev) => !prev)}
-              className={`relative inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap cursor-pointer select-none ${
-                clubMenuOpen && !isClubRouteActive
-                  ? "bg-white/10 text-amber-200"
-                  : "text-slate-100 hover:bg-white/10 hover:text-amber-200"
-              } transition-colors`}
+              className={`relative inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap cursor-pointer select-none transition-colors ${
+                isClubRouteActive
+                  ? "bg-[var(--brand-red)] text-white"
+                  : clubMenuOpen
+                    ? "bg-white/10 text-white"
+                    : "text-slate-100 hover:bg-white/10 hover:text-white"
+              }`}
             >
-              {isClubRouteActive && (
-                <motion.span
-                  layoutId="nav-pil"
-                  transition={SPRING.yumusak}
-                  aria-hidden="true"
-                  className="absolute inset-0 -z-10 rounded-xl bg-[var(--brand-red)] border border-amber-300/40"
-                />
-              )}
               <span>Kulüp</span>
               <ChevronDownIcon open={clubMenuOpen} />
             </button>
 
-            <AnimatePresence>
-              {clubMenuOpen && (
-                <motion.div
-                  initial={azaltilmis ? false : { opacity: 0, y: 8, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={azaltilmis ? undefined : { opacity: 0, y: 6, scale: 0.98 }}
-                  transition={SPRING.yumusak}
-                  className="absolute left-0 pt-2 w-60 z-50"
-                >
-                  <div className="rounded-2xl k-cam !bg-[#0b2545]/95 border-2 border-[var(--brand-red)] shadow-2xl p-2 space-y-1">
-                    {CLUB_DROPDOWN_ITEMS.map((item) => (
-                      <Link
-                        key={item.label}
-                        href={item.href}
-                        onClick={() => setClubMenuOpen(false)}
-                        className="group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-white border-l-2 border-transparent hover:border-amber-300 hover:bg-[var(--brand-red)] transition-colors"
-                      >
-                        <div className="transition-transform duration-200 group-hover:translate-x-1.5">
-                          <div className="text-sm font-extrabold text-white group-hover:text-amber-100">
-                            {item.label}
-                          </div>
-                          <div className="text-[11px] text-slate-200/80 group-hover:text-white">
-                            {item.hint}
-                          </div>
+            {clubMenuOpen && (
+              <div className="absolute left-0 pt-2 w-60 z-50">
+                <div className="rounded-2xl k-cam !bg-[#02274c]/95 border-2 border-[var(--brand-red)] shadow-2xl p-2 space-y-1">
+                  {CLUB_DROPDOWN_ITEMS.map((item) => (
+                    <Link
+                      key={item.label}
+                      href={item.href}
+                      onClick={() => setClubMenuOpen(false)}
+                      className="group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-white border-l-2 border-transparent hover:border-white/70 hover:bg-[var(--brand-red)] transition-colors"
+                    >
+                      <div className="transition-transform duration-200 group-hover:translate-x-1.5">
+                        <div className="text-sm font-extrabold text-white">
+                          {item.label}
                         </div>
-                        <span className="text-xs font-black text-amber-300 opacity-80 transition-transform duration-200 group-hover:translate-x-1 group-hover:opacity-100">
-                          →
-                        </span>
-                      </Link>
-                    ))}
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+                        <div className="text-[11px] text-slate-200/80 group-hover:text-white">
+                          {item.hint}
+                        </div>
+                      </div>
+                      <span className="text-xs font-black text-white/75 opacity-80 transition-transform duration-200 group-hover:translate-x-1 group-hover:opacity-100">
+                        →
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {MAIN_NAV_ITEMS.map((item) => {
@@ -309,18 +270,10 @@ export function Navbar() {
                 aria-current={active ? "page" : undefined}
                 className={`relative px-3.5 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap transition-colors ${
                   active
-                    ? "text-amber-100"
-                    : "text-slate-100 hover:bg-white/10 hover:text-amber-200"
+                    ? "bg-[var(--brand-red)] text-white"
+                    : "text-slate-100 hover:bg-white/10 hover:text-white"
                 }`}
               >
-                {active && (
-                  <motion.span
-                    layoutId="nav-pil"
-                    transition={SPRING.yumusak}
-                    aria-hidden="true"
-                    className="absolute inset-0 -z-10 rounded-xl bg-[var(--brand-red)] border border-amber-300/40"
-                  />
-                )}
                 {item.label}
               </Link>
             );
@@ -358,104 +311,93 @@ export function Navbar() {
         </div>
       </div>
 
-      <AnimatePresence initial={false}>
-        {mobileMenuOpen && (
-          <motion.div
-            initial={azaltilmis ? false : { opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={azaltilmis ? undefined : { opacity: 0, height: 0 }}
-            transition={{ duration: 0.28, ease: EASE.yumusak }}
-            className="md:hidden overflow-hidden border-b border-[var(--brand-red)]"
-          >
-            <motion.div
-              variants={MOBIL_KAP}
-              initial={azaltilmis ? false : "kapali"}
-              animate="acik"
-              className="px-3 sm:px-4 py-3 space-y-2 bg-[var(--brand-navy)]/95 backdrop-blur-xl"
-            >
-              <motion.div variants={MOBIL_SATIR}>
-                <button
-                  type="button"
-                  onClick={() => setMobileClubOpen((prev) => !prev)}
-                  aria-expanded={mobileClubOpen}
-                  className="w-full min-h-[40px] px-3.5 py-2 rounded-xl bg-white/10 text-xs font-extrabold text-white flex items-center justify-between cursor-pointer"
-                >
-                  <span>Kulüp</span>
-                  <ChevronDownIcon open={mobileClubOpen} />
-                </button>
-                <AnimatePresence initial={false}>
-                  {mobileClubOpen && (
-                    <motion.div
-                      initial={azaltilmis ? false : { opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: "auto" }}
-                      exit={azaltilmis ? undefined : { opacity: 0, height: 0 }}
-                      className="overflow-hidden pl-2 pt-1 space-y-1"
-                    >
-                      {CLUB_DROPDOWN_ITEMS.map((item) => (
-                        <Link
-                          key={item.label}
-                          href={item.href}
-                          onClick={() => setMobileMenuOpen(false)}
-                          className="group flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-extrabold text-white hover:bg-[var(--brand-red)] transition-colors"
-                        >
-                          <span className="transition-transform duration-200 group-hover:translate-x-1.5">
-                            {item.label}
-                          </span>
-                          <span className="text-amber-300">→</span>
-                        </Link>
-                      ))}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </motion.div>
-
-              <motion.div
-                variants={MOBIL_SATIR}
-                className="pt-1 border-t border-white/15 grid grid-cols-2 gap-1.5"
+      {/* Mobil menü: grid-rows hilesiyle saf CSS aç/kapa (framer yok) */}
+      <div
+        aria-hidden={!mobileMenuOpen || undefined}
+        className={`md:hidden grid transition-[grid-template-rows,visibility] duration-300 ease-out ${
+          mobileMenuOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr] invisible"
+        }`}
+      >
+        <div className="overflow-hidden">
+          <div className="px-3 sm:px-4 py-3 space-y-2 bg-[var(--brand-navy)]/95 backdrop-blur-xl border-b border-[var(--brand-red)]">
+            <div>
+              <button
+                type="button"
+                onClick={() => setMobileClubOpen((prev) => !prev)}
+                aria-expanded={mobileClubOpen}
+                className="w-full min-h-[40px] px-3.5 py-2 rounded-xl bg-white/10 text-xs font-extrabold text-white flex items-center justify-between cursor-pointer"
               >
-                {MAIN_NAV_ITEMS.map((item) => {
-                  const active = pathname?.startsWith(item.href);
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      onClick={() => setMobileMenuOpen(false)}
-                      aria-current={active ? "page" : undefined}
-                      className={`relative min-h-[40px] flex items-center justify-center px-3 py-2 rounded-xl text-xs font-extrabold transition ${
-                        active
-                          ? "bg-[var(--brand-red)] text-amber-100"
-                          : "bg-white/10 text-slate-100 hover:bg-white/15"
-                      }`}
-                    >
-                      {item.label}
-                    </Link>
-                  );
-                })}
-              </motion.div>
-
-              <motion.div
-                variants={MOBIL_SATIR}
-                className="pt-2 border-t border-white/15 grid grid-cols-2 gap-2"
+                <span>Kulüp</span>
+                <ChevronDownIcon open={mobileClubOpen} />
+              </button>
+              <div
+                aria-hidden={!mobileClubOpen || undefined}
+                className={`grid transition-[grid-template-rows,visibility] duration-300 ease-out ${
+                  mobileClubOpen
+                    ? "grid-rows-[1fr]"
+                    : "grid-rows-[0fr] invisible"
+                }`}
               >
-                <Link
-                  href="/admin"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="min-h-[42px] flex items-center justify-center py-2.5 px-3 rounded-xl bg-white/12 border border-white/20 text-white text-center text-xs font-extrabold"
-                >
-                  Yönetim Paneli
-                </Link>
-                <Link
-                  href="/sporcu"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="min-h-[42px] flex items-center justify-center py-2.5 px-3 rounded-xl bg-amber-400 text-slate-950 text-center text-xs font-black"
-                >
-                  {playerLoggedIn ? "Sporcu Paneli" : "Sporcu Girişi"}
-                </Link>
-              </motion.div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+                <div className="overflow-hidden">
+                  <div className="pl-2 pt-1 space-y-1">
+                    {CLUB_DROPDOWN_ITEMS.map((item) => (
+                      <Link
+                        key={item.label}
+                        href={item.href}
+                        onClick={() => setMobileMenuOpen(false)}
+                        className="group flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-extrabold text-white hover:bg-[var(--brand-red)] transition-colors"
+                      >
+                        <span className="transition-transform duration-200 group-hover:translate-x-1.5">
+                          {item.label}
+                        </span>
+                        <span className="text-white/75">→</span>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="pt-1 border-t border-white/15 grid grid-cols-2 gap-1.5">
+              {MAIN_NAV_ITEMS.map((item) => {
+                const active = pathname?.startsWith(item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    aria-current={active ? "page" : undefined}
+                    className={`relative min-h-[40px] flex items-center justify-center px-3 py-2 rounded-xl text-xs font-extrabold transition ${
+                      active
+                        ? "bg-[var(--brand-red)] text-white"
+                        : "bg-white/10 text-slate-100 hover:bg-white/15"
+                    }`}
+                  >
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </div>
+
+            <div className="pt-2 border-t border-white/15 grid grid-cols-2 gap-2">
+              <Link
+                href="/admin"
+                onClick={() => setMobileMenuOpen(false)}
+                className="min-h-[42px] flex items-center justify-center py-2.5 px-3 rounded-xl bg-white/12 border border-white/20 text-white text-center text-xs font-extrabold"
+              >
+                Yönetim Paneli
+              </Link>
+              <Link
+                href="/sporcu"
+                onClick={() => setMobileMenuOpen(false)}
+                className="min-h-[42px] flex items-center justify-center py-2.5 px-3 rounded-xl bg-amber-400 text-slate-950 text-center text-xs font-black"
+              >
+                {playerLoggedIn ? "Sporcu Paneli" : "Sporcu Girişi"}
+              </Link>
+            </div>
+          </div>
+        </div>
+      </div>
     </header>
   );
 }

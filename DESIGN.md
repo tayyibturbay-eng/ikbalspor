@@ -5,7 +5,7 @@ Bu belge kalıcı görsel kararların evidir; koda geçirmeden önce buraya bak�
 
 ## 1. Renk — iki tema, tek iskelet
 
-Marka: lacivert `#0b2545`, kırmızı `#b91c1c`, kehribar `#fbbf24` / altın `#f59e0b`.
+Marka: lacivert `#02274c`, kırmızı `#a60514`, kehribar `#fbbf24` / altın `#f59e0b`.
 
 **Kural: tema rengi asla hardcoded hex değildir; semantik değişkendir.**
 

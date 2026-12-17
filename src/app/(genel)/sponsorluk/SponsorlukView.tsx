@@ -25,27 +25,22 @@ export interface SponsorRow {
 const BOS_KUTULAR = [
   {
     rol: "ANA SPONSOR",
-    ikon: "🏟️",
     ipucu: "Forma göğüs reklamı ve stat kimliği",
   },
   {
     rol: "FORMA SPONSORU",
-    ikon: "👕",
     ipucu: "Mağaza ve deplasman forma setleri",
   },
   {
     rol: "ANTRENMAN MALZEMELERİ",
-    ikon: "⚽",
     ipucu: "Top, yelek, koni ve antrenman ekipmanları",
   },
   {
     rol: "TESİS & LOJİSTİK DESTEK",
-    ikon: "🚌",
     ipucu: "Saha bakımı, deplasman ulaştırımı",
   },
   {
     rol: "GENÇ TAKIMLAR DESTEK PAKETİ",
-    ikon: "⭐",
     ipucu: "Minikler–U17 altyapı malzeme fonu",
   },
 ] as const;
@@ -139,9 +134,6 @@ function BosSponsorKutusu({
       <span className="k-koz text-[10px] block">{kutu.rol}</span>
 
       <div className="h-20 rounded-2xl border-2 border-dashed border-[var(--border-strong)] flex flex-col items-center justify-center gap-1 bg-[var(--bg-subtle)]">
-        <span className="text-2xl leading-none" aria-hidden="true">
-          {kutu.ikon}
-        </span>
         <span className="text-[10px] font-bold text-[var(--text-muted)]">
           Sponsor logosu buraya gelecek
         </span>
