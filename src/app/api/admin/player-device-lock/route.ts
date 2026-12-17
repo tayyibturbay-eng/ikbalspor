@@ -34,13 +34,15 @@ export async function POST(req: Request) {
   const yetki = await personeliDogrula(req);
   if (!yetki.ok) return reddet(yetki.durum, yetki.hata, "forbidden");
 
-  // Antrenör cihaz kilidi açamaz: her iki arayüzde de (web PlayersTab, mobil
-  // StaffPlayersScreen) düğme yalnız yöneticiye görünüyor. Bearer yolunda rol
-  // işareti olmayan STAFF_EMAILS hesapları mevcut modelde zaten tam personel
-  // (admin/record'dan players yazabiliyor) — onlar burada da geçer.
-  const rol = (yetki.rol || "").toLowerCase();
-  if (rol === "coach" || rol === "antrenor") {
-    return reddet(403, "Cihaz kilidini yalnızca kulüp yönetimi sıfırlayabilir.", "forbidden");
+  // 17.12 KULLANICI KARARI: panel personeli (kod+PIN çerezi — antrenör dahil)
+  // cihaz kilidini sıfırlayabilir; telefonunu değiştiren sporcuya yerinde
+  // yardım bunun için gerekiyor. A-4 korunuyor: bearer yolunda meta rolü
+  // AÇIKÇA coach/antrenör olan hesap yine reddedilir.
+  if (yetki.kaynak === "bearer") {
+    const rol = (yetki.rol || "").toLowerCase();
+    if (rol === "coach" || rol === "antrenor") {
+      return reddet(403, "Cihaz kilidi bearer antrenör hesaplarıyla sıfırlanamaz.", "forbidden");
+    }
   }
 
   const limit = sinirla(`cihaz-kilidi:${istemciIp(req)}`, 30, 10 * 60 * 1000);

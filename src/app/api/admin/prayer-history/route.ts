@@ -30,12 +30,14 @@ export async function POST(req: Request) {
   const yetki = await personeliDogrula(req);
   if (!yetki.ok) return reddet(yetki.durum, yetki.hata, "forbidden");
 
-  // Antrenör geçmişi temizleyemez: arayüzlerdeki düğme yalnız yöneticiye
-  // görünüyor; rol işareti olmayan STAFF_EMAILS hesapları mevcut modelde
-  // zaten tam personel (player-device-lock ile aynı kural).
-  const rol = (yetki.rol || "").toLowerCase();
-  if (rol === "coach" || rol === "antrenor") {
-    return reddet(403, "Geçmiş yoklamaları yalnızca kulüp yönetimi temizleyebilir.", "forbidden");
+  // 17.12 KULLANICI KARARI: panel personeli (kod+PIN çerezi — antrenör dahil)
+  // geçmiş yoklamaları temizleyebilir. A-4 korunuyor: bearer yolunda meta
+  // rolü AÇIKÇA coach/antrenör olan hesap yine reddedilir.
+  if (yetki.kaynak === "bearer") {
+    const rol = (yetki.rol || "").toLowerCase();
+    if (rol === "coach" || rol === "antrenor") {
+      return reddet(403, "Geçmiş yoklamaları bearer antrenör hesaplarıyla temizlenemez.", "forbidden");
+    }
   }
 
   const limit = sinirla(`yoklama-temizle:${istemciIp(req)}`, 5, 10 * 60 * 1000);
