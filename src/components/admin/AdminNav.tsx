@@ -356,7 +356,7 @@ function CorumfitYenile() {
 
   return (
     <div className="mt-5 border-t border-[var(--border-subtle)] pt-4">
-      <div className="k-koz px-1 pb-2 text-[9px]">Sistem</div>
+      <div className="k-koz px-1 pb-2 text-[10px]">Sistem</div>
       <motion.button
         whileTap={azaltilmis ? undefined : { scale: 0.98 }}
         type="button"
@@ -428,7 +428,7 @@ export function AdminNavSidebar({
       <div className="space-y-5">
         {gruplar.map((g) => (
           <div key={g.baslik}>
-            <div className="k-koz px-2 pb-2 text-[9px]">{g.baslik}</div>
+            <div className="k-koz px-2 pb-2 text-[10px]">{g.baslik}</div>
             <div className="space-y-1">
               {g.items.map((item) => {
                 const active = aktif === item.id;

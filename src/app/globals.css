@@ -367,6 +367,10 @@ body {
 
   .k-koz::before {
     content: "";
+    /* 17.12 UX denetimi: Tailwind `block` yardımcıları .k-koz'un display'ini
+       ezdiğinde (inline-flex → block) nokta ::before'ı görünmez oluyordu —
+       ~17 başlık noktasız kalıyordu. Kendi display'ini sabitle. */
+    display: inline-block;
     width: 0.35em;
     height: 0.35em;
     border-radius: 999px;

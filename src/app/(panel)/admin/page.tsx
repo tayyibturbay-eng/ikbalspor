@@ -285,6 +285,14 @@ function AdminPanel() {
 
   const [tab, setTabState] = useState<AdminTab>("oyuncular");
   const [feedback, setFeedback] = useState("");
+  // 17.12 UX denetimi: panel bildirimi ekranda SONSUZA dek kalıyordu (sekme
+  // değişimlerinde bile) — 6 sn sonra kendiliğinden silinir; hata mesajları
+  // artık kırmızı çizilir (eskiden her şey yeşil "başarılı" görünüyordu).
+  useEffect(() => {
+    if (!feedback) return;
+    const t = setTimeout(() => setFeedback(""), 6000);
+    return () => clearTimeout(t);
+  }, [feedback]);
   const azaltilmis = useReducedMotion();
   const [yon, setYon] = useState(1);
 
@@ -657,7 +665,7 @@ function AdminPanel() {
               içerik üstü ızgarada (mobil). */}
           <div className="k-sahne rounded-3xl text-white px-5 py-4 shadow-md border border-white/15 flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
-              <div className="k-koz text-[9px] text-white/70">
+              <div className="k-koz text-[10px] text-white/70">
                 Çorum İkbal Spor Kulübü
               </div>
               <h1 className="text-base sm:text-xl font-black truncate mt-1">
@@ -702,7 +710,7 @@ function AdminPanel() {
                 whileTap={azaltilmis ? undefined : { scale: 0.96 }}
                 type="button"
                 onClick={handleLogout}
-                className="bg-[var(--brand-red)] hover:bg-[var(--brand-red-hover)] text-white text-xs font-extrabold px-4 py-2 rounded-xl cursor-pointer transition"
+                className="bg-[var(--brand-red)] hover:bg-[var(--brand-red-hover)] text-white text-xs font-extrabold px-4 py-2 rounded-xl cursor-pointer transition border border-white/15"
               >
                 Çıkış Yap
               </motion.button>
@@ -852,7 +860,13 @@ function AdminPanel() {
                 exit={{ opacity: 0, y: -8 }}
                 role="status"
                 aria-live="polite"
-                className="p-3.5 rounded-2xl bg-[var(--status-success-bg)] border border-[var(--status-success-text)]/25 text-[var(--status-success-text)] text-sm font-bold flex justify-between items-center"
+                className={`p-3.5 rounded-2xl border text-sm font-bold flex justify-between items-center ${
+                  /(edilemedi|alınamadı|başarısız|gönderilemedi|yüklenemedi|geri alındı|düşmüş|yeniden giriş|hata)/i.test(
+                    feedback
+                  )
+                    ? "bg-[var(--status-danger-bg)] border-[var(--status-danger-text)]/25 text-[var(--status-danger-text)]"
+                    : "bg-[var(--status-success-bg)] border-[var(--status-success-text)]/25 text-[var(--status-success-text)]"
+                }`}
               >
                 <span>{feedback}</span>
                 <button

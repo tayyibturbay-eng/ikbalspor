@@ -712,14 +712,14 @@ export function PlayersTab({
       const pinGuncelSonuc = (pinGuncelData ?? {}) as { ok?: boolean; error?: string };
       if (pinGuncelError || !pinGuncelSonuc.ok) {
         onFeedback(
-          `${updatedRecord.full_name} bilgileri guncellendi ancak PIN guncellenemedi: ${
+          `${updatedRecord.full_name} bilgileri güncellendi ancak PIN güncellenemedi: ${
             pinGuncelSonuc.error ||
             (pinGuncelError as { message?: string } | null)?.message ||
             "bilinmeyen hata"
           }`
         );
       } else {
-        onFeedback(`${updatedRecord.full_name} bilgileri ve PIN guncellendi.`);
+        onFeedback(`${updatedRecord.full_name} bilgileri ve PIN güncellendi.`);
       }
     }
 
@@ -767,7 +767,7 @@ export function PlayersTab({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.25, ease: EASE.yumusak }}
-            className="k-artik p-4 bg-[var(--status-warning-bg)]/55 border-amber-400/50 text-xs sm:text-sm font-medium flex items-center gap-3"
+            className="k-artik p-4 bg-[var(--status-warning-bg)]/55 border-[var(--status-warning-text)]/35 text-xs sm:text-sm font-medium flex items-center gap-3"
           >
             <span className="k-etiket k-etiket--uyari shrink-0">
               {flaggedPlayersCount} Uyarı
@@ -1060,7 +1060,7 @@ export function PlayersTab({
                     <th className="p-3">Kategoriler</th>
                     <th className="p-3">Mevki / Forma</th>
                     <th className="p-3">Puan</th>
-                    {role === "admin" && <th className="p-3">ID / Şifre</th>}
+                    {role === "admin" && <th className="p-3">Oyuncu ID</th>}
                     {canManageCategories && <th className="p-3">İşlem</th>}
                   </tr>
                 </thead>
@@ -1114,7 +1114,7 @@ export function PlayersTab({
                                 updatePlayerSecondaryGroup(p, e.target.value)
                               }
                               aria-label={`${p.full_name} ikinci kategori`}
-                              className="border border-[var(--border-strong)] bg-[var(--bg-subtle)] rounded-xl px-2.5 py-1.5 text-[11px] font-bold text-[var(--text-primary)] min-h-[34px]"
+                              className="k-alan !w-auto !py-1.5 !px-2.5 !text-[11px] min-h-[36px]"
                             >
                               <option value="">+ 2. Kategori Yok</option>
                               {AGE_GROUPS.filter((g) => g !== p.age_group).map(
@@ -1132,7 +1132,7 @@ export function PlayersTab({
                                   onChange={(e) =>
                                     updateRepresentativeGroup(p, e.target.value)
                                   }
-                                  className="border border-[var(--border-strong)] bg-[var(--status-info-bg)]/40 rounded-xl px-2.5 py-1.5 text-[11px] font-bold text-[var(--text-primary)] min-h-[34px]"
+                                  className="k-alan !w-auto !bg-[var(--status-info-bg)]/40 !py-1.5 !px-2.5 !text-[11px] min-h-[36px]"
                                 >
                                   <option value="Tümü">Temsil: Tüm Takım</option>
                                   {AGE_GROUPS.map((g) => (
@@ -1151,7 +1151,7 @@ export function PlayersTab({
                                 onChange={(e) =>
                                   updatePlayerPosition(p, e.target.value)
                                 }
-                                className="border border-[var(--border-strong)] bg-[var(--bg-subtle)] rounded-xl px-2.5 py-1.5 text-xs font-bold text-[var(--text-primary)] min-h-[34px]"
+                                className="k-alan !w-auto !py-1.5 !px-2.5 !text-[11px] font-bold min-h-[36px]"
                               >
                                 {POSITIONS.map((pos) => (
                                   <option key={pos} value={pos}>
@@ -1227,9 +1227,23 @@ export function PlayersTab({
                                     aria-label="Sporcuyu sil"
                                     title="Sporcuyu kadrodan sil"
                                     onClick={() => deletePlayer(p.id, p.full_name)}
-                                    className="w-9 h-9 rounded-full border-2 border-[var(--status-danger-text)]/40 bg-[var(--status-danger-bg)] hover:border-[var(--status-danger-text)]/80 text-[var(--status-danger-text)] flex items-center justify-center text-sm cursor-pointer transition shrink-0"
+                                    className="w-9 h-9 rounded-full border-2 border-[var(--status-danger-text)]/40 bg-[var(--status-danger-bg)] hover:border-[var(--status-danger-text)]/80 text-[var(--status-danger-text)] flex items-center justify-center cursor-pointer transition shrink-0"
                                   >
-                                    🗑
+                                    {/* Emoji yerine panelin SVG ikon dili (emoji
+                                        işletim sistemine göre değişiyor ve renk
+                                        token'larını yok sayıyordu). */}
+                                    <svg
+                                      viewBox="0 0 24 24"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth="2.2"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                      className="w-4 h-4"
+                                      aria-hidden="true"
+                                    >
+                                      <path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+                                    </svg>
                                   </motion.button>
                                 )}
                               </div>
@@ -1559,6 +1573,16 @@ export function PlayersTab({
             </div>
           </div>
         ))}
+
+        {/* 17.12 UX denetimi: arama/filtre boş küme dönerse tablo hiçbir şey
+            çizmiyordu — "site çöktü" gibi görünüyordu. Görünür boş durum. */}
+        {filteredPlayers.length === 0 && (
+          <div className="rounded-2xl bg-[var(--bg-subtle)] border border-dashed border-[var(--border-strong)] p-8 text-center text-xs font-bold text-[var(--text-secondary)]">
+            {playerSearch.trim()
+              ? `"${playerSearch.trim()}" için sporcu bulunamadı.`
+              : "Bu kriterlerde sporcu bulunamadı."}
+          </div>
+        )}
       </div>
 
       {/* KULÜP BONUSU — TEK EKLEME YERİ (17.12). Satırın "+" butonu açar:
@@ -1624,7 +1648,7 @@ export function PlayersTab({
                 type="button"
                 onClick={() => setBonusHedef(null)}
                 disabled={bonusGonderiliyor}
-                className="k-buton min-h-[38px] !px-4 !text-xs text-[var(--text-secondary)]"
+                className="k-buton k-buton--hayalet min-h-[38px] !px-4 !text-xs"
               >
                 Vazgeç
               </button>
@@ -1704,7 +1728,7 @@ export function PlayersTab({
                 type="button"
                 onClick={() => setEksiHedef(null)}
                 disabled={eksiYapiliyor}
-                className="k-buton min-h-[38px] !px-4 !text-xs text-[var(--text-secondary)]"
+                className="k-buton k-buton--hayalet min-h-[38px] !px-4 !text-xs"
               >
                 Vazgeç
               </button>
@@ -1716,7 +1740,7 @@ export function PlayersTab({
                   eksiYapiliyor ||
                   !(Number(eksiPuan) >= 1 && Number(eksiPuan) <= 500)
                 }
-                className="k-buton min-h-[38px] !px-5 !text-xs bg-red-600 text-white hover:bg-red-700 disabled:opacity-60"
+                className="k-buton k-buton--kirmizi min-h-[38px] !px-5 !text-xs disabled:opacity-60"
               >
                 {eksiYapiliyor ? "Düşülüyor…" : "Puanı Düş"}
               </motion.button>

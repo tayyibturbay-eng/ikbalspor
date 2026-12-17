@@ -96,7 +96,15 @@ export function ActivityLogsTab({ logs, onLogsChange, role }: ActivityLogsTabPro
   async function bonusGeriAl(b: BonusKaydi) {
     // Onay METNİ bilinçli olarak uzun: telafinin nasıl işlediğini (banka →
     // en yüksek yetenek, 20 taban) kullanıcı silme anında okusun.
-    if (!window.confirm(GERI_AL_ONAYI)) return;
+    // 17.12 UX denetimi: gri sistem penceresi yerine panelin k-cam onayı.
+    if (
+      !(await onay(GERI_AL_ONAYI, {
+        baslik: "Bonusu Geri Al",
+        olumluMetin: "Evet, Geri Al",
+        tehlikeli: true,
+      }))
+    )
+      return;
 
     setGeriAlinanId(b.id);
     setBonusSonuc("");
@@ -200,10 +208,10 @@ export function ActivityLogsTab({ logs, onLogsChange, role }: ActivityLogsTabPro
     // Toplu/tümünü silme de onaya bağlandı (useOnay deseni).
     const tamam = await onay(
       modeLabel === "Tüm İşlemler"
-        ? `Tüm işlem kayıtları (${ids.length} kayıt) kalıcı olarak silinecek. Denetim geçmişi kaybolur. Onaylıyor musunuz?`
+        ? `Yüklü son ${ids.length} işlem kaydı kalıcı olarak silinecek (daha eski kayıtlar bu listeye hiç yüklenmediği için güvende kalır). Onaylıyor musunuz?`
         : `${ids.length} seçili işlem kaydı kalıcı olarak silinecek. Onaylıyor musunuz?`,
       {
-        baslik: modeLabel === "Tüm İşlemler" ? "Tümünü Temizle" : "Seçilenleri Sil",
+        baslik: modeLabel === "Tüm İşlemler" ? "Son Kayıtları Temizle" : "Seçilenleri Sil",
         olumluMetin: `Evet, ${ids.length} kaydı sil`,
       }
     );
@@ -278,13 +286,19 @@ export function ActivityLogsTab({ logs, onLogsChange, role }: ActivityLogsTabPro
             }
             className="k-buton k-buton--kirmizi !py-1.5 !px-3.5 !text-xs"
           >
-            {bulkDeleting ? "Siliniyor..." : "Tümünü Temizle"}
+            {bulkDeleting ? "Siliniyor..." : `Son ${logs.length} Kaydı Temizle`}
           </button>
         </div>
       </div>
 
       {feedback && (
-        <div className="p-3 rounded-2xl bg-[var(--status-success-bg)] text-[var(--status-success-text)] text-xs font-extrabold">
+        <div
+          className={`p-3 rounded-2xl border text-xs font-extrabold ${
+            /(edilemedi|alınamadı|başarısız|hata|düşmüş|yeniden giriş)/i.test(feedback)
+              ? "bg-[var(--status-danger-bg)] border-[var(--status-danger-text)]/25 text-[var(--status-danger-text)]"
+              : "bg-[var(--status-success-bg)] border-[var(--status-success-text)]/25 text-[var(--status-success-text)]"
+          }`}
+        >
           {feedback}
         </div>
       )}
@@ -419,7 +433,7 @@ export function ActivityLogsTab({ logs, onLogsChange, role }: ActivityLogsTabPro
                           Alındı
                         </span>
                       ) : (
-                        <span className="inline-flex items-center rounded-full border border-emerald-600/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-black text-emerald-700 dark:text-emerald-300">
+                        <span className="k-etiket k-etiket--uyari">
                           Bekliyor
                         </span>
                       )}
