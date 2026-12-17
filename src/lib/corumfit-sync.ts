@@ -745,6 +745,11 @@ export async function corumfitSenkronuCalistir(
   let ligGrubuKolonuYok = false;
   let mevcutAtlanan = 0;
   const hatalar: string[] = [];
+  // 17.12 düzenlemesi: yeni satırlar döngüde TEK TEK insert edilmek yerine
+  // burada toplanır ve döngü sonunda 500'lük dilimlerle tek çok-satırlı
+  // insert olarak yazılır (eskisi ~374 maç = ~374 HTTP isteğiydi).
+  const eklenecekSatirlar: { title: string; govde: Record<string, unknown> }[] =
+    [];
 
   for (const satir of hedefMaclar) {
     if (!satir.league_name) {
@@ -834,23 +839,67 @@ export async function corumfitSenkronuCalistir(
     if (!ligGrubuKolonuYok) {
       govde.lig_grubu = ligGrubuNormalizeEt(satir.group_name);
     }
-    let { error } = await supabase
-      .from("tasks_assignments")
-      .insert(govde as never);
-    if (error && /lig_grubu/.test(error.message || "")) {
-      // Kolon canlıda yok: etiketi düşür, TEK SEFER etiketsiz dene ve
-      // sonraki satırlar için kolonu hiç gönderme (migration bekleniyor).
-      ligGrubuKolonuYok = true;
-      delete govde.lig_grubu;
-      const ikinci = await supabase
+    eklenecekSatirlar.push({ title: satir.title, govde });
+  }
+
+  // ——— TOPLU INSERT (17.12 düzenlemesi) ———
+  // Plain insert korunur (upsert DEĞİL): satırlarda id yok, PK default,
+  // on_conflict yok → çakışma davranışı birebir eski ile aynı.
+  // Anlam korunumu:
+  //  - lig_grubu kolonu canlıda yoksa bayrak kalkar, kolon KALAN tüm
+  //    satırlardan düşürülüp dilim etiketsiz yeniden denenir (eskisi gibi),
+  //  - kısmi başarı korunur: bir dilim hata verirse PostgREST o dilimin
+  //    tamamını geri almış olur (tek SQL tümceyi), bu yüzden dilim satır
+  //    satır yeniden denenir; yalnız gerçekten bozuk satırlar hatalar'a
+  //    düşer, iyi satırlar yazılmaya devam eder.
+  //  - insertedCount gerçek yazılan satır sayısını sayar.
+  if (eklenecekSatirlar.length > 0) {
+    const tekSatirEkle = async (kayit: {
+      title: string;
+      govde: Record<string, unknown>;
+    }) => {
+      let { error } = await supabase
         .from("tasks_assignments")
-        .insert(govde as never);
-      error = ikinci.error ?? null;
-    }
-    if (error) {
-      hatalar.push(`${satir.title}: ${error.message}`);
-    } else {
-      insertedCount += 1;
+        .insert(kayit.govde as never);
+      if (error && /lig_grubu/.test(error.message || "")) {
+        ligGrubuKolonuYok = true;
+        delete kayit.govde.lig_grubu;
+        const ikinci = await supabase
+          .from("tasks_assignments")
+          .insert(kayit.govde as never);
+        error = ikinci.error ?? null;
+      }
+      if (error) {
+        hatalar.push(`${kayit.title}: ${error.message}`);
+      } else {
+        insertedCount += 1;
+      }
+    };
+    const DILIM_BOYU = 500;
+    for (let i = 0; i < eklenecekSatirlar.length; i += DILIM_BOYU) {
+      const dilim = eklenecekSatirlar.slice(i, i + DILIM_BOYU);
+      let { error } = await supabase
+        .from("tasks_assignments")
+        .insert(dilim.map((s) => s.govde) as never);
+      if (error && /lig_grubu/.test(error.message || "")) {
+        // Kolon canlıda yok: etiketi düşür, TEK SEFER etiketsiz dene ve
+        // sonraki dilimlerde kolonu hiç gönderme (migration bekleniyor).
+        ligGrubuKolonuYok = true;
+        for (let j = i; j < eklenecekSatirlar.length; j++) {
+          delete eklenecekSatirlar[j].govde.lig_grubu;
+        }
+        error = (
+          await supabase
+            .from("tasks_assignments")
+            .insert(dilim.map((s) => s.govde) as never)
+        ).error;
+      }
+      if (error) {
+        // Dilimin hiçbiri yazılmadı: satır satır dene, iyi satırlar düşmesin.
+        for (const kayit of dilim) await tekSatirEkle(kayit);
+      } else {
+        insertedCount += dilim.length;
+      }
     }
   }
 

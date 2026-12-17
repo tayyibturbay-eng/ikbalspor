@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeClubLiveUpdates } from "@/lib/realtime-club";
 import { AGE_GROUPS, Player } from "@/types/club";
@@ -493,6 +493,25 @@ export function InventoryManager({
     }
   }
 
+  /* Üst admin sayfası her realtime burst'te players'a YENİ dizi kimliği
+     veriyor. Bu kimlik fetchInventoryData'nın deps'ine girerse effect
+     cleanup+remount olur, realtime kanalı kopar, syncUnitMapsFromDb
+     (WRITE yapabiliyor) tekrar tekrar çalışırdı. players artık effect
+     zincirinde değil; asenkron okumalar ref'ten yapılır. Ref her render'da
+     (render gövdesinde) güncellenir; fetchInventoryData yalnız async
+     bağlamlardan (timer, realtime olayı, mutation sonrası) çağrıldığından
+     okuma her zaman commit edilmiş son dizeri görür — stale closure yok. */
+  const playersRef = useRef<Player[]>(players);
+  playersRef.current = players;
+
+  /* Üst sayfa players'ı async yüklediği için mount'ta boş gelebilir; ilk
+     varsayılan seçim fetchInventoryData içinde kaçarsa buradan gelir. Sadece
+     state yazar (aynı değer → React bail-out); eski kalıptaki gibi kanal
+     kurup sorgu atan effect zincirini tetiklemez. */
+  useEffect(() => {
+    setSelectedPlayerId((prev) => prev || players[0]?.id || "");
+  }, [players]);
+
   const fetchInventoryData = useCallback(async () => {
     const [jRes, sRes, lRes] = await Promise.all([
       supabase
@@ -523,14 +542,17 @@ export function InventoryManager({
     setStockItems(sList);
     setLogs(lList);
 
-    setSelectedPlayerId((prev) => prev || players[0]?.id || "");
+    setSelectedPlayerId((prev) => prev || playersRef.current[0]?.id || "");
     setSelectedJerseySetId((prev) =>
       jList.some((x) => x.id === prev) ? prev : jList[0]?.id || ""
     );
     setSelectedStockId((prev) =>
       sList.some((x) => x.id === prev) ? prev : sList[0]?.id || ""
     );
-  }, [players]);
+    // players bilinçli olarak deps'te değil: güncel değer playersRef'ten
+    // okunuyor (yukarıdaki yorum). Böylece kimlik stabil kalır ve aşağıdaki
+    // effect yalnız mount'ta çalışır.
+  }, []);
 
   const syncUnitMapsFromDb = useCallback(async () => {
     try {
@@ -585,6 +607,14 @@ export function InventoryManager({
     }
   }, []);
 
+  /* Mount-once: iki callback de stabil artık (fetchInventoryData players'ı
+     ref'ten okuyor, syncUnitMapsFromDb deps'siz), yani bu effect yalnız
+     mount'ta çalışır; üst sayfanın players kimliği değişse de kanal
+     kapanıp yeniden kurulmaz. Birim haritaları DB'den burada BİR KEZ
+     alınır; realtime olayları club_settings'i dinlemediği için olay
+     başına syncUnitMapsFromDb çağırmak gereksiz okuma + upsert WRITE
+     demekti — olaylar yalnız veri tazelemesi yapar. Cleanup kanalı ve
+     timer'ı kapatır, sızıntı bırakmaz. */
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void syncUnitMapsFromDb();
@@ -594,7 +624,6 @@ export function InventoryManager({
     const unsubscribe = subscribeClubLiveUpdates(
       supabase,
       () => {
-        void syncUnitMapsFromDb();
         void fetchInventoryData();
       },
       "admin-inventory-live"

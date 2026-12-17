@@ -244,50 +244,70 @@ export async function POST(req: Request) {
   let yenidenBaglanan = 0;
   const yetimKalan: { tablo: string; id: string; sebep: string }[] = [];
 
-  for (const r of etkilenenSonuclar) {
-    const eski = r.match_id ? eskiBilgi.get(r.match_id) : undefined;
-    const yeniId = eski ? idHarita.get(eski.key) : undefined;
-    if (!yeniId) {
-      yetimKalan.push({
-        tablo: "match_results",
-        id: r.id,
-        sebep: "yeni satırda aynı başlık+tarih bulunamadı",
-      });
-      continue;
+  // TOPLU + PARALEL GERİ BAĞLAMA (17.12 düzenlemesi): eskiden satır başına
+  // SERİ `await update` (N+1) gidiyordu. Her satıra KENDİ maçının yeni id'si
+  // gittiği için tek istekte "her satıra farklı değer" PostgREST'te mümkün
+  // değil; ama aynı maça bakan birçok satır (özellikle match_predictions —
+  // her kullanıcının tahmini ayrı satır) AYNI değeri alır. Bu yüzden id'ler
+  // hedef match_id başına gruplanır, her grup `.in("id", ...)` ile tek
+  // update'lenir (500'lük dilimler) ve gruplar sınırlı paralellikle koşar.
+  type BaglamaIsi = {
+    tablo: "match_results" | "match_predictions";
+    yeniId: string;
+    idler: string[];
+  };
+  const baglamaIsleri: BaglamaIsi[] = [];
+  const gruplaVePlanla = (
+    tablo: BaglamaIsi["tablo"],
+    satirlar: { id: string; match_id: string | null }[]
+  ) => {
+    const gruplar = new Map<string, string[]>();
+    for (const r of satirlar) {
+      const eski = r.match_id ? eskiBilgi.get(r.match_id) : undefined;
+      const yeniId = eski ? idHarita.get(eski.key) : undefined;
+      if (!yeniId) {
+        yetimKalan.push({
+          tablo,
+          id: r.id,
+          sebep: "yeni satırda aynı başlık+tarih bulunamadı",
+        });
+        continue;
+      }
+      const liste = gruplar.get(yeniId);
+      if (liste) liste.push(r.id);
+      else gruplar.set(yeniId, [r.id]);
     }
-    const { error } = await supabase
-      .from("match_results")
-      .update({ match_id: yeniId })
-      .eq("id", r.id);
-    if (error) {
-      yetimKalan.push({ tablo: "match_results", id: r.id, sebep: error.message });
-    } else {
-      yenidenBaglanan += 1;
+    for (const [yeniId, idler] of gruplar) {
+      for (let i = 0; i < idler.length; i += 500) {
+        baglamaIsleri.push({ tablo, yeniId, idler: idler.slice(i, i + 500) });
+      }
     }
-  }
-  for (const r of etkilenenTahminler) {
-    const eski = r.match_id ? eskiBilgi.get(r.match_id) : undefined;
-    const yeniId = eski ? idHarita.get(eski.key) : undefined;
-    if (!yeniId) {
-      yetimKalan.push({
-        tablo: "match_predictions",
-        id: r.id,
-        sebep: "yeni satırda aynı başlık+tarih bulunamadı",
-      });
-      continue;
-    }
-    const { error } = await supabase
-      .from("match_predictions")
-      .update({ match_id: yeniId })
-      .eq("id", r.id);
-    if (error) {
-      yetimKalan.push({
-        tablo: "match_predictions",
-        id: r.id,
-        sebep: error.message,
-      });
-    } else {
-      yenidenBaglanan += 1;
+  };
+  gruplaVePlanla("match_results", etkilenenSonuclar);
+  gruplaVePlanla("match_predictions", etkilenenTahminler);
+
+  // Hata anlamı korunur: `.in` tümcesi atomiktir, grup ya tümüyle ya hiç
+  // yazılmaz; başarısız grubun tüm id'leri yetimKalan'a yazılır, diğer
+  // gruplar bundan etkilenmez (eskisi de satır başına bağımsız hataydı).
+  const PARALEL_MAX = 10;
+  for (let i = 0; i < baglamaIsleri.length; i += PARALEL_MAX) {
+    const sonuclar = await Promise.all(
+      baglamaIsleri.slice(i, i + PARALEL_MAX).map(async (is) => {
+        const { error } = await supabase
+          .from(is.tablo)
+          .update({ match_id: is.yeniId })
+          .in("id", is.idler);
+        return { is, error };
+      })
+    );
+    for (const { is, error } of sonuclar) {
+      if (error) {
+        for (const id of is.idler) {
+          yetimKalan.push({ tablo: is.tablo, id, sebep: error.message });
+        }
+      } else {
+        yenidenBaglanan += is.idler.length;
+      }
     }
   }
 

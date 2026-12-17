@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -48,29 +48,10 @@ export function QrAttendanceTab({
   const [closedSessionIds, setClosedSessionIds] = useState<string[]>([]);
   const [closingSession, setClosingSession] = useState(false);
 
-  useEffect(() => {
-    const channel = supabase
-      .channel("qr-attendance-realtime")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "prayer_attendance" },
-        () => {
-          void onRefreshQr();
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "prayer_sessions" },
-        () => {
-          void onRefreshQr();
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [onRefreshQr]);
+  // Canlı güncelleme artık admin kabuğunun TEK realtime aboneliğinden gelir:
+  // (panel)/admin sayfası prayer_sessions/prayer_attendance satırlarını tek
+  // tek merge edip sessions/attendance prop'larına yansıtıyor. Buradaki ikinci
+  // kanal her olayda refreshQr'la iki tam sorgu attırıyordu → kaldırıldı.
 
   const effectiveAttendance = useMemo(() => {
     const removed = new Set(localAttendanceDelta.removedKeys);
@@ -102,13 +83,10 @@ export function QrAttendanceTab({
     [effectiveSessions]
   );
 
-  useEffect(() => {
-    if (!activeSession) return;
-    const timer = setInterval(() => {
-      void onRefreshQr();
-    }, 3000);
-    return () => clearInterval(timer);
-  }, [activeSession, onRefreshQr]);
+  // 3 sn'lik setInterval ile tam tazeleme kaldırıldı: oturum açıkken gelen
+  // her katılım, admin'in realtime aboneliğiyle tek satır olarak prop'lara
+  // düşüyor; liste zaten canlı. onRefreshQr yalnız kullanıcı eylemlerinde
+  // (oluştur/kapat/işaretle) çağrılıyor.
 
   const latestSession = activeSession || effectiveSessions[0] || null;
 

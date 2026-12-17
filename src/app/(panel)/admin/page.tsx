@@ -1,13 +1,20 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { SPRING, sekmeGecis } from "@/lib/motion";
 import { createClient } from "@/lib/supabase/client";
-import { subscribeAllClubTables } from "@/lib/club-sync";
+import { subscribeClubTables, type ClubTableEvent } from "@/lib/realtime-club";
 import { isPendingStatus } from "@/lib/membership-status";
 import { Sira, SiraOgesi } from "@/components/ikbal/Motion";
 import {
@@ -385,16 +392,30 @@ function AdminPanel() {
     if (data) setDues(data as Due[]);
   }, []);
 
+  // Eskiden "prayer_attendance select(*)" filtresizdi; payload tüm gün
+  // büyüyordu. Artık yalnız gösterilen oturumun (aktif; yoksa en yeni)
+  // katılımları çekilir — sekme yalnız o oturumun listesini gösteriyor.
   const refreshQr = useCallback(async () => {
-    const [s, a] = await Promise.all([
-      supabase
-        .from("prayer_sessions")
-        .select("*")
-        .order("created_at", { ascending: false }),
-      supabase.from("prayer_attendance").select("*"),
-    ]);
-    if (s.data) setSessions(s.data as PrayerSession[]);
-    if (a.data) setAttendance(a.data as PrayerAttendance[]);
+    const { data: sData } = await supabase
+      .from("prayer_sessions")
+      .select("id, title, qr_token, session_date, is_active, created_at")
+      .order("created_at", { ascending: false });
+    if (!sData) return; // hata → state'e dokunma (eski davranış gibi)
+    const list = sData as PrayerSession[];
+    setSessions(list);
+    const activeIds = list.filter((s) => s.is_active).map((s) => s.id);
+    const relevantIds = activeIds.length
+      ? activeIds
+      : list.slice(0, 1).map((s) => s.id);
+    if (relevantIds.length === 0) {
+      setAttendance([]);
+      return;
+    }
+    const { data: aData } = await supabase
+      .from("prayer_attendance")
+      .select("id, session_id, player_id, checked_in_at")
+      .in("session_id", relevantIds);
+    if (aData) setAttendance(aData as PrayerAttendance[]);
   }, []);
 
   const refreshCoaches = useCallback(async () => {
@@ -462,6 +483,169 @@ function AdminPanel() {
     if (st.data?.value) setMonthlyFee(String(st.data.value));
   }, []);
 
+  /**
+   * Realtime gelen TEK satırları ilgili state'e yerleştirir (upsert/remove +
+   * sıralı kalır). Eskiden 17 tablonun HERhangi birindeki HER satır 120 ms
+   * sonra loadAll'un 10 sorgusunun tamamını yeniden attırıyordu; artık yalnız
+   * değişen dilim güncellenir. Toplu değişiklik (bulkThreshold üstü) ve
+   * bağlantı kopuşu onReload → loadAll'a düşer (sporcu sayfasındaki desen).
+   */
+  const applyAdminEvents = useCallback(
+    (events: ClubTableEvent[]) => {
+      const merge = <T extends { id: string }>(
+        setter: Dispatch<SetStateAction<T[]>>,
+        ups: Map<string, T>,
+        dels: Set<string>,
+        sort?: (a: T, b: T) => number,
+        cap?: number
+      ) => {
+        if (ups.size === 0 && dels.size === 0) return;
+        setter((prev) => {
+          const next = dels.size
+            ? prev.filter((x) => !dels.has(x.id))
+            : prev.slice();
+          for (const r of ups.values()) {
+            const i = next.findIndex((x) => x.id === r.id);
+            if (i >= 0) next[i] = r;
+            else next.push(r);
+          }
+          if (sort) next.sort(sort);
+          return cap ? next.slice(0, cap) : next;
+        });
+      };
+      const byCreatedDesc = (
+        a: { created_at?: string | null },
+        b: { created_at?: string | null }
+      ) => String(b.created_at || "").localeCompare(String(a.created_at || ""));
+
+      const playersUp = new Map<string, Player>();
+      const playersDel = new Set<string>();
+      const reqUp = new Map<string, MembershipRequest>();
+      const reqDel = new Set<string>();
+      const dueUp = new Map<string, Due>();
+      const dueDel = new Set<string>();
+      const taskUp = new Map<string, TaskAssignment>();
+      const taskDel = new Set<string>();
+      const sessUp = new Map<string, PrayerSession>();
+      const sessDel = new Set<string>();
+      const attUp = new Map<string, PrayerAttendance>();
+      const attDel = new Set<string>();
+      const coachUp = new Map<string, Coach>();
+      const coachDel = new Set<string>();
+      const trainUp = new Map<string, Training>();
+      const trainDel = new Set<string>();
+      const logUp = new Map<string, ActivityLog>();
+      const logDel = new Set<string>();
+      let monthlyFeePatch: string | null = null;
+      let reloadSettings = false;
+      let fullReload = false;
+
+      for (const e of events) {
+        const raw = (e.eventType === "DELETE" ? e.old : e.new) as Record<
+          string,
+          unknown
+        > & { id?: string };
+        const isDel = e.eventType === "DELETE";
+        switch (e.table) {
+          case "players":
+            if (!raw?.id) fullReload = true;
+            else if (isDel) playersDel.add(raw.id);
+            else playersUp.set(raw.id, raw as unknown as Player);
+            break;
+          case "membership_requests":
+            if (!raw?.id) fullReload = true;
+            else if (isDel) reqDel.add(raw.id);
+            else reqUp.set(raw.id, raw as unknown as MembershipRequest);
+            break;
+          case "dues":
+            if (!raw?.id) fullReload = true;
+            else if (isDel) dueDel.add(raw.id);
+            else dueUp.set(raw.id, raw as unknown as Due);
+            break;
+          case "tasks_assignments":
+            if (!raw?.id) fullReload = true;
+            else if (isDel) taskDel.add(raw.id);
+            else taskUp.set(raw.id, raw as unknown as TaskAssignment);
+            break;
+          case "prayer_sessions":
+            if (!raw?.id) fullReload = true;
+            else if (isDel) sessDel.add(raw.id);
+            else sessUp.set(raw.id, raw as unknown as PrayerSession);
+            break;
+          case "prayer_attendance":
+            if (!raw?.id) fullReload = true;
+            else if (isDel) attDel.add(raw.id);
+            else attUp.set(raw.id, raw as unknown as PrayerAttendance);
+            break;
+          case "coaches":
+            if (!raw?.id) fullReload = true;
+            else if (isDel) coachDel.add(raw.id);
+            else coachUp.set(raw.id, raw as unknown as Coach);
+            break;
+          case "trainings":
+            if (!raw?.id) fullReload = true;
+            else if (isDel) trainDel.add(raw.id);
+            else trainUp.set(raw.id, raw as unknown as Training);
+            break;
+          case "activity_logs":
+            if (!raw?.id) fullReload = true;
+            else if (isDel) logDel.add(raw.id);
+            else logUp.set(raw.id, raw as unknown as ActivityLog);
+            break;
+          case "club_settings": {
+            // DELETE'te old yalnız anahtar taşır; hangi anahtar olduğunu
+            // bilemeyiz → muhafazakar tek ayar tazelemesi.
+            if (isDel) {
+              reloadSettings = true;
+              break;
+            }
+            const key = String(e.new?.key || "");
+            if (key !== "monthly_fee") break; // bu sayfayı beslemeyen anahtar
+            if (e.new?.value != null) monthlyFeePatch = String(e.new.value);
+            else reloadSettings = true;
+            break;
+          }
+          default:
+            break; // aboneliği olmayan tablo olayı — yoksay
+        }
+      }
+
+      // Sıralamalar loadAll'daki order() çağrılarıyla birebir aynı olmalı.
+      merge(setPlayers, playersUp, playersDel, (a, b) => {
+        if (!a.birth_date && !b.birth_date) return 0;
+        if (!a.birth_date) return 1; // null'lar sonda (nullsFirst:false)
+        if (!b.birth_date) return -1;
+        return String(a.birth_date).localeCompare(String(b.birth_date));
+      });
+      merge(setRequests, reqUp, reqDel, byCreatedDesc);
+      merge(setDues, dueUp, dueDel, byCreatedDesc);
+      merge(setTasks, taskUp, taskDel, (a, b) =>
+        String(a.event_date || "").localeCompare(String(b.event_date || ""))
+      );
+      merge(setSessions, sessUp, sessDel, byCreatedDesc);
+      merge(setAttendance, attUp, attDel);
+      merge(setCoaches, coachUp, coachDel, (a, b) =>
+        String(a.full_name || "").localeCompare(String(b.full_name || ""))
+      );
+      merge(setTrainings, trainUp, trainDel, byCreatedDesc);
+      merge(setLogs, logUp, logDel, byCreatedDesc, 200); // limit(200) ile aynı
+
+      if (monthlyFeePatch !== null) setMonthlyFee(monthlyFeePatch);
+      if (reloadSettings) {
+        void (async () => {
+          const { data } = await supabase
+            .from("club_settings")
+            .select("*")
+            .eq("key", "monthly_fee")
+            .maybeSingle();
+          if (data?.value) setMonthlyFee(String(data.value));
+        })();
+      }
+      if (fullReload) void loadAll();
+    },
+    [loadAll]
+  );
+
   useEffect(() => {
     let active = true;
 
@@ -514,14 +698,31 @@ function AdminPanel() {
 
   useEffect(() => {
     if (role === "none") return;
-    return subscribeAllClubTables(
+    // DAR abone listesi: yalnız bu sayfanın state'ini besleyen 10 tablo.
+    // Eskiden abone olunan match_results/match_predictions/equipment_logs/
+    // jersey_sets/equipment_stock/club_messages/sponsors olayları hiçbir
+    // state'i beslemeyen 10 sorguyu boşuna yeniden attırıyordu — kaldırıldı.
+    return subscribeClubTables({
       supabase,
-      () => {
+      channelName: `web-admin-${role}`,
+      tables: [
+        "players",
+        "membership_requests",
+        "dues",
+        "tasks_assignments",
+        "prayer_sessions",
+        "prayer_attendance",
+        "coaches",
+        "trainings",
+        "activity_logs",
+        "club_settings",
+      ],
+      onEvents: applyAdminEvents,
+      onReload: () => {
         void loadAll();
       },
-      `web-admin-${role}`
-    );
-  }, [role, loadAll]);
+    });
+  }, [role, applyAdminEvents, loadAll]);
 
   async function logActivity(action: string, details: string) {
     const actor =
@@ -530,8 +731,26 @@ function AdminPanel() {
         : role === "coach" && activeCoach
         ? `Antrenör (${activeCoach.full_name})`
         : "Sistem";
-    await supabase.from("activity_logs").insert({ actor, action, details });
-    await refreshLogs();
+    // Satırı lokal olarak başa ekleriz; realtime yankısı aynı id ile upsert
+    // edeceğinden çift satır oluşmaz (eskiden insert → full loadAll döngüsü).
+    const { data } = await supabase
+      .from("activity_logs")
+      .insert({ actor, action, details })
+      .select()
+      .single();
+    if (data) {
+      const row = data as ActivityLog;
+      setLogs((prev) => {
+        const next = prev.filter((x) => x.id !== row.id);
+        next.unshift(row);
+        next.sort((a, b) =>
+          String(b.created_at || "").localeCompare(String(a.created_at || ""))
+        );
+        return next.slice(0, 200);
+      });
+    } else {
+      await refreshLogs();
+    }
   }
 
   async function handleLogout() {
