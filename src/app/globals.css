@@ -4,7 +4,7 @@
 
 @theme {
   --text-koz: 0.6875rem;
-  --text-koz--letter-spacing: 0.02em;
+  --text-koz--letter-spacing: 0.16em;
   --text-baslik: clamp(1.55rem, 2.5vw, 2.3rem);
   --text-baslik--line-height: 1.14;
   --text-baslik--letter-spacing: -0.028em;
@@ -31,6 +31,9 @@
   --brand-navy-soft: rgba(11, 37, 69, 0.08);
   --brand-red-hover: #991b1b;
   --brand-red-soft: rgba(185, 28, 28, 0.08);
+  /* Metin kırmızısı: koyu temada #a60514 #0d1626 üstünde ~2.3:1'e düşer;
+     k-etiket--kirmizi'nin koyu istisnasıyla aynı ton (≥4.5:1). */
+  --brand-red-text: #a60514;
   --brand-amber: #fbbf24;
   --brand-gold: #f59e0b;
 
@@ -75,6 +78,7 @@ html[data-theme="dark"] {
   --brand-ink: #bcd6f5;
   --brand-navy-soft: rgba(148, 184, 226, 0.14);
   --brand-red-soft: rgba(248, 113, 113, 0.14);
+  --brand-red-text: #fda4af;
 
   --bg-canvas: #060b14;
   --bg-surface: #0d1626;
@@ -199,15 +203,81 @@ body {
   }
 }
 
+/* Fuar şeridi: iz iki kopya taşır, -50% döngüyü dikişsiz kapatır */
+@keyframes k-kayit-x {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+/* Sahne üzerindeki ışık gözü: yavaş nefes (yalnız transform + opacity) */
+@keyframes k-nefes {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: var(--nefes-min, 0.5);
+  }
+  50% {
+    transform: translate3d(0, -14px, 0) scale(1.06);
+    opacity: var(--nefes-maks, 0.9);
+  }
+}
+
+/* Buton üstünden geçen ışık huzmesi */
+@keyframes k-suvar {
+  from {
+    transform: translateX(-130%) skewX(-18deg);
+  }
+  to {
+    transform: translateX(230%) skewX(-18deg);
+  }
+}
+
+/* Scroll ipucu oku */
+@keyframes k-asagi-bakis {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.55;
+  }
+  50% {
+    transform: translateY(7px);
+    opacity: 1;
+  }
+}
+
+/* Hero arması: 50% 12% asal noktasından salınım */
+@keyframes k-sarkac {
+  0%,
+  100% {
+    transform: rotate(-1.4deg);
+  }
+  50% {
+    transform: rotate(1.4deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .k-iskelet,
   .k-iskelet::after,
-  .k-perde > span {
+  .k-perde > span,
+  .k-kayit-iz,
+  .k-nefes,
+  .k-bakis-cubugu,
+  .k-sarkac,
+  .k-scroll-ilerleme {
     animation: none !important;
   }
 
   .k-perde > span {
     transform: none !important;
+  }
+
+  .k-nefes {
+    opacity: 0.7;
   }
 }
 
@@ -274,14 +344,21 @@ body {
     mask-image: linear-gradient(180deg, #000 0%, transparent 78%);
   }
 
-  /* — Koz: köşe etiketi — kırmızı dikey şerit, düz okuma düzeni — */
+  /* Sahne üzerinde yavaş nefes alan ışık gözü (dekoratif span) */
+  .k-nefes {
+    animation: k-nefes var(--nefes-sure, 9s) ease-in-out infinite;
+    animation-delay: var(--nefes-gecikme, 0s);
+    will-change: transform, opacity;
+  }
+
+  /* — Koz: köşe etiketi / eyebrow — */
   .k-koz {
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
-    font-weight: 700;
-    letter-spacing: 0.02em;
-    text-transform: none;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
     color: var(--text-muted);
     line-height: 1.4;
   }
@@ -289,13 +366,14 @@ body {
   .k-koz::before {
     content: "";
     /* 17.12 UX denetimi: Tailwind `block` yardımcıları .k-koz'un display'ini
-       ezdiğinde (inline-flex → block) şerit ::before görünmez oluyordu —
-       ~17 başlıksız kalıyordu. Kendi display'ini sabitle. */
+       ezdiğinde (inline-flex → block) nokta ::before'ı görünmez oluyordu —
+       ~17 başlık noktasız kalıyordu. Kendi display'ini sabitle. */
     display: inline-block;
-    width: 2px;
-    height: 10px;
-    border-radius: 1px;
-    background: var(--brand-red);
+    width: 0.35em;
+    height: 0.35em;
+    border-radius: 999px;
+    background: currentColor;
+    opacity: 0.7;
     flex: none;
   }
 
@@ -382,6 +460,33 @@ body {
   .k-buton > * {
     position: relative;
     z-index: 1;
+  }
+
+  /* Üzerinden kayan ışık huzmesi — yalnız hover anında, tek seferlik */
+  .k-buton::after {
+    content: "";
+    position: absolute;
+    top: -20%;
+    bottom: -20%;
+    left: 0;
+    width: 42%;
+    z-index: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      100deg,
+      transparent,
+      var(--shine-edge),
+      transparent
+    );
+    opacity: 0;
+    transform: translateX(-130%) skewX(-18deg);
+  }
+
+  @media (hover: hover) {
+    .k-buton:hover::after {
+      opacity: 0.35;
+      animation: k-suvar 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+    }
   }
 
   .k-buton:hover {
@@ -661,6 +766,88 @@ body {
       var(--border-strong),
       transparent
     );
+  }
+
+  /* — Kayıt bandı: sonsuz fuar şeridi, üzerine gelinir durur — */
+  .k-kayit {
+    position: relative;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(
+      90deg,
+      transparent,
+      #000 6%,
+      #000 94%,
+      transparent
+    );
+    mask-image: linear-gradient(
+      90deg,
+      transparent,
+      #000 6%,
+      #000 94%,
+      transparent
+    );
+  }
+
+  .k-kayit-iz {
+    display: flex;
+    width: max-content;
+    align-items: center;
+    gap: var(--kayit-bosluk, 3.5rem);
+    /* Sonda bir boşluk kadar ped: -50% translate tam bir grubu
+       kaydırır ve döngü dikişsiz olur. */
+    padding-inline-end: var(--kayit-bosluk, 3.5rem);
+    animation: k-kayit-x var(--kayit-sure, 42s) linear infinite;
+    will-change: transform;
+  }
+
+  @media (hover: hover) {
+    .k-kayit:hover .k-kayit-iz {
+      animation-play-state: paused;
+    }
+  }
+
+  /* — Sale: scroll ipucu oku — */
+  .k-bakis-cubugu {
+    animation: k-asagi-bakis 1.8s ease-in-out infinite;
+  }
+
+  .k-sarkac {
+    animation: k-sarkac 6s ease-in-out infinite;
+    transform-origin: 50% 12%;
+  }
+
+  /* — Scroll ilerleme çubuğu: saf CSS scroll-driven animation.
+     JS/framer YOK — eski KaydirmaCubugu'nun yerine geçer, her sayfada
+     bedava. Desteklemeyen tarayıcıda (@supports altı) hiç görünmez. — */
+  @supports (animation-timeline: scroll()) {
+    .k-scroll-ilerleme {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      z-index: 50;
+      pointer-events: none;
+      transform-origin: 0% 50%;
+      transform: scaleX(0);
+      background: linear-gradient(
+        to right,
+        var(--brand-navy),
+        var(--brand-red),
+        #fbbf24
+      );
+      animation: k-ilerleme-x linear both;
+      animation-timeline: scroll(root block);
+    }
+
+    @keyframes k-ilerleme-x {
+      from {
+        transform: scaleX(0);
+      }
+      to {
+        transform: scaleX(1);
+      }
+    }
   }
 
   /* — Büyük yazi: poster / wordmark ölçeği — */

@@ -1,6 +1,6 @@
 # Çorum İkbalspor Web — Tasarım Dili
 
-Güncelleme: 16.12.2026 · Kaynaklar: `src/app/globals.css` (token + k-* sözlüğü), `src/lib/motion.ts`, `src/components/ikbal/*`.
+Güncelleme: 18.12.2026 · Kaynaklar: `src/app/globals.css` (token + k-* sözlüğü), `src/lib/motion.ts`, `src/lib/mac-metni.ts`, `src/components/ikbal/*`.
 Bu belge kalıcı görsel kararların evidir; koda geçirmeden önce buraya bakılır.
 
 ## 1. Renk — iki tema, tek iskelet
@@ -15,7 +15,9 @@ Marka: lacivert `#02274c`, kırmızı `#a60514`, kehribar `#fbbf24` / altın `#f
 --border-subtle / --border-strong                /* çizgi ikilisi */
 --status-{danger,success,warning,info}-{text,bg} /* durum çiftleri */
 --brand-navy / --brand-red / --brand-amber       /* marka (iki temada da sabit) */
+--brand-red-text                                  /* kırmızı METİN — koyu temada #fda4af */
 ```
+Kırmızı yazı daima `--brand-red-text` taşır; `--brand-red` yalnız zemin/ikon/çizgi içindir (#a60514 koyu temada ~2.3:1'e düşer).
 
 - Koyu tema `html.dark` **veya** `html[data-theme="dark"]` ile açılır (Navbar/ThemeSwitch sözleşmesi, `ikbalspor_theme` localStorage anahtarı, FOUC önleme script'i `(genel)/layout.tsx` içinde).
 - Renkli yüzey üstünde ikincil metin o yüzeyin tonundan boyanır (sahada `emerald-100`, sahnede `slate-300`); gri asla.
@@ -25,7 +27,7 @@ Marka: lacivert `#02274c`, kırmızı `#a60514`, kehribar `#fbbf24` / altın `#f
 ## 2. Tipografi
 
 - Arayüz: **Plus Jakarta Sans** (`--font-club-sans`, 400–800).
-- Display/skor: **Anton** (`--font-club-display`) — yalnız `k-buyukyazi` ile: skorboard rakamları, wordmark. Başlık metninde kullanılmaz.
+- Display/skor: **Anton** (`--font-club-display`) — yalnız `k-buyukyazi` ile: skorboard rakamları, wordmark. Başlık metninde kullanılmaz. İstisna (18.12 kaydı): hero ve kapanış bandının poster ölçekli sezon başlıkları wordmark sayılır — orada Anton serbesttir.
 
 | Desen | Sınıf | Ne zaman |
 |---|---|---|
@@ -53,6 +55,11 @@ Yuvarlatılmış kutuda tek kenar şeridi (`border-l-4`) kullanılmaz — tam ç
 - `k-sahne` (+`k-nefes`, `k-cam--marka`) — lacivert sahne hero; `k-perde` — maskeli başlık açılışı; `k-iskelet` — parıltılı yükleme; `k-cizgi` — tel ayraç.
 - **Segment** (Fikstur deseni): aktif = `bg-[var(--brand-red)] text-white`; pasif = `bg-[var(--bg-subtle)] border-[var(--border-subtle)]`; ortak: `px-3.5 py-1.5 rounded-xl text-xs font-extrabold` + `aria-pressed`.
 - **Forma madalyonu + slot** (Kadro Kur): mevki kodu dört renktir ve her yüzeyde aynı kalır — Kaleci kehribar, Defans lacivert/beyaz, Orta Saha zümürüt, Forvet kırmızı. Boş slot = kesikli çerçeve + kısa kod (`KL/DF/OS/FV`); dolu slot = lacivert forma kartı + yuvarlak numara madalyonu (`k-sayi`, Anton yok — UI ağırlığı). Sürüklemede eş mevki kehribar parlar, yabancı mevki kurumsal kırmızı; düşene kadar slot `scale(1.06)` ile bekler.
+
+- **Eski görünüm kararı (18.12 akşam, sahip onayı):** ana sayfa `eski-hal-2026-12-17` (a909557) kompozisyonuna döndü — rozet çipi + cam kulüp kartlı hero, `KayitBandi` marquee'leri (hero altı + footer), Sayaç'lı rakamlar bandı, 01–04 numaralı "Neden İkbal" kartları, `k-nefes` glow gözleri, `k-sarkac` arma salınımı ve "AŞAĞI KAYDIR" oku. Skorboard denemesi (`MacGunuSkorboardu`) kaldırıldı.
+- **Sahip onaylı istisna:** hero ve kapanış bandının ALTINDA tam genişlik kırmızı şerit (`border-b-4 border-[var(--brand-red)]`) marka imzasıdır ve kalıcıdır; §3'teki tek-kenar-şeridi yasağı İÇ İÇE kartlar ve serbest hem'ler içindir, bu iki bant dışındadır.
+- **k-scroll-ilerleme**: üstte 3px scroll ilerleme çubuğu — saf CSS `animation-timeline: scroll()` (JS/framer YOK; desteklemeyen tarayıcıda görünmez, reduced-motion'da kapalı). Eski `KaydirmaCubugu`nun (framer) yerini aldı; framer layout bundle'ına dönmez.
+- **Maç kodu/verisi**: `lib/mac-metni.ts` ortak sözlük — `kisaKod` (tr-TR küçük harf; `/i` bayrağı "İ" ile "i"yi eşleştirmez, `toLocaleLowerCase("tr-TR")` şart), `sahaAdiMi` ("Belirtilmedi" saha adı değildir → "Çorum Saha"), `bayHaftaMi`. Ana sayfa ve Fikstür aynı sözlüğü kullanır.
 
 İkon seti yok: inline SVG, tek çizgi sözleşmesi — `strokeWidth 2.2`, `strokeLinecap/Join: round`, `aria-hidden`. Emoji/Unicode glif ikon değildir.
 

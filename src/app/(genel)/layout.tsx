@@ -32,6 +32,9 @@ export default function GenelLayout({
       >
         İçeriğe geç
       </a>
+      {/* Scroll ilerleme çubuğu — saf CSS (animation-timeline: scroll()).
+          Desteklemeyen tarayıcıda görünmez; JS maliyeti sıfır. */}
+      <span aria-hidden="true" className="k-scroll-ilerleme" />
       <Navbar />
       <main id="icerik" className="w-full flex-1">
         <KulupGenelKapsayici>{children}</KulupGenelKapsayici>

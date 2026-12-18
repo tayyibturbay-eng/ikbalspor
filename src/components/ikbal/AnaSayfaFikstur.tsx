@@ -8,6 +8,7 @@ import { TaskAssignment } from "@/types/club";
 import { ikbalMacMi } from "@/lib/ikbal-mac";
 import { resolveTeamLogoUrl } from "@/lib/team-logo-matcher";
 import { SPRING } from "@/lib/motion";
+import { kisaKod, sahaAdiMi } from "@/lib/mac-metni";
 
 export interface ClubMatchResult {
   id: string;
@@ -80,17 +81,6 @@ function parseSides(title?: string | null): { left: string; right: string } {
   return { left: title.trim(), right: "Çorum İkbal Spor" };
 }
 
-function makeShortCode(name: string): string {
-  const cleaned = name
-    .replace(/\b(Çorum|Spor|Kulübü|SK|FK|Gençlik|Belediye|U\d+)\b/gi, "")
-    .trim();
-  const base = cleaned || name;
-  const words = base.split(/\s+/).filter(Boolean);
-  if (words.length >= 2) {
-    return (words[0][0] + words[1].slice(0, 2)).toUpperCase();
-  }
-  return base.slice(0, 3).toUpperCase();
-}
 
 function TeamCrest({ name }: { name: string }) {
   const logoUrl = resolveTeamLogoUrl(name);
@@ -108,7 +98,7 @@ function TeamCrest({ name }: { name: string }) {
   }
   return (
     <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl mx-auto bg-[var(--brand-navy)] text-white flex items-center justify-center font-black text-sm tracking-wider">
-      {makeShortCode(name)}
+      {kisaKod(name)}
     </div>
   );
 }
@@ -233,7 +223,12 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
   }, [matchTasks, results, nowKey]);
 
   return (
-    <section className="rounded-3xl bg-[var(--bg-subtle)] text-[var(--text-primary)] border border-[var(--border-subtle)] p-6 sm:p-9 space-y-6 shadow-sm tabular-nums">
+    <section className="relative overflow-hidden rounded-3xl bg-[var(--bg-subtle)] text-[var(--text-primary)] border border-[var(--border-subtle)] p-6 sm:p-9 space-y-6 shadow-sm tabular-nums">
+      {/* Saha dili: hero'nun santra teli burada da sürer — tek tel, sağ üstte */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-24 -right-24 h-48 w-48 rounded-full border border-[var(--border-strong)] opacity-40"
+      />
       <div className="flex flex-col items-center text-center space-y-3">
         <div className="flex items-center gap-3 w-full max-w-md">
           <span className="h-px flex-1 bg-[var(--border-strong)]" />
@@ -301,28 +296,31 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
 
                   <div className="space-y-2 text-center">
                     <div className="text-[10px] font-black uppercase tracking-[0.16em] text-[var(--text-muted)]">
-                      {item.location || "Çorum Saha"}
+                      {sahaAdiMi(item.location || "") ? item.location : "Çorum Saha"}
                     </div>
 
                     <div className="grid grid-cols-3 items-center gap-2 pt-1">
                       <div className="space-y-1.5 min-w-0">
                         <TeamCrest name={homeName} />
                         <div className="font-black text-base sm:text-lg tracking-tight text-[var(--text-primary)] truncate">
-                          {makeShortCode(homeName)}
+                          {kisaKod(homeName)}
                         </div>
                         <div className="text-[11px] font-bold text-[var(--text-secondary)] truncate">
                           {homeName}
                         </div>
                       </div>
 
-                      <div className="font-black text-2xl sm:text-3xl text-[var(--brand-red)]">
-                        V
+                      <div
+                        aria-hidden="true"
+                        className="k-buyukyazi text-lg sm:text-xl text-[var(--brand-red-text)] opacity-70"
+                      >
+                        VS
                       </div>
 
                       <div className="space-y-1.5 min-w-0">
                         <TeamCrest name={awayName} />
                         <div className="font-black text-base sm:text-lg tracking-tight text-[var(--text-primary)] truncate">
-                          {makeShortCode(awayName)}
+                          {kisaKod(awayName)}
                         </div>
                         <div className="text-[11px] font-bold text-[var(--text-secondary)] truncate">
                           {awayName}
@@ -373,21 +371,21 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
                   <span className="truncate">
                     {formatShortDateTime(res.match_date || res.created_at, null)}
                   </span>
-                  <span className="px-2 py-0.5 rounded bg-[var(--brand-red)]/12 text-[var(--brand-red)] shrink-0">
+                  <span className="px-2 py-0.5 rounded bg-[var(--brand-red-soft)] text-[var(--brand-red-text)] shrink-0">
                     {res.age_group || "MS"}
                   </span>
                 </div>
 
                 <div className="space-y-2 text-center">
                   <div className="text-[10px] font-black uppercase tracking-[0.16em] text-[var(--text-muted)]">
-                    {res.location || "Geçmiş Karşılaşma"}
+                    {sahaAdiMi(res.location || "") ? res.location : "Geçmiş Karşılaşma"}
                   </div>
 
                   <div className="grid grid-cols-3 items-center gap-2 pt-1">
                     <div className="space-y-1.5 min-w-0">
                       <TeamCrest name={homeName} />
                       <div className="font-black text-base sm:text-lg tracking-tight text-[var(--text-primary)] truncate">
-                        {makeShortCode(homeName)}
+                        {kisaKod(homeName)}
                       </div>
                       <div className="text-[11px] font-bold text-[var(--text-secondary)] truncate">
                         {homeName}
@@ -398,7 +396,7 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
                       <div className="font-black text-2xl sm:text-3xl text-[var(--text-primary)] tracking-tight">
                         {res.home_score ?? 0} : {res.away_score ?? 0}
                       </div>
-                      <div className="text-[10px] font-black uppercase tracking-widest text-[var(--brand-red)]">
+                      <div className="text-[10px] font-black uppercase tracking-widest text-[var(--brand-red-text)]">
                         MS
                       </div>
                     </div>
@@ -406,7 +404,7 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
                     <div className="space-y-1.5 min-w-0">
                       <TeamCrest name={awayName} />
                       <div className="font-black text-base sm:text-lg tracking-tight text-[var(--text-primary)] truncate">
-                        {makeShortCode(awayName)}
+                        {kisaKod(awayName)}
                       </div>
                       <div className="text-[11px] font-bold text-[var(--text-secondary)] truncate">
                         {awayName}

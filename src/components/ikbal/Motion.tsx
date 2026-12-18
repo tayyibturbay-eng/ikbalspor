@@ -10,7 +10,11 @@ import {
   useScroll,
   useTransform,
 } from "framer-motion";
-import { EASE, SIRA, VITRIN } from "@/lib/motion";
+import { EASE, SIRA, SPRING, VITRIN } from "@/lib/motion";
+
+/* KaydirmaCubugu (18.12): framer `useScroll`+`useSpring` yerine saf CSS
+   scroll-driven animation — layout.tsx'te `.k-scroll-ilerleme` span'ı.
+   framer artık layout bundle'ına girmiyor; hareket azaltmada CSS kapatır. */
 
 export function ParalaksKatman({
   children,
@@ -96,7 +100,8 @@ export function Sira({
 }
 
 /**
- * Sıra öğesi: Sira içindeyse perde arkasından yayla doğar.
+ * Sıra öğesi: Sira içindeyse perde arkasından yayla doğar;
+ * üzerine gelince hafifçe kalkar.
  */
 export function SiraOgesi({
   children,
@@ -108,7 +113,12 @@ export function SiraOgesi({
   const azaltilmis = useReducedMotion();
   if (azaltilmis) return <div className={className}>{children}</div>;
   return (
-    <motion.div className={className} variants={VITRIN}>
+    <motion.div
+      className={className}
+      variants={VITRIN}
+      whileHover={{ y: -2 }}
+      transition={SPRING.keskin}
+    >
       {children}
     </motion.div>
   );
@@ -256,3 +266,60 @@ export function Olcek({
   );
 }
 
+/**
+ * Kayıt Bandı: sonsuz kayan fuar şeridi; üzerine gelinir durur.
+ * Azaltılmış harekette duruk ve sarılı liste olarak gösterilir.
+ */
+export function KayitBandi({
+  ogeler,
+  sure = 42,
+  ariaLabel,
+  className,
+}: {
+  ogeler: readonly string[];
+  sure?: number;
+  ariaLabel?: string;
+  className?: string;
+}) {
+  const azaltilmis = useReducedMotion();
+
+  if (azaltilmis) {
+    return (
+      <div
+        aria-label={ariaLabel}
+        className={`flex flex-wrap items-center justify-center gap-x-8 gap-y-2 ${
+          className ?? ""
+        }`}
+      >
+        {ogeler.map((o) => (
+          <span key={o}>{o}</span>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      aria-label={ariaLabel}
+      role="marquee"
+      className={`k-kayit ${className ?? ""}`}
+      style={{ "--kayit-sure": `${sure}s` } as React.CSSProperties}
+    >
+      <div className="k-kayit-iz">
+        {[0, 1].map((kume) => (
+          <div
+            key={kume}
+            aria-hidden={kume === 1 ? true : undefined}
+            className="flex shrink-0 items-center gap-[var(--kayit-bosluk,3.5rem)]"
+          >
+            {ogeler.map((o) => (
+              <span key={`${kume}-${o}`} className="shrink-0">
+                {o}
+              </span>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
