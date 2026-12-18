@@ -684,10 +684,10 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
                 transition={SPRING.yumusak}
               >
                 <Link
-                  href="/fikstur"
+                  href="/mac-merkezi"
                   className="h-full inline-flex items-center gap-2 px-5 py-4 rounded-2xl border border-white/25 bg-white/8 hover:bg-white/15 text-white text-xs sm:text-sm font-black transition-colors"
                 >
-                  Fikstür &amp; Sonuçlar
+                  Maç Merkezi
                   <span aria-hidden="true" className="text-amber-300">
                     →
                   </span>

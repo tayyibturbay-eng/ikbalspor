@@ -367,13 +367,16 @@ body {
     content: "";
     /* 17.12 UX denetimi: Tailwind `block` yardımcıları .k-koz'un display'ini
        ezdiğinde (inline-flex → block) nokta ::before'ı görünmez oluyordu —
-       ~17 başlık noktasız kalıyordu. Kendi display'ini sabitle. */
+       ~17 başlık noktasız kalıyordu. Kendi display'ini sabitle.
+       18.12 DÜZELTME (kullanıcı: "noktalar düzensiz duruyor"): 0.35em birimiydi
+       — etiketin font-size'ına göre 4px ile 8px arası değişiyor, bölümden bölüme
+       farklı boyutta nokta doğuyordu. SABİT 6px: her yerde aynı Punkt. */
     display: inline-block;
-    width: 0.35em;
-    height: 0.35em;
+    width: 6px;
+    height: 6px;
     border-radius: 999px;
     background: currentColor;
-    opacity: 0.7;
+    opacity: 0.85;
     flex: none;
   }
 
@@ -571,6 +574,16 @@ body {
   textarea.k-alan {
     resize: vertical;
     min-height: 4.5rem;
+  }
+
+  /* 18.12 (kullanıcı: "koyu temada formasyon ve oyun planı kutusunun
+     içindekiler belirsizleşiyor"): Windows/Chrome native <option> listesini
+     KODUKLAMA beyaz zemine boyar; koyu temadaki açık renk metin o beyazda
+     kayboluyor. Seçenek elemanlarına temanın kendi renklerini ver. */
+  select.k-alan option,
+  select.k-alan optgroup {
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
   }
 
   /* — Etiket: rozet ailesi (varyantlar bağımsız da çalışır) — */

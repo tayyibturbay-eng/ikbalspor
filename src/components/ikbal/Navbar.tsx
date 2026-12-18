@@ -22,7 +22,7 @@ const CLUB_DROPDOWN_ITEMS = [
 ] as const;
 
 const MAIN_NAV_ITEMS = [
-  { href: "/fikstur", label: "Fikstür" },
+  { href: "/mac-merkezi", label: "Maç Merkezi" },
   { href: "/kadro-kur", label: "Kadro Kur" },
   { href: "/medya", label: "Medya" },
   { href: "/kayit", label: "Başvuru" },

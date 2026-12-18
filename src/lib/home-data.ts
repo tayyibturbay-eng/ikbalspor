@@ -158,7 +158,11 @@ export async function loadHomeSummary(
       // Tip'te durmalarının sebebi mobil ikizlerle (fixture-data) aynı şekli
       // koruyan savunmacı `|| opponent` zincirleri.
       .select(
-        "id,title,description,notes,age_group,event_date,match_time,location,home_team,away_team,has_shuttle,task_type,created_at"
+        // 18.12 widget onarımı: home_goals/away_goals/score/lig_grubu EKLENDİ —
+        // olmadan AnaSayfaFikstur skoru hiç göremiyordu (hep undefined → sahte
+        // 0-0 kartları) ve lig_grubu null kaldığı için A/B gruplu ligler (U14)
+        // tek yanlış tabloda birleşiyordu.
+        "id,title,description,notes,age_group,event_date,match_time,location,home_team,away_team,has_shuttle,task_type,created_at,home_goals,away_goals,score,lig_grubu"
       )
       .gte("event_date", pencereGeri)
       .lte("event_date", pencereIleri)

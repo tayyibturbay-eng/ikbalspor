@@ -1,9 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Iskelet, Vitrin } from "@/components/ikbal/Motion";
+import { SayfaBasligi } from "@/components/ikbal/SayfaBasligi";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeClubTables, type ClubTableEvent } from "@/lib/realtime-club";
 import {
@@ -123,14 +123,6 @@ function TeamLogoBadge({
     </span>
   );
 }
-
-/**
- * MAÇ MERKEZİ sezon etiketi (18.12). Veritabanında sezon kolonu YOK —
- * corumfit-sync yalnız "2026–2027 Sezonu" başlığıyla yazıyor. Bu yüzden
- * sezon açılır kutusu tek GERÇEK seçeneği gösterir; sahte sezon listesi
- * uydurmak yerine dürüst tek opsiyon tercih edildi (kullanıcı onayına açık).
- */
-const SEZON_ETIKETI = "2026–2027";
 
 /** event_date + match_time metinlerini Date'e çevirir. TRT sabit +03:00 ile
  *  eklenir: Vercel UTC'de çalışıyor; "yerel" parse sunucuyu 3 saat kaydırırdı.
@@ -578,6 +570,13 @@ export default function FiksturView({
     const l = (aktifPuanLigi || "").toLocaleUpperCase("tr-TR");
     return l.includes("SÜPER AMATÖR") || /(^|[^0-9])1\s*\.?\s*AMATÖR/.test(l);
   }, [aktifPuanLigi]);
+  // DÜŞME KURALI (kullanıcı, 18.12: "Süper Amatör Lig'de son iki takım
+  // düşüyor"): yalnız Çorum Süper Amatör Ligi'nde SON 2 sıra küme düşer —
+  // kırmızı bant. 1. Amatör ve yaş gruplarında düşme bandı çizilmez.
+  const superAmatorMu = useMemo(
+    () => (aktifPuanLigi || "").toLocaleUpperCase("tr-TR").includes("SÜPER AMATÖR"),
+    [aktifPuanLigi]
+  );
   const [grupSecim, setGrupSecim] = useState<string | null>(null);
   const aktifGrup = useMemo(() => {
     if (puanGruplari.length === 0) return null;
@@ -651,42 +650,24 @@ export default function FiksturView({
 
   return (
     <div className="bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors tabular-nums">
-      {/* ============================================================== */}
-      {/* MAÇ MERKEZİ hero (18.12) — TS /mac-merkezi'nin breadcrumb +     */}
-      {/* Anton başlık bandı; İkbal lacivert/kırmızı kimliğiyle.          */}
-      {/* ============================================================== */}
-      <div className="bg-[linear-gradient(100deg,var(--brand-deep)_0%,var(--brand-navy)_55%,var(--brand-navy-hover)_100%)] text-white">
-        <div className="max-w-6xl w-full mx-auto px-4 py-8 sm:py-10">
-          <div className="flex items-center gap-2 text-[11px] font-bold text-white/60">
-            <Link href="/" className="hover:text-white transition-colors">
-              Anasayfa
-            </Link>
-            <span aria-hidden="true">/</span>
-            <span className="text-white font-extrabold">Maç Merkezi</span>
-          </div>
-          <h1 className="k-buyukyazi text-4xl sm:text-6xl mt-3">Maç Merkezi</h1>
-          <p className="text-xs sm:text-sm font-semibold text-white/70 mt-3 max-w-xl leading-relaxed">
-            Tüm yaş gruplarının fikstürü, maç sonuçları ve puan durumu tek ekranda.
-          </p>
-        </div>
+      {/* MAÇ MERKEZİ hero (18.12): özel lacivert gradyan bandı KALDIRILDI —
+          kullanıcı "bu kutucuk diğer sayfalardan farklı bir temada, aynı hale
+          getir" dedi. Artık tüm genel sayfaların kullandığı ortak <SayfaBasligi>
+          (k-sahne teması, yuvarlak köşe, kırmızı çizgi) + onda gömülü breadcrumb. */}
+      <div className="mb-6">
+        <SayfaBasligi
+          rozet="Skorbord • Fikstür • Puan Durumu"
+          baslik="Maç Merkezi"
+          aciklama="Tüm yaş gruplarının fikstürü, maç sonuçları ve puan durumu tek ekranda."
+        />
       </div>
 
-      {/* SEZON & TAKIM FİLTRESİ — TS'de Sezon/Müsabaka/Turnuva seçer; bizde
-          Sezon dürüst tek seçenek (DB'de sezon kolonu yok), Takım = yaş grubu
-          (mevcut selectedGroup durumuna bağlı). */}
+      {/* TAKIM FİLTRESİ — Takım = yaş grubu (mevcut selectedGroup durumuna
+          bağlı). SEZON SEÇİCİ 18.12'de kaldırıldı (kullanıcı: "sezon seçme
+          işini hem mobilden hem webden kaldır") — DB'de sezon kolonu yoktu,
+          tek seçeneekli kutu yalnız yer kaplıyordu. */}
       <div className="bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)]">
         <div className="max-w-6xl w-full mx-auto px-4 py-4 flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1">
-            <span className="k-koz text-[9px] !text-[var(--text-muted)]">Sezon</span>
-            <select
-              value={SEZON_ETIKETI}
-              disabled
-              title="Tek aktif sezon — veritabanında sezon kolonu yoktur"
-              className="appearance-none rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-extrabold text-[var(--text-secondary)] min-w-[8.5rem] cursor-not-allowed"
-            >
-              <option value={SEZON_ETIKETI}>{SEZON_ETIKETI}</option>
-            </select>
-          </label>
           <label className="flex flex-col gap-1">
             <span className="k-koz text-[9px] !text-[var(--text-muted)]">Takım</span>
             <select
@@ -925,6 +906,16 @@ export default function FiksturView({
                         aktifGrup?.basladiMi !== false &&
                         puanSatirlari.length >= 4 &&
                         i < bantGenisligi;
+                      // SAL düşme hattı: son 2 sıra kırmızı (lig başladıysa ve
+                      // tabloda en az 4 takım varsa; yükselme bandıyla çakışmaz).
+                      const dusmeMi =
+                        !ikbalMi &&
+                        !playoffMi &&
+                        superAmatorMu &&
+                        !finalGrubuMu &&
+                        aktifGrup?.basladiMi !== false &&
+                        puanSatirlari.length >= 4 &&
+                        i >= puanSatirlari.length - 2;
                       return (
                         <div
                           key={s.team}
@@ -936,9 +927,11 @@ export default function FiksturView({
                                     ? finalGrubuMu
                                       ? "bg-amber-400/[0.10]"
                                       : "bg-emerald-500/[0.07]"
-                                    : i % 2 === 1
-                                      ? "bg-[var(--bg-subtle)]"
-                                      : ""
+                                    : dusmeMi
+                                      ? "bg-red-500/[0.08]"
+                                      : i % 2 === 1
+                                        ? "bg-[var(--bg-subtle)]"
+                                        : ""
                                 }`
                           }
                           style={
@@ -1007,6 +1000,18 @@ export default function FiksturView({
                             : "İlk 2 — Playoff"}
                       </span>
                     ) : null}
+                    {puanSatirlari.length >= 4 &&
+                    superAmatorMu &&
+                    !finalGrubuMu &&
+                    aktifGrup?.basladiMi !== false ? (
+                      <span className="inline-flex items-center gap-1">
+                        <span
+                          className="w-2 h-2 rounded-sm inline-block bg-red-500/70"
+                          aria-hidden="true"
+                        />
+                        Son 2 — Düşme hattı
+                      </span>
+                    ) : null}
                     <span className="inline-flex items-center gap-1">
                       <span
                         className="w-2 h-2 rounded-sm inline-block"
@@ -1022,9 +1027,11 @@ export default function FiksturView({
                   <p className="text-[10px] font-semibold text-[var(--text-muted)] leading-relaxed">
                     Eşitlik bozma: puan → ikili averaj → genel averaj → atılan gol.
                     Skorlar Corumfit senkronuyla otomatik güncellenir.
-                    {yukselmeLigiMi
-                      ? " Bu ligde play-off yok; 1. sıra bir üst lige yükselir. Düşme hattı yoktur."
-                      : " İlk 2 sıra play-off oynar; düşme hattı yoktur."}
+                    {superAmatorMu
+                      ? " Bu ligde play-off yok; 1. sıra bir üst lige yükselir, son 2 sıra bir alt lige düşer."
+                      : yukselmeLigiMi
+                        ? " Bu ligde play-off yok; 1. sıra bir üst lige yükselir. Düşme hattı yoktur."
+                        : " İlk 2 sıra play-off oynar; düşme hattı yoktur."}
                   </p>
                 </>
               )}

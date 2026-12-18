@@ -414,10 +414,10 @@ export function PlayerPuanDurumuSection({
       <div className="flex items-center justify-between gap-3 mb-3">
         <span className="k-koz text-koz">Puan Durumu</span>
         <Link
-          href="/fikstur"
+          href="/mac-merkezi"
           className="text-[11px] font-extrabold text-[var(--brand-ink)] hover:underline"
         >
-          Fikstür için →
+          Maç Merkezi için →
         </Link>
       </div>
       {govde}

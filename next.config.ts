@@ -9,6 +9,17 @@ import type { NextConfig } from "next";
 // olabilir; bu yüzden veri görselleri SmartImage üzerinden render edilir ve
 // izin listesinde olmayan hostlar ham <img> olarak bırakılır (400 hatası yerine).
 const nextConfig: NextConfig = {
+  // 18.12: /fikstur → /mac-merkezi (yönlendirme). Eski bağlantılar, yer
+  // imleri ve Google'daki eski indeksleme ölü 404'e düşmesin.
+  async redirects() {
+    return [
+      {
+        source: "/fikstur",
+        destination: "/mac-merkezi",
+        permanent: true,
+      },
+    ];
+  },
   images: {
     remotePatterns: [
       { protocol: "https", hostname: "*.supabase.co" },

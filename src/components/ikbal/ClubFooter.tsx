@@ -12,7 +12,7 @@ const KULUP_LINKS = [
 ] as const;
 
 const SITE_LINKS = [
-  { href: "/fikstur", label: "Fikstür" },
+  { href: "/mac-merkezi", label: "Maç Merkezi" },
   { href: "/kadro-kur", label: "Kadro Kur" },
   { href: "/medya", label: "Medya" },
   { href: "/gizlilik-politikasi", label: "Gizlilik Politikası" },

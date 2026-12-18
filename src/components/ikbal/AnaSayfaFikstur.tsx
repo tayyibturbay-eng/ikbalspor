@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { motion, useReducedMotion } from "framer-motion";
@@ -9,11 +9,6 @@ import { ikbalMacMi } from "@/lib/ikbal-mac";
 import { resolveTeamLogoUrl } from "@/lib/team-logo-matcher";
 import { SPRING } from "@/lib/motion";
 import { kisaKod, sahaAdiMi } from "@/lib/mac-metni";
-import {
-  puanDurumuGruplari,
-  puanLigEtiketi,
-  type PuanMaaci,
-} from "@/lib/puan-durumu";
 
 export interface ClubMatchResult {
   id: string;
@@ -41,10 +36,12 @@ interface AnaSayfaFiksturProps {
 }
 
 /**
- * MAÇ MERKEZİ sezon etiketi — FiksturView ile aynı dürüst karar: DB'de sezon
- * kolonu yok, tek gerçek sezon listelenir (sahte liste uydurulmaz).
+ * 18.12 (kullanıcı: "sayacı kaldıralım, gerekirse sonra ekleriz; puan durumunu
+ * da kaldıralım; sezon seçme işini kaldır") — vitrin incelendi: geri sayım
+ * kartı (farklı boyutu rayda asenkron duruyordu), mini puan durumu ve sezon
+ * seçici KALDIRILDI. Kalan: takım seçimi + gerçek skorlu son maçlar + CTA.
+ * Sayaç/standart kodları silindi; geri eklemek isterseniz git geçmişinde duruyor.
  */
-const SEZON_ETIKETI = "2026–2027";
 
 function formatShortDateTime(
   rawDate?: string | null,
@@ -65,21 +62,6 @@ function parseMatchKey(rawDate?: string | null, rawTime?: string | null): string
   const datePart = (rawDate || "").trim().slice(0, 10);
   const timePart = (rawTime || "00:00").trim().slice(0, 5).padStart(5, "0");
   return `${datePart}T${timePart}`;
-}
-
-/**
- * epoch ms — TRT SABİT +03:00 ile. Vercel UTC'de çalıştığı için yerel parse
- * sunucu tarafında geri sayımı 3 saat kaydırırdı; sabit ofset her iki tarafta
- * da aynı anı üretir (Türkiye'de yaz saati uygulaması yok).
- */
-function maçEpochMs(date?: string | null, time?: string | null): number | null {
-  if (!date) return null;
-  const d = String(date).trim().slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
-  const t = (time || "00:00").trim().slice(0, 5);
-  const hh = /^\d{1,2}:\d{2}$/.test(t) ? t.padStart(5, "0") : "00:00";
-  const ms = new Date(`${d}T${hh}:00+03:00`).getTime();
-  return Number.isNaN(ms) ? null : ms;
 }
 
 function isMatchTask(taskType?: string | null): boolean {
@@ -108,7 +90,7 @@ function parseSides(title?: string | null): { left: string; right: string } {
   return { left: title.trim(), right: "Çorum İkbal Spor" };
 }
 
-function TeamCrest({ name, boyut = 44 }: { name: string; boyut?: number }) {
+function TeamCrest({ name, boyut = 36 }: { name: string; boyut?: number }) {
   const logoUrl = resolveTeamLogoUrl(name);
   if (logoUrl) {
     return (
@@ -133,82 +115,8 @@ function TeamCrest({ name, boyut = 44 }: { name: string; boyut?: number }) {
   );
 }
 
-/**
- * Ana sayfa geri sayımı (TS "Maç Merkezi" kartının İkbal uyarlaması).
- * SSR-güvenli: mount'tan önce iki taraf da aynı "--" iskeletini basar;
- * Date.now() ilk renderda basılırsa hydration uyuşmazlığı üretirdi.
- */
-function AnaGeriSayim({ hedefMs }: { hedefMs: number }) {
-  const [kalan, setKalan] = useState<number | null>(null);
-  useEffect(() => {
-    const tick = () => setKalan(hedefMs - Date.now());
-    tick();
-    const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
-  }, [hedefMs]);
-
-  const satır = (degerler: string[]) => (
-    <div className="grid grid-cols-4 items-end gap-1 text-center">
-      {[
-        [degerler[0], "GÜN"],
-        [degerler[1], "SAAT"],
-        [degerler[2], "DAKİKA"],
-        [degerler[3], "SANİYE"],
-      ].map(([deger, etiket], i) => (
-        <div
-          key={etiket}
-          className={`flex flex-col items-center gap-1 ${
-            i < 3 ? "border-r border-[var(--border-subtle)]" : ""
-          }`}
-        >
-          <span className="k-sayi text-xl sm:text-2xl font-black text-[var(--brand-navy)] leading-none">
-            {deger}
-          </span>
-          <span className="text-[8px] font-black uppercase tracking-wide text-[var(--text-muted)]">
-            {etiket}
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-
-  if (kalan === null) return satır(["--", "--", "--", "--"]);
-  if (kalan <= 0) {
-    return (
-      <div className="py-2 text-center text-sm font-black uppercase tracking-widest text-[var(--brand-red)]">
-        Maç Başladı
-      </div>
-    );
-  }
-  const totalSn = Math.floor(kalan / 1000);
-  return satır([
-    String(Math.floor(totalSn / 86400)),
-    String(Math.floor((totalSn % 86400) / 3600)).padStart(2, "0"),
-    String(Math.floor((totalSn % 3600) / 60)).padStart(2, "0"),
-    String(totalSn % 60).padStart(2, "0"),
-  ]);
-}
-
 export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
   const azaltilmis = useReducedMotion();
-
-  // Saat İSTANBUL'a sabit: sunucu UTC'de, ziyaretçi UTC+3'te üretirse SSR ile
-  // client ilk render farklı "yaklaşan maç" listesi basardı (hydration mismatch,
-  // 17.12 denetimi #3). Intl ile iki taraf da aynı anahtarı üretir.
-  const nowKey = useMemo(() => {
-    const parts = new Intl.DateTimeFormat("tr-TR", {
-      timeZone: "Europe/Istanbul",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    }).formatToParts(new Date());
-    const get = (t: Intl.DateTimeFormatPartTypes) =>
-      parts.find((p) => p.type === t)?.value ?? "00";
-    return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
-  }, []);
 
   // Ana sayfa Maç Merkezi vitrini YALNIZ kulübümüzün maçlarını gösterir;
   // Corumfit senkronu lig genelinin tamamını yazdığı için süzgeç şarttır.
@@ -235,26 +143,10 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
     [matchTasks, aktifTakim]
   );
 
-  // Sıradaki maç: seçili takvimin EN YAKIN tarihli gelecekteki maçı.
-  const sonrakiMac = useMemo(() => {
-    const aday = filtreliMac
-      .filter(
-        (t) =>
-          t.event_date &&
-          parseMatchKey(t.event_date, t.match_time) >= nowKey
-      )
-      .sort((a, b) =>
-        parseMatchKey(a.event_date, a.match_time).localeCompare(
-          parseMatchKey(b.event_date, b.match_time)
-        )
-      );
-    return aday[0] ?? null;
-  }, [filtreliMac, nowKey]);
-
-  const sonrakiEpoch = sonrakiMac
-    ? maçEpochMs(sonrakiMac.event_date, sonrakiMac.match_time)
-    : null;
-
+  // SONUÇLAR — 18.12 ONARIM: yalnız GERÇEK skor verisi olan maçlar listelenir.
+  // Eskiden skoru olmayan geçmiş maçlar da girip sahte "MS 0 – 0" kartı
+  // basıyordu (isPast dalı + ?? 0). Skor sırası: match_results satırı →
+  // tasks_assignments gol kolonları → başlıktaki skor metni.
   const sonuclar = useMemo<ClubMatchResult[]>(() => {
     const resultById = new Map<string, ClubMatchResult>();
     for (const r of results) {
@@ -264,22 +156,19 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
     const fromTasks = [...filtreliMac]
       .filter((t) => {
         const parsedStr = parseScoreFromString(t.score);
-        const hasTaskScore =
+        return (
           (t.home_goals !== null && t.home_goals !== undefined) ||
           (t.away_goals !== null && t.away_goals !== undefined) ||
           parsedStr !== null ||
-          Boolean(resultById.get(t.id));
-        const isPast =
-          Boolean(t.event_date) &&
-          parseMatchKey(t.event_date, t.match_time) < nowKey;
-        return hasTaskScore || isPast;
+          Boolean(resultById.get(t.id))
+        );
       })
       .sort((a, b) =>
         parseMatchKey(b.event_date, b.match_time).localeCompare(
           parseMatchKey(a.event_date, a.match_time)
         )
       )
-      .slice(0, 3)
+      .slice(0, 4)
       .map((t) => {
         const matched = resultById.get(t.id);
         const parsedStr = parseScoreFromString(t.score);
@@ -288,12 +177,12 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
           matched?.home_score ??
           (t.home_goals !== null && t.home_goals !== undefined
             ? t.home_goals
-            : parsedStr?.home ?? 0);
+            : (parsedStr?.home ?? null));
         const awayVal =
           matched?.away_score ??
           (t.away_goals !== null && t.away_goals !== undefined
             ? t.away_goals
-            : parsedStr?.away ?? 0);
+            : (parsedStr?.away ?? null));
 
         return {
           id: t.id,
@@ -318,46 +207,8 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
           String(a.match_date || a.created_at || "")
         )
       )
-      .slice(0, 3);
-  }, [filtreliMac, results, nowKey, aktifTakim]);
-
-  // Mini puan durumu: FiksturView ile aynı kütüphane (puan-durumu.ts).
-  // Oynanmamış maçlar NaN taşır → kütüphane eler; BAŞLAMAMIŞ lig kararı
-  // tarihlerle verilir. Seçili yaş grubunun ligi baz alınır.
-  const puanDurumuKüçük = useMemo(() => {
-    const resultById = new Map<string, ClubMatchResult>();
-    for (const r of results) if (r && r.id) resultById.set(r.id, r);
-    const meslar: PuanMaaci[] = [];
-    for (const t of filtreliMac) {
-      const sides = parseSides(t.title);
-      const home = (t.home_team || sides.left).trim();
-      const away = (t.away_team || sides.right).trim();
-      if (!home || !away) continue;
-      const matched = resultById.get(t.id);
-      const parsedStr = parseScoreFromString(t.score);
-      const hg = matched?.home_score ?? t.home_goals ?? parsedStr?.home;
-      const ag = matched?.away_score ?? t.away_goals ?? parsedStr?.away;
-      meslar.push({
-        home,
-        away,
-        homeGoals: hg ?? NaN,
-        awayGoals: ag ?? NaN,
-        grup: t.lig_grubu ?? null,
-        tarih: t.event_date ?? null,
-      });
-    }
-    if (meslar.length === 0) return null;
-    const gruplar = puanDurumuGruplari(meslar);
-    return (
-      gruplar.find((g) =>
-        g.satirlar.some((s) =>
-          s.team.toLocaleLowerCase("tr-TR").includes("ikbal")
-        )
-      ) ?? gruplar[0] ?? null
-    );
-  }, [filtreliMac, results]);
-
-  const bosMu = !sonrakiMac && sonuclar.length === 0 && !puanDurumuKüçük;
+      .slice(0, 4);
+  }, [filtreliMac, results, aktifTakim]);
 
   return (
     <section className="relative overflow-hidden rounded-3xl bg-[var(--bg-subtle)] text-[var(--text-primary)] border border-[var(--border-subtle)] p-6 sm:p-9 space-y-6 shadow-sm tabular-nums">
@@ -367,7 +218,7 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
         className="pointer-events-none absolute -top-24 -right-24 h-48 w-48 rounded-full border border-[var(--border-strong)] opacity-40"
       />
 
-      {/* Başlık + sezon/takım seçimi (TS ana sayfa Maç Merkezi deseni) */}
+      {/* Başlık + takım seçimi (sezon seçici 18.12'de kaldırıldı) */}
       <div className="flex flex-col items-center text-center space-y-4">
         <div className="flex items-center gap-3 w-full max-w-md">
           <span className="h-px flex-1 bg-[var(--border-strong)]" />
@@ -376,224 +227,83 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
           </h2>
           <span className="h-px flex-1 bg-[var(--border-strong)]" />
         </div>
-        <div className="flex flex-wrap items-end justify-center gap-3">
-          <label className="flex flex-col gap-1 text-left">
-            <span className="k-koz text-[9px] !text-[var(--text-muted)]">Sezon</span>
-            <select
-              value={SEZON_ETIKETI}
-              disabled
-              title="Tek aktif sezon — veritabanında sezon kolonu yoktur"
-              className="appearance-none rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-extrabold text-[var(--text-secondary)] min-w-[8rem] cursor-not-allowed"
-            >
-              <option value={SEZON_ETIKETI}>{SEZON_ETIKETI}</option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-left">
-            <span className="k-koz text-[9px] !text-[var(--text-muted)]">Takım</span>
-            <select
-              value={aktifTakim}
-              onChange={(e) => setTakim(e.target.value)}
-              className="appearance-none rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-extrabold text-[var(--text-primary)] min-w-[10rem] cursor-pointer"
-            >
-              {yasGruplari.map((grp) => (
-                <option key={grp} value={grp}>
-                  {grp}
-                </option>
-              ))}
-              {yasGruplari.length === 0 ? (
-                <option value="">Maç bulunmuyor</option>
-              ) : null}
-            </select>
-          </label>
-        </div>
+        {yasGruplari.length > 1 ? (
+          <div className="flex flex-wrap items-end justify-center gap-3">
+            <label className="flex flex-col gap-1 text-left">
+              <span className="k-koz text-[9px] !text-[var(--text-muted)]">
+                Takım
+              </span>
+              <select
+                value={aktifTakim}
+                onChange={(e) => setTakim(e.target.value)}
+                className="appearance-none rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-extrabold text-[var(--text-primary)] min-w-[10rem] cursor-pointer"
+              >
+                {yasGruplari.map((grp) => (
+                  <option key={grp} value={grp}>
+                    {grp}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        ) : null}
       </div>
 
-      {bosMu ? (
+      {sonuclar.length === 0 ? (
         <div className="rounded-2xl bg-[var(--bg-surface)] border border-dashed border-[var(--border-strong)] p-8 text-center text-xs sm:text-sm font-bold text-[var(--text-secondary)]">
-          Bu takım için yaklaşan maç veya maç kaydı bulunmuyor.
+          Bu takım için sonuçlanmış maç kaydı bulunmuyor.
         </div>
       ) : (
-        <div className="grid lg:grid-cols-[minmax(0,1fr)_19rem] gap-5 items-start">
-          {/* YATAY RAY: sıradaki maç (gradyan çerçeveli geri sayım) + son sonuçlar */}
-          <div className="flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory">
-            {sonrakiMac && sonrakiEpoch ? (
+        <div className="flex gap-4 overflow-x-auto pb-2 snap-x">
+          {sonuclar.map((res) => {
+            const sides = parseSides(
+              res.title || `${res.home_team || ""} - ${res.away_team || ""}`
+            );
+            const homeName = res.home_team || sides.left;
+            const awayName = res.away_team || sides.right;
+            return (
               <motion.article
-                initial={azaltilmis ? false : { opacity: 0, y: 8 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, margin: "-40px" }}
+                key={res.id}
+                whileHover={azaltilmis ? undefined : { y: -3 }}
                 transition={SPRING.keskin}
-                className="relative shrink-0 w-[19.5rem] snap-start rounded-2xl p-[2px]"
-                style={{
-                  background:
-                    "linear-gradient(135deg, var(--brand-navy) 0%, var(--brand-red) 100%)",
-                }}
+                className="shrink-0 w-60 snap-start rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 flex flex-col gap-3 shadow-2xs"
               >
-                <div className="rounded-[14px] bg-[var(--bg-surface)] p-5 flex flex-col gap-4 h-full">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="px-2 py-0.5 rounded-md bg-[var(--brand-red)] text-white text-[10px] font-black">
-                      {puanLigEtiketi(sonrakiMac.age_group)}
-                    </span>
-                    <span className="k-koz text-[9px] !text-[var(--text-muted)]">
-                      SIRADAKİ MAÇ
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-2">
-                    <div className="space-y-1 min-w-0">
-                      <TeamCrest name={sonrakiMac.home_team || parseSides(sonrakiMac.title).left} />
-                      <div className="text-[11px] font-extrabold text-center truncate">
-                        {sonrakiMac.home_team || parseSides(sonrakiMac.title).left}
-                      </div>
-                    </div>
-                    <div
-                      aria-hidden="true"
-                      className="k-buyukyazi text-lg text-[var(--brand-red-text)] opacity-70 self-center"
-                    >
-                      VS
-                    </div>
-                    <div className="space-y-1 min-w-0">
-                      <TeamCrest name={sonrakiMac.away_team || parseSides(sonrakiMac.title).right} />
-                      <div className="text-[11px] font-extrabold text-center truncate">
-                        {sonrakiMac.away_team || parseSides(sonrakiMac.title).right}
-                      </div>
+                <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold">
+                  <span className="truncate text-[var(--text-secondary)]">
+                    {formatShortDateTime(res.match_date || res.created_at, null)}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-[var(--brand-red-soft)] text-[var(--brand-red-text)] shrink-0">
+                    MS
+                  </span>
+                </div>
+                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                  <div className="space-y-1 min-w-0">
+                    <TeamCrest name={homeName} />
+                    <div className="text-[10px] font-black text-center truncate">
+                      {kisaKod(homeName)}
                     </div>
                   </div>
-                  <div className="text-center text-[11px] font-bold text-[var(--text-secondary)]">
-                    {formatShortDateTime(sonrakiMac.event_date, sonrakiMac.match_time)}
-                    {sonrakiMac.location && sahaAdiMi(sonrakiMac.location)
-                      ? ` • ${sonrakiMac.location}`
-                      : ""}
+                  <div className="text-center px-1">
+                    <div className="k-sayi text-xl font-black text-[var(--text-primary)] whitespace-nowrap">
+                      {res.home_score ?? "–"} - {res.away_score ?? "–"}
+                    </div>
                   </div>
-                  <div className="mt-auto pt-3 border-t border-[var(--border-subtle)]">
-                    <AnaGeriSayim hedefMs={sonrakiEpoch} />
+                  <div className="space-y-1 min-w-0">
+                    <TeamCrest name={awayName} />
+                    <div className="text-[10px] font-black text-center truncate">
+                      {kisaKod(awayName)}
+                    </div>
                   </div>
                 </div>
+                <div className="text-[10px] font-bold text-[var(--text-muted)] truncate">
+                  {res.age_group || "Geçmiş karşılaşma"}
+                  {res.location && sahaAdiMi(res.location)
+                    ? ` • ${res.location}`
+                    : ""}
+                </div>
               </motion.article>
-            ) : null}
-
-            {sonuclar.map((res) => {
-              const sides = parseSides(
-                res.title || `${res.home_team || ""} - ${res.away_team || ""}`
-              );
-              const homeName = res.home_team || sides.left;
-              const awayName = res.away_team || sides.right;
-              return (
-                <motion.article
-                  key={res.id}
-                  whileHover={azaltilmis ? undefined : { y: -3 }}
-                  transition={SPRING.keskin}
-                  className="shrink-0 w-60 snap-start rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 flex flex-col gap-3 shadow-2xs"
-                >
-                  <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold">
-                    <span className="truncate text-[var(--text-secondary)]">
-                      {formatShortDateTime(res.match_date || res.created_at, null)}
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-[var(--brand-red-soft)] text-[var(--brand-red-text)] shrink-0">
-                      MS
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-                    <div className="space-y-1 min-w-0">
-                      <TeamCrest name={homeName} boyut={36} />
-                      <div className="text-[10px] font-black text-center truncate">
-                        {kisaKod(homeName)}
-                      </div>
-                    </div>
-                    <div className="text-center px-1">
-                      <div className="k-sayi text-xl font-black text-[var(--text-primary)] whitespace-nowrap">
-                        {res.home_score ?? 0} - {res.away_score ?? 0}
-                      </div>
-                    </div>
-                    <div className="space-y-1 min-w-0">
-                      <TeamCrest name={awayName} boyut={36} />
-                      <div className="text-[10px] font-black text-center truncate">
-                        {kisaKod(awayName)}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="text-[10px] font-bold text-[var(--text-muted)] truncate">
-                    {res.age_group || "Geçmiş karşılaşma"}
-                  </div>
-                </motion.article>
-              );
-            })}
-          </div>
-
-          {/* MİNİ PUAN DURUMU — Takım | Averaj | Puan; kulüp satırı gradyan */}
-          {puanDurumuKüçük ? (
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-2">
-              <div className="flex items-baseline justify-between gap-2">
-                <h3 className="k-posta text-sm uppercase tracking-wider text-[var(--text-primary)]">
-                  Puan Durumu
-                </h3>
-                <span className="k-koz text-[9px] !text-[var(--text-muted)]">
-                  {aktifTakim ? puanLigEtiketi(aktifTakim) : "LİG"}
-                  {puanDurumuKüçük.ad ? ` • ${puanDurumuKüçük.ad}` : ""}
-                </span>
-              </div>
-              <div className="flex items-center justify-between k-koz text-[9px] !text-[var(--text-muted)] px-1.5 pb-1 border-b border-[var(--border-strong)]">
-                <span>Takım</span>
-                <span className="flex items-center k-sayi">
-                  <span className="w-10 text-center">AVERAJ</span>
-                  <span className="w-8 text-center">PUAN</span>
-                </span>
-              </div>
-              <div className="max-h-[17rem] overflow-auto -mx-1 px-1 space-y-0.5">
-                {puanDurumuKüçük.satirlar.map((s, i) => {
-                  const ikbalMi = s.team
-                    .toLocaleLowerCase("tr-TR")
-                    .includes("ikbal");
-                  return (
-                    <div
-                      key={s.team}
-                      className={
-                        ikbalMi
-                          ? "flex items-center justify-between gap-2 rounded-lg px-2 py-1.5"
-                          : `flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 ${
-                              i % 2 === 1 ? "bg-[var(--bg-subtle)]" : ""
-                            }`
-                      }
-                      style={
-                        ikbalMi
-                          ? {
-                              background:
-                                "linear-gradient(90deg, var(--brand-navy), var(--brand-red))",
-                            }
-                          : undefined
-                      }
-                    >
-                      <span
-                        className={`text-[11px] font-extrabold truncate ${
-                          ikbalMi ? "text-white" : "text-[var(--text-primary)]"
-                        }`}
-                      >
-                        {i + 1}. {s.team}
-                      </span>
-                      <span
-                        className={`flex items-center shrink-0 k-sayi text-[11px] font-bold ${
-                          ikbalMi ? "text-white" : "text-[var(--text-secondary)]"
-                        }`}
-                      >
-                        <span className="w-10 text-center">
-                          {s.played > 0
-                            ? s.goalDiff > 0
-                              ? `+${s.goalDiff}`
-                              : s.goalDiff
-                            : "-"}
-                        </span>
-                        <span className="w-8 text-center font-black">{s.points}</span>
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-              {puanDurumuKüçük.basladiMi === false ? (
-                <p className="text-[9px] font-bold text-[var(--text-muted)] leading-snug">
-                  Lig henüz başlamadı — sıralama planlanan maçlara göre; puanlar
-                  maçlar oynandıkça dolar.
-                </p>
-              ) : null}
-            </div>
-          ) : null}
+            );
+          })}
         </div>
       )}
 
@@ -601,7 +311,7 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
       <div className="flex items-center gap-4 pt-1">
         <span className="h-px flex-1 bg-[var(--border-strong)]" />
         <Link
-          href="/fikstur"
+          href="/mac-merkezi"
           className="inline-flex items-center gap-2 rounded-xl bg-[var(--brand-navy)] px-6 py-3 text-xs font-black uppercase tracking-wider text-white transition-all duration-200 hover:shadow-lg hover:bg-[linear-gradient(90deg,var(--brand-navy),var(--brand-red))] cursor-pointer"
         >
           Maç Merkezine Git

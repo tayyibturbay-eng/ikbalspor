@@ -5,7 +5,7 @@ const BOLUMLER = [
   { label: "ANA SAYFA", href: "/" },
   { label: "KULÜBÜMÜZ", href: "/kulubumuz" },
   { label: "BİLDİRİMLER", href: "/bildirimler" },
-  { label: "FİKSTÜR", href: "/fikstur" },
+  { label: "MAÇ MERKEZİ", href: "/mac-merkezi" },
   { label: "MEDYA", href: "/medya" },
   { label: "İLETİŞİM", href: "/iletisim" },
 ] as const;
