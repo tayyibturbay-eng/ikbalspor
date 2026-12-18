@@ -139,15 +139,31 @@ export function parseHomeMediaItem(
 export async function loadHomeSummary(
   supabase: SupabaseClient
 ): Promise<HomeSummary> {
+  // Vitrin penceresi: 60 gün geri (son sonuç kartları) + 300 gün ileri
+  // (sezon fikstürü). Corumfit lig genelinin tamamını yazar; pencere + kolon
+  // projeksiyonu payload'ı sezon boyunca sabit tutar. Etkinlik/tarih-üstü
+  // satırlar zaten eleniyor (ikbalMacMi tarih ister); pencere dışı maç yok.
+  const bugunMs = Date.now();
+  const pencereGeri = new Date(bugunMs - 60 * 86_400_000).toISOString().slice(0, 10);
+  const pencereIleri = new Date(bugunMs + 300 * 86_400_000).toISOString().slice(0, 10);
+
   const [tasksRes, resultsRes, msgsRes, playersCountRes] = await Promise.all([
     // Eski limit(30) EN ESKİ 30 satırı getiriyordu; Corumfit lig genelinin
     // tamamını yazdığı için vitrin diğer takımların maçlarıyla doluyordu.
-    // Artık tüm satırlar çekilir ve yalnız İKBAL MAÇLARI state'e girer
-    // (ikbalMacMi). Puan durumu hesabı bu sayfayı kullanmaz.
+    // Çözüm: İKBAL filtresi + tarih penceresi + yalnız okunan kolonlar.
     supabase
       .from("tasks_assignments")
-      .select("*")
-      .order("event_date", { ascending: true }),
+      // opponent/opponent_name bilinçli olarak YOK: tabloda öyle kolon yok
+      // (select("*")'ta undefined gelir, kolon listesinde sorgu 42703 patlar).
+      // Tip'te durmalarının sebebi mobil ikizlerle (fixture-data) aynı şekli
+      // koruyan savunmacı `|| opponent` zincirleri.
+      .select(
+        "id,title,description,notes,age_group,event_date,match_time,location,home_team,away_team,has_shuttle,task_type,created_at"
+      )
+      .gte("event_date", pencereGeri)
+      .lte("event_date", pencereIleri)
+      .order("event_date", { ascending: false }) // sınır aşılırsa EN YENİ düşmesin
+      .limit(400),
     supabase
       .from("match_results")
       .select("match_id, home_goals, away_goals, is_finalized"),
@@ -165,6 +181,11 @@ export async function loadHomeSummary(
     // tamamını yazar; etkinlik satırları + diğer takımların maçları elenir.
     tasks = (tasksRes.data as HomeTaskRow[]).filter(
       (t) => homeMacSatiriMi(t.task_type) && ikbalMacMi(t)
+    );
+    // Sorgu DESC gelir (limit taşarsa eski satırlar düşer); vitrin kronolojik
+    // istediği için burada ASC'ye çevrilir.
+    tasks.sort((a, b) =>
+      (a.event_date ?? "").localeCompare(b.event_date ?? "")
     );
   }
 

@@ -16,6 +16,9 @@ export interface FixtureRow {
   home_goals?: number | null;
   away_goals?: number | null;
   score?: string | null;
+  /** Hafta numarası — corumfit-sync yazıyor (tasks_assignments.week); UI'da
+   *  "Hafta N" rozeti için (Maç Merkezi, 18.12). Eski satırlarda NULL gelir. */
+  week?: number | string | null;
 }
 
 export interface MatchScoreRow {

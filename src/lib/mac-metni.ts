@@ -39,15 +39,6 @@ export function kisaKod(ad: string): string {
   return base.slice(0, 3).toLocaleUpperCase("tr-TR");
 }
 
-/** Fikstürde rakibi olmayan hafta ("BAY") maç değildir. */
-export function bayHaftaMi(...adlar: (string | null | undefined)[]): boolean {
-  return adlar.some(
-    (a) =>
-      Boolean(a) &&
-      /^bay\b/.test(String(a).trim().toLocaleLowerCase("tr-TR"))
-  );
-}
-
 /** "Belirtilmedi" vb. yer tutucular saha adı sayılmaz. */
 export function sahaAdiMi(raw: string): boolean {
   const low = (raw || "").trim().toLocaleLowerCase("tr-TR");

@@ -26,7 +26,7 @@
  */
 
 /** Yaş kategorileri sabit listesi (küçükten büyüğe). */
-export const YAS_GRUPLARI = [
+const YAS_GRUPLARI = [
   "U11",
   "U12",
   "U13",

@@ -16,38 +16,6 @@ import { EASE, SIRA, SPRING, VITRIN } from "@/lib/motion";
    scroll-driven animation — layout.tsx'te `.k-scroll-ilerleme` span'ı.
    framer artık layout bundle'ına girmiyor; hareket azaltmada CSS kapatır. */
 
-export function ParalaksKatman({
-  children,
-  className,
-  mesafe = 18,
-}: {
-  children: React.ReactNode;
-  className?: string;
-  mesafe?: number;
-}) {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const azaltilmis = useReducedMotion();
-  const { scrollYProgress } = useScroll({
-    target: ref,
-    offset: ["start end", "end start"],
-  });
-  const y = useTransform(scrollYProgress, [0, 1], [mesafe, -mesafe]);
-
-  if (azaltilmis) {
-    return (
-      <div ref={ref} className={className}>
-        {children}
-      </div>
-    );
-  }
-
-  return (
-    <div ref={ref} className={className}>
-      <motion.div style={{ y }}>{children}</motion.div>
-    </div>
-  );
-}
-
 export function Vitrin({
   children,
   className,

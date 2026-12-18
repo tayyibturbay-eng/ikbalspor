@@ -11,8 +11,9 @@ const getHomeSummary = unstable_cache(
   async (): Promise<HomeSummary | null> => {
     try {
       return await loadHomeSummary(createServerSupabaseClient());
-    } catch {
+    } catch (e) {
       // Sunucu çekimi başarısızsa istemci eski yoluna düşer (initial=null).
+      console.error("[home-summary] sunucu çekimi patladı:", e);
       return null;
     }
   },

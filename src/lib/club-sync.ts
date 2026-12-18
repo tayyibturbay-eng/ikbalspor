@@ -168,57 +168,6 @@ export function normalizeEquipmentLog(
   };
 }
 
-export function subscribeAllClubTables(
-  supabase: SupabaseClient,
-  onChange: () => void,
-  channelName = "ikbalspor-full-sync"
-): () => void {
-  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-
-  const scheduleRefresh = () => {
-    if (debounceTimer) clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(() => {
-      onChange();
-    }, 120);
-  };
-
-  const tables = [
-    "players",
-    "dues",
-    "tasks_assignments",
-    "match_results",
-    "match_predictions",
-    "trainings",
-    "prayer_sessions",
-    "prayer_attendance",
-    "equipment_logs",
-    "jersey_sets",
-    "equipment_stock",
-    "club_messages",
-    "membership_requests",
-    "coaches",
-    "sponsors",
-    "activity_logs",
-    "club_settings",
-  ];
-
-  let channel = supabase.channel(channelName);
-  for (const table of tables) {
-    channel = channel.on(
-      "postgres_changes",
-      { event: "*", schema: "public", table },
-      scheduleRefresh
-    );
-  }
-
-  channel.subscribe();
-
-  return () => {
-    if (debounceTimer) clearTimeout(debounceTimer);
-    void supabase.removeChannel(channel);
-  };
-}
-
 /** "U-15", "u15", "U15 LİGİ"… → "U15"; SAL varyantları → "SAL"; boş/Tümü → "TÜMÜ" */
 export function yasGrubuNormal(g?: string | null): string {
   const u = (g || "").trim().toLocaleUpperCase("tr-TR").replace(/\s+/g, " ").trim();

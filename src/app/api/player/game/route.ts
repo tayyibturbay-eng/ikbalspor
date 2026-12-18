@@ -27,7 +27,7 @@ export const dynamic = "force-dynamic";
  *
  * ANTI-CHEAT (kullanıcıdan gelen hiçbir şeye güvenme) — "kaydet" yolunda:
  *   1) Katı alan doğrulaması: src/lib/anti-cheat-dogrula.ts (skor sonlu tam
- *      sayı, 0..10_000; tur süresi/vuruş sayısı gönderildiyse oyun
+ *      sayı, 0..25.000; tur süresi/vuruş sayısı gönderildiyse oyun
  *      matematiğiyle özdeşlikleri). Red mesajları Türkçe ve eşik sızdırmaz.
  *   2) Kullanıcı başına saatlik gönderim limiti (sinirla; çevrimdışı kuyruk
  *      boşaltması ~25 gönderime kadar meşru olduğundan tavan 40/saat).

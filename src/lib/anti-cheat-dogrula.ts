@@ -10,26 +10,33 @@
 //     • TUR_SURESI_MS = 30_000 — tur süresi SABİT; oyun erken bitirme yolu yok.
 //     • Kurtarış puanı = round((100 + hız bonusu[0..100]) × seri çarpanı[1|1.2|1.5|2])
 //       → TEK kurtarış en fazla 400, en az 100 puan.
-//     • SKOR_TAVANI = 10_000 — gerçek istemci skoru bu tavana klempler;
-//       üstündeki her değer oyunun kendisinden GELEMEZ.
+//     • SKOR_TAVANI = 25_000 (18.12'de 10.000'den yükseltildi; eski tavan
+//       meşru oyuncuyu yakaladığı için) — gerçek istemci skoru bu tavana
+//       klempler; üstündeki her değer oyunun kendisinden GELEMEZ.
 //   ikbalspor-mobil-2/src/features/player/PlayerRefleksGameScreen.tsx
 //     • Kurtarıştan sonra sonraki top SONRAKI_TOP_MS − 60 = 260 ms sonra doğar;
 //       reaksiyon 0 ms sayılsa bile 30 sn'de ≲115 kurtarış → ≲46k ham puan.
 //       Gerçekçi insan tavanı bunun çok altında; meşru oyuncuyu asla
 //       yakmayalım diye insan payı bırakmıyoruz, sözleşme tavanını kullanıyoruz.
 //
-// ORAN TAVANI: tur süresi sabit 30 sn olduğundan skor/süre oranının kesin
-// tavanı SKOR_TAVANI / 30 sn'dir (≈333 puan/sn = 30 saniye boyunca hiç
-// aksatmadan ~1,2 sn'de bir mükemmel hız bonuslu 2x kurtarış). İstemci bu
-// tavana klemplediği için 10.000 üstü bir skor, isteğin gerçek oyundan
-// gelmediğinin kanıtıdır → sunucu 10.000'i mutlak tavan olarak reddeder.
+// ORAN TAVANI: kurtarış başına en fazla 400 puan ve en kısa döngü 260 ms →
+// 30 sn'lik turun MAKİNE tavanı ≈46.000. SKOR_TAVANI (25.000) bunun altında
+// tutulan sözleşme sınırıdır: istemci skoru bu tavana klempler; üstü isteğin
+// gerçek oyundan gelmediğinin kanıtıdır → sunucu mutlak tavan olarak reddeder.
+// vurus alanı geldiğinde oran kesin doğrulanır (vurus × [100..400] + maxVurus).
 //
 // KOD ADI: "kullanıcıdan gelen hiçbir şeye güvenme". Alanlar YOKSA eski
 // istemci davranışı aynen devam eder (mobil şu an yalnız {hafta, skor}
 // gönderir); süreMs/vurus/turId alanları geldiği anda katı doğrulanır.
 
-/** Sunucunun kabul ettiği en büyük tur skoru (istemci tavanıyla aynı sözleşme). */
-export const SKOR_TAVANI = 10_000;
+/**
+ * Sunucunun kabul ettiği en büyük tur skoru (istemci tavanıyla aynı sözleşme).
+ * 18.12: 10.000 → 25.000 — eski tavan meşru oyuncuyu yakalıyordu. Kesin
+ * makine tavanı ~46.000 (30 sn ÷ 260 ms × 400 puan); 25.000 meşru insan
+ * skorunun üstünde, otomasyonun altında kalacak sözleşme sınırıdır.
+ * Mobil refleks-game.ts SKOR_TAVANI ile birebir aynı tutulur.
+ */
+export const SKOR_TAVANI = 25_000;
 /** Tur süresi — refleks-game.ts TUR_SURESI_MS. */
 export const TUR_SURESI_MS = 30_000;
 /** Tek kurtarışın puan aralığı — kurtarisPuani() matematiği. */
@@ -97,7 +104,7 @@ export function refleksKayitDogrula(
   const hamSkor = govde?.skor;
   if (!tamSayiMi(hamSkor)) return reddet(400, "bad_score", MESAJ_SKOR);
   const skor = hamSkor;
-  // Negatif ve tavan üstü: gerçek oyun 0..10.000 dışına çıkamaz (bkz. üstteki oran tavanı).
+  // Negatif ve tavan üstü: gerçek oyun 0..25.000 dışına çıkamaz (bkz. üstteki oran tavanı).
   if (skor < 0 || skor > SKOR_TAVANI) return reddet(400, "bad_score", MESAJ_SKOR);
 
   // 2) TUR SÜRESİ (opsiyonel alan) — tur süresi oyunda SABİTTİR (30 sn) ve

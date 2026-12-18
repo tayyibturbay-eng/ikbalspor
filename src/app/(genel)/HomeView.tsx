@@ -19,7 +19,7 @@ import {
   Vitrin,
 } from "@/components/ikbal/Motion";
 import Image from "next/image";
-import { createClient } from "@/lib/supabase/client";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { subscribeClubTables, type ClubTableEvent } from "@/lib/realtime-club";
 import { ikbalMacMi } from "@/lib/ikbal-mac";
 import { ANDROID_APP_CONFIG } from "@/lib/app-release-config";
@@ -37,7 +37,17 @@ import {
 } from "@/lib/home-data";
 import SmartImage from "@/components/ui/SmartImage";
 
-const supabase = createClient();
+// supabase-js (~246 KB) İLK YÜKTE indirilmez: işlev içindeki dinamik import
+// Turbopack'te gerçek lazy chunk üretiyor (next/dynamic ssr:false HTML'e
+// async preload ekliyor — 18.12 ölçümü). Abonelik idle'da başlayınca chunk
+// ilk boyadan sonra iner. client.ts kendi singleton'ını tutar.
+let sbVaat: Promise<SupabaseClient> | null = null;
+function sb(): Promise<SupabaseClient> {
+  if (!sbVaat) {
+    sbVaat = import("@/lib/supabase/client").then((m) => m.createClient());
+  }
+  return sbVaat;
+}
 const CLUB_NAME = "Çorum İkbal Spor";
 
 const HERO_SLOGANLAR = [
@@ -236,24 +246,29 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
     text: string;
   } | null>(null);
 
+  const applySummary = useCallback((s: HomeSummary) => {
+    setAllTasks(s.tasks);
+    setMatchResultsMap(s.resultsMap);
+    setRecentAnnouncements(s.announcements);
+    setRecentMedia(s.media);
+    setPlayerCount(s.playerCount);
+    setOzetYukleniyor(false);
+  }, []);
+
   // Tam tazeleme YALNIZ bağlantı kopunca (onReload) ya da sunucu ilk
   // çekimi başarısızsa çalışır; sorgular sunucuyla birebir aynı modülden.
   const reloadOzet = useCallback(async () => {
     try {
-      const s = await loadHomeSummary(supabase);
-      setAllTasks(s.tasks);
-      setMatchResultsMap(s.resultsMap);
-      setRecentAnnouncements(s.announcements);
-      setRecentMedia(s.media);
-      setPlayerCount(s.playerCount);
-    } finally {
+      applySummary(await loadHomeSummary(await sb()));
+    } catch {
       setOzetYukleniyor(false);
     }
-  }, []);
+  }, [applySummary]);
 
   // players INSERT/DELETE sporcunun sayısını değiştirir; tek minik count
   // sorgusu yeterlidir (10 sorguluk loadAll yerine).
   const refreshPlayerCount = useCallback(async () => {
+    const supabase = await sb();
     const { count } = await supabase
       .from("players")
       .select("id", { count: "exact", head: true });
@@ -368,6 +383,7 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
         );
       }
 
+      // Sayacı ve bozuk payload yolunu supabase lazy üzerinden tazele.
       if (countDirty) void refreshPlayerCount();
       if (fullReload) void reloadOzet();
     },
@@ -375,27 +391,52 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
   );
 
   useEffect(() => {
+    let iptal = false;
     let timer: number | undefined;
+    let beklemeId: number | undefined;
+    let unsubscribe: (() => void) | null = null;
+
+    const aboneOl = () => {
+      void sb().then((supabase) => {
+        if (iptal) return;
+        // DAR abone listesi: vitrinin beslendiği 4 tablo (eskiden 17 tablo).
+        unsubscribe = subscribeClubTables({
+          supabase,
+          tables: ["tasks_assignments", "match_results", "club_messages", "players"],
+          channelName: "web-home-live",
+          onEvents: applyHomeEvents,
+          onReload: () => {
+            void reloadOzet();
+          },
+        });
+      });
+    };
+
     if (!initial) {
+      // Sunucu ilk çekimi yok: lazy chunk indirmesiyle yarışmadan doldur.
       timer = window.setTimeout(() => {
         void reloadOzet();
       }, 0);
+      aboneOl();
+    } else if (typeof window.requestIdleCallback === "function") {
+      // Boşluk zamanı: supabase chunk'i (~246 KB) ilk boya/LCP yoluna değil,
+      // sonrasına iner; en geç 3 sn içinde bağlanılır.
+      beklemeId = window.requestIdleCallback(aboneOl, { timeout: 3000 });
+    } else {
+      beklemeId = window.setTimeout(aboneOl, 1200);
     }
 
-    // DAR abone listesi: vitrinin beslendiği 4 tablo (eskiden 17 tablo).
-    const unsubscribe = subscribeClubTables({
-      supabase,
-      tables: ["tasks_assignments", "match_results", "club_messages", "players"],
-      channelName: "web-home-live",
-      onEvents: applyHomeEvents,
-      onReload: () => {
-        void reloadOzet();
-      },
-    });
-
     return () => {
-      if (timer) window.clearTimeout(timer);
-      unsubscribe();
+      iptal = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+      if (beklemeId !== undefined) {
+        if (typeof window.cancelIdleCallback === "function") {
+          window.cancelIdleCallback(beklemeId);
+        } else {
+          window.clearTimeout(beklemeId);
+        }
+      }
+      unsubscribe?.();
     };
   }, [initial, reloadOzet, applyHomeEvents]);
 
@@ -587,7 +628,7 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
                   className="text-amber-300"
                   style={{ "--perde-gecikme": "0.18s" } as React.CSSProperties}
                 >
-                  TEK YÜREK, TEK NEFES, TEK PLATFORM
+                  TEK YÜREK, TEK PLATFORM
                 </span>
               </span>
             </h1>
