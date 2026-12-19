@@ -643,12 +643,12 @@ export function DuesTab({
     {
       label: `${seciliEtiket} Güncel / Ödeyen`,
       value: `${summaryStats.paidCount} Sporcu`,
-      tone: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+      tone: "border-[var(--status-success-text)]/35 bg-[var(--status-success-bg)] text-[var(--status-success-text)]",
     },
     {
       label: `${seciliEtiket} Bekleyen Aidat`,
       value: `${summaryStats.pendingCount} Sporcu`,
-      tone: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+      tone: "border-[var(--status-warning-text)]/35 bg-[var(--status-warning-bg)] text-[var(--status-warning-text)]",
     },
     {
       label: `${seciliEtiket} Tahsilat`,
@@ -821,7 +821,7 @@ export function DuesTab({
               href={waFeeHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold transition"
+              className="px-2.5 py-1.5 rounded-lg bg-[var(--brand-success)] hover:bg-[var(--brand-success-hover)] text-white text-[11px] font-extrabold transition"
             >
               WhatsApp Metni Hazırla
             </a>
@@ -1005,7 +1005,7 @@ export function DuesTab({
                     type="button"
                     disabled={bulkMarking || savingPayment}
                     onClick={() => void handleBulkMarkGroupPaid(groupName, groupList)}
-                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer transition disabled:opacity-50"
+                    className="px-3 py-1.5 rounded-xl bg-[var(--brand-success)] hover:bg-[var(--brand-success-hover)] text-white text-[11px] font-extrabold cursor-pointer transition disabled:opacity-50"
                   >
                     {bulkMarking
                       ? "İşleniyor..."
@@ -1098,7 +1098,7 @@ export function DuesTab({
             <button
               type="button"
               onClick={() => void handleCopyUnpaidWhatsappText()}
-              className="k-buton !bg-emerald-600 hover:!bg-emerald-700 !text-white !py-1.5 !px-3.5 !text-xs"
+              className="k-buton k-buton--yesil !py-1.5 !px-3.5 !text-xs"
             >
               WhatsApp Metni Kopyala
             </button>

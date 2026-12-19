@@ -544,7 +544,7 @@ export function MatchResultsTab({
     >
       <div className="k-sahne text-white rounded-2xl p-4 flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <span className="k-koz text-[10px] text-amber-200 block">
+          <span className="k-koz text-[10px] text-[var(--brand-amber)] block">
             SKOR &amp; GOLCÜLER • HAFTALIK GÖRÜNÜM
           </span>
           <h2 className="k-posta text-lg sm:text-xl text-white truncate">
@@ -553,7 +553,7 @@ export function MatchResultsTab({
         </div>
 
         <div className="px-3.5 py-2 rounded-xl k-cam--marka flex items-center gap-2.5 shrink-0">
-          <span className="text-xl sm:text-2xl font-black text-amber-300">
+          <span className="text-xl sm:text-2xl font-black text-[var(--brand-amber)]">
             {homeGoals}
           </span>
           <span className="text-sm font-black text-white/60">:</span>
@@ -598,7 +598,7 @@ export function MatchResultsTab({
       </div>
 
       {alreadyRecorded && (
-        <div className="rounded-2xl border border-amber-400/70 bg-[var(--status-warning-bg)]/55 p-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="rounded-2xl border border-[var(--status-warning-text)]/40 bg-[var(--status-warning-bg)]/55 p-3 flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-extrabold text-[var(--text-primary)]">
             Bu maç için kayıt mevcut ({homeGoals} - {awayGoals}).
           </span>
@@ -673,7 +673,7 @@ export function MatchResultsTab({
         />
       </div>
 
-      <div className="rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-3.5 sm:p-4 space-y-3">
+      <div className="rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-4 space-y-3">
         <div className="flex flex-col sm:flex-row gap-2 items-start">
           {/* ORTAK PlayerPicker: eski kadro <select>'i yerine aranabilir seçim */}
           <PlayerPicker
@@ -768,7 +768,7 @@ export function MatchResultsTab({
                   className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs font-extrabold"
                 >
                   <span>
-                    ⚽ {g.player_name} ({g.goals})
+                    {g.player_name} ({g.goals})
                   </span>
                   {!formLocked && (
                     <button

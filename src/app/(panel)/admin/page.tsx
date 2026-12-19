@@ -1195,7 +1195,7 @@ function AdminPanel() {
                   onClick={() => setTab("islemler")}
                   className={`text-xs font-extrabold px-3.5 py-2 rounded-xl border cursor-pointer transition ${
                     tab === "islemler"
-                      ? "bg-amber-400 text-[#02274c] border-amber-300"
+                      ? "bg-[var(--brand-amber)] text-[var(--brand-navy)] border-[var(--brand-amber)]/70"
                       : "bg-white/10 hover:bg-white/20 text-white border-white/20"
                   }`}
                 >
@@ -1230,7 +1230,7 @@ function AdminPanel() {
                 onClick={() => setTab("oyuncular")}
                 className="w-full text-left p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--brand-navy)] transition cursor-pointer shadow-xs"
               >
-                <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                <div className="text-koz font-extrabold uppercase text-[var(--text-muted)]">
                   Kayıtlı Sporcu
                 </div>
                 <div className="text-2xl font-black text-[var(--text-primary)] mt-1">
@@ -1253,7 +1253,7 @@ function AdminPanel() {
                       : "bg-[var(--bg-surface)] border-[var(--border-subtle)] hover:border-[var(--brand-navy)]"
                   }`}
                 >
-                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                  <div className="text-koz font-extrabold uppercase text-[var(--text-muted)]">
                     Bekleyen Başvuru
                   </div>
                   <div
@@ -1275,7 +1275,7 @@ function AdminPanel() {
                   onClick={() => setTab("antrenmanlar")}
                   className="w-full text-left p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--brand-navy)] transition cursor-pointer shadow-xs"
                 >
-                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                  <div className="text-koz font-extrabold uppercase text-[var(--text-muted)]">
                     Antrenman Programı
                   </div>
                   <div className="text-2xl font-black text-[var(--text-primary)] mt-1">
@@ -1294,7 +1294,7 @@ function AdminPanel() {
                 onClick={() => setTab("gorevler")}
                 className="w-full text-left p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--brand-navy)] transition cursor-pointer shadow-xs"
               >
-                <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                <div className="text-koz font-extrabold uppercase text-[var(--text-muted)]">
                   Maç &amp; Görev Kaydı
                 </div>
                 <div className="text-2xl font-black text-[var(--text-primary)] mt-1">
@@ -1316,7 +1316,7 @@ function AdminPanel() {
                     : "bg-[var(--bg-surface)] border-[var(--border-subtle)] hover:border-[var(--brand-navy)]"
                 }`}
               >
-                <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                <div className="text-koz font-extrabold uppercase text-[var(--text-muted)]">
                   Aktif QR Oturumu
                 </div>
                 <div
@@ -1363,7 +1363,7 @@ function AdminPanel() {
                 exit={{ opacity: 0, y: -8 }}
                 role="status"
                 aria-live="polite"
-                className={`p-3.5 rounded-2xl border text-sm font-bold flex justify-between items-center ${
+                className={`p-4 rounded-2xl border text-sm font-bold flex justify-between items-center ${
                   /(edilemedi|alınamadı|başarısız|gönderilemedi|yüklenemedi|geri alındı|düşmüş|yeniden giriş|hata)/i.test(
                     feedback
                   )

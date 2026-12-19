@@ -695,7 +695,7 @@ export function TasksTab({
     // Çift onay: bu iş mevcut TÜM maç satırlarını silip üstüne yedeği yazar.
     if (
       !window.confirm(
-        "⛑️ SON YEDEKTEN GERİ YÜKLE\n\nŞu anki maç kayıtlarının TAMAMI silinip son gecenin yedeği (orijinal id'lerle) yüklenecek. Sildiğimiz anın dökümü sunucuda ayrıca 'mac_yedek_kaza' anahtarına yazılır.\n\nDevam edilsin mi?"
+        "SON YEDEKTEN GERİ YÜKLE\n\nŞu anki maç kayıtlarının TAMAMI silinip son gecenin yedeği (orijinal id'lerle) yüklenecek. Sildiğimiz anın dökümü sunucuda ayrıca 'mac_yedek_kaza' anahtarına yazılır.\n\nDevam edilsin mi?"
       )
     )
       return;
@@ -883,7 +883,7 @@ export function TasksTab({
           >
             {sifirliyor
               ? "Yedekleniyor, siliniyor, yeniden aktarılıyor..."
-              : "🧹 Sıfırla ve Yeniden Aktar"}
+              : "Sıfırla ve Yeniden Aktar"}
           </button>
           <span className="text-[11px] text-[var(--text-secondary)]">
             Corumfit&apos;te silinen satırlar bizde kalırsa kullanın. Yedek
@@ -914,7 +914,7 @@ export function TasksTab({
             </p>
           </div>
           <span className="inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-[var(--brand-navy)] text-white text-xs font-black shrink-0 self-start sm:self-center">
-            <span className="w-2 h-2 rounded-full bg-amber-300" />
+            <span className="w-2 h-2 rounded-full bg-[var(--brand-amber)]" />
             {addTaskTabOpen ? "Sekmeyi Kapat" : "Form Sekmesini Aç"}
           </span>
         </button>
@@ -1141,12 +1141,12 @@ export function TasksTab({
                 )}`}
                 target="_blank"
                 rel="noreferrer"
-                className="k-buton !bg-emerald-600 hover:!bg-emerald-700 !text-white !py-2 !px-4 !text-xs"
+                className="k-buton k-buton--yesil !py-2 !px-4 !text-xs"
               >
                 WhatsApp Grubunda Paylaş
               </a>
             </div>
-            <pre className="text-xs bg-[var(--bg-surface)] p-3.5 rounded-xl border border-[var(--border-subtle)] whitespace-pre-wrap text-[var(--text-primary)]">
+            <pre className="text-xs bg-[var(--bg-surface)] p-4 rounded-xl border border-[var(--border-subtle)] whitespace-pre-wrap text-[var(--text-primary)]">
               {matchWaPreview.message}
             </pre>
           </motion.div>
@@ -1258,7 +1258,7 @@ export function TasksTab({
                           whileTap={{ scale: 0.96 }}
                           type="button"
                           onClick={() => sendOneDayBeforeReminder(t)}
-                          className="k-buton !bg-emerald-600 hover:!bg-emerald-700 !text-white !py-1.5 !px-3 !text-xs"
+                          className="k-buton k-buton--yesil !py-1.5 !px-3 !text-xs"
                         >
                           Bildirim &amp; WP Gönder
                         </motion.button>
@@ -1290,7 +1290,7 @@ export function TasksTab({
                           transition={{ duration: 0.25, ease: EASE.yumusak }}
                           className="overflow-hidden"
                         >
-                          <div className="rounded-2xl bg-[var(--bg-subtle)] border border-[var(--brand-navy)]/40 p-3.5 space-y-2.5">
+                          <div className="rounded-2xl bg-[var(--bg-subtle)] border border-[var(--brand-navy)]/40 p-4 space-y-2.5">
                             <span className="k-koz text-[10px] block">
                               DÜZENLE — Tarih • Saat • Yer{" "}
                               {t.task_type === "mac" ? "• Takımlar" : "• Başlık"}
@@ -1410,7 +1410,7 @@ export function TasksTab({
             className="px-3 py-1.5 rounded-xl border border-[var(--status-danger-text)] text-[var(--status-danger-text)] text-xs font-extrabold hover:bg-[var(--status-danger-bg)] cursor-pointer transition disabled:opacity-50"
             title="Her gece cron'un aldığı club_settings.mac_yedek dökümünü orijinal id'lerle geri yükler; şu anki liste 'mac_yedek_kaza'ya yazılır"
           >
-            {geriYukluyor ? "Geri yükleniyor..." : "⛑️ Son Yedekten Geri Yükle"}
+            {geriYukluyor ? "Geri yükleniyor..." : "Son Yedekten Geri Yükle"}
           </button>
           <span className="text-[11px] text-[var(--text-secondary)]">
             Gece yedeği (03:30 TR) son iki gecenin tam dökümünü tutar; bu

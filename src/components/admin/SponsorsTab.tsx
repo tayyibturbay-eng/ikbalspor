@@ -377,12 +377,15 @@ export function SponsorsTab({ onFeedback, onLogActivity }: SponsorsTabProps) {
           Mevcut Kutular ({sponsors.length})
         </h3>
         {loading ? (
-          <p className="text-xs text-[var(--text-secondary)]">Yükleniyor...</p>
+          <div className="space-y-2" role="status" aria-label="Sponsorlar yükleniyor">
+            <div className="h-16 rounded-xl k-iskelet" />
+            <div className="h-16 rounded-xl k-iskelet" />
+            <div className="h-16 w-2/3 rounded-xl k-iskelet" />
+          </div>
         ) : sponsors.length === 0 ? (
           <p className="text-xs text-[var(--text-secondary)]">
-            Henüz sponsor eklenmemiş. Yukarıdaki formdan ilk kutuyu ekleyin —
-            supabase/updates-2026-11-27.sql dosyasının çalıştırılmış olması
-            gerekir.
+            Henüz sponsor eklenmemiş. Yukarıdaki formdan ilk sponsor kutusunu
+            ekleyin.
           </p>
         ) : (
           <div className="divide-y divide-[var(--border-subtle)]">

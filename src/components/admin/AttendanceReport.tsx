@@ -380,9 +380,9 @@ export function AttendanceReport({
             {leaderboard.map((item, idx) => (
               <div
                 key={item.player.id}
-                className={`p-3.5 rounded-2xl border flex items-center justify-between text-xs ${
+                className={`p-4 rounded-2xl border flex items-center justify-between text-xs ${
                   item.pct >= 80
-                    ? "bg-[var(--status-warning-bg)]/55 border-amber-400"
+                    ? "bg-[var(--status-warning-bg)]/55 border-[var(--status-warning-text)]/35"
                     : "bg-[var(--bg-subtle)] border-[var(--border-subtle)]"
                 }`}
               >
@@ -397,7 +397,7 @@ export function AttendanceReport({
                     ({item.player.age_group})
                   </span>
                   {item.pct >= 80 && (
-                    <span className="ml-2 px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-extrabold text-[10px]">
+                    <span className="ml-2 px-2 py-0.5 rounded-full bg-[var(--brand-amber)] text-[var(--brand-navy)] font-extrabold text-[10px]">
                       Düzenli Katılımcı
                     </span>
                   )}
@@ -496,7 +496,7 @@ export function AttendanceReport({
                       <div className="space-y-2.5 pt-1.5 border-t border-[var(--border-subtle)]">
                         <div className="flex flex-wrap gap-2 items-end">
                           <label className="flex-1 min-w-[180px] space-y-1">
-                            <span className="text-[10px] font-extrabold text-[var(--text-muted)] uppercase tracking-wide block">
+                            <span className="text-koz font-extrabold uppercase text-[var(--text-muted)] block">
                               Etkinlik Adı
                             </span>
                             <input
@@ -506,7 +506,7 @@ export function AttendanceReport({
                             />
                           </label>
                           <label className="space-y-1">
-                            <span className="text-[10px] font-extrabold text-[var(--text-muted)] uppercase tracking-wide block">
+                            <span className="text-koz font-extrabold uppercase text-[var(--text-muted)] block">
                               Tarih
                             </span>
                             <input
@@ -569,7 +569,7 @@ export function AttendanceReport({
                                   onClick={() => gecmisKatilimToggle(s, p)}
                                   className={`px-3 py-1 rounded-xl text-xs font-extrabold cursor-pointer transition disabled:opacity-50 ${
                                     ok
-                                      ? "bg-emerald-700 text-white"
+                                      ? "bg-[var(--brand-success-hover)] text-white"
                                       : "bg-[var(--brand-navy)] text-white"
                                   }`}
                                 >

@@ -1792,7 +1792,7 @@ export function InventoryManager({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
-            <label className="block text-[11px] font-extrabold uppercase tracking-[0.12em] text-[var(--text-muted)] mb-1">
+            <label className="block text-koz font-extrabold uppercase text-[var(--text-muted)] mb-1">
               Sporcu *
             </label>
             {/* ORTAK PlayerPicker (yaş grubu filtresi üstteki seçicide kaldı;
@@ -1810,7 +1810,7 @@ export function InventoryManager({
             <div>
               <label
                 htmlFor="env-forma-seti"
-                className="block text-[11px] font-extrabold uppercase tracking-[0.12em] text-[var(--text-muted)] mb-1"
+                className="block text-koz font-extrabold uppercase text-[var(--text-muted)] mb-1"
               >
                 Forma Seti *
               </label>
@@ -1834,7 +1834,7 @@ export function InventoryManager({
             <div>
               <label
                 htmlFor="env-ekipman"
-                className="block text-[11px] font-extrabold uppercase tracking-[0.12em] text-[var(--text-muted)] mb-1"
+                className="block text-koz font-extrabold uppercase text-[var(--text-muted)] mb-1"
               >
                 Ekipman *
               </label>
@@ -1866,7 +1866,7 @@ export function InventoryManager({
           <div>
             <label
               htmlFor="env-numara"
-              className="block text-[11px] font-extrabold uppercase tracking-[0.12em] text-[var(--text-muted)] mb-1"
+              className="block text-koz font-extrabold uppercase text-[var(--text-muted)] mb-1"
             >
               Numara (Boşsa İlk Müsait)
             </label>
@@ -1885,7 +1885,7 @@ export function InventoryManager({
           <div>
             <label
               htmlFor="env-beden"
-              className="block text-[11px] font-extrabold uppercase tracking-[0.12em] text-[var(--text-muted)] mb-1"
+              className="block text-koz font-extrabold uppercase text-[var(--text-muted)] mb-1"
             >
               Beden *
             </label>
@@ -1908,7 +1908,7 @@ export function InventoryManager({
           <div>
             <label
               htmlFor="env-islem"
-              className="block text-[11px] font-extrabold uppercase tracking-[0.12em] text-[var(--text-muted)] mb-1"
+              className="block text-koz font-extrabold uppercase text-[var(--text-muted)] mb-1"
             >
               İşlem Türü
             </label>
@@ -1930,7 +1930,7 @@ export function InventoryManager({
           <div>
             <label
               htmlFor="env-durum"
-              className="block text-[11px] font-extrabold uppercase tracking-[0.12em] text-[var(--text-muted)] mb-1"
+              className="block text-koz font-extrabold uppercase text-[var(--text-muted)] mb-1"
             >
               Malzeme Durumu
             </label>
@@ -1951,7 +1951,7 @@ export function InventoryManager({
           <div>
             <label
               htmlFor="env-not"
-              className="block text-[11px] font-extrabold uppercase tracking-[0.12em] text-[var(--text-muted)] mb-1"
+              className="block text-koz font-extrabold uppercase text-[var(--text-muted)] mb-1"
             >
               Açıklama / Not
             </label>
@@ -2111,7 +2111,7 @@ export function InventoryManager({
           )}
 
           {activeJerseySet && (
-            <div className="rounded-2xl bg-[var(--bg-subtle)] p-3.5 sm:p-4 space-y-3">
+            <div className="rounded-2xl bg-[var(--bg-subtle)] p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-black">
                   {activeJerseySet.set_name}{" "}
@@ -2403,7 +2403,7 @@ export function InventoryManager({
           )}
 
           {activeOtherItem && (
-            <div className="rounded-2xl bg-[var(--bg-subtle)] p-3.5 sm:p-4 space-y-3">
+            <div className="rounded-2xl bg-[var(--bg-subtle)] p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-black">
                   {activeOtherItem.product_name}{" "}
@@ -2574,7 +2574,7 @@ export function InventoryManager({
           <div>
             <label
               htmlFor="forma-adi"
-              className="block text-[11px] font-extrabold uppercase tracking-[0.12em] text-[var(--text-muted)] mb-1"
+              className="block text-koz font-extrabold uppercase text-[var(--text-muted)] mb-1"
             >
               Forma Seti Adı
             </label>
@@ -2592,7 +2592,7 @@ export function InventoryManager({
             <div>
               <label
                 htmlFor="forma-tur"
-                className="block text-[11px] font-extrabold uppercase tracking-[0.12em] text-[var(--text-muted)] mb-1"
+                className="block text-koz font-extrabold uppercase text-[var(--text-muted)] mb-1"
               >
                 Tür
               </label>
@@ -2611,7 +2611,7 @@ export function InventoryManager({
             <div>
               <label
                 htmlFor="forma-adet"
-                className="block text-[11px] font-extrabold uppercase tracking-[0.12em] text-[var(--text-muted)] mb-1"
+                className="block text-koz font-extrabold uppercase text-[var(--text-muted)] mb-1"
               >
                 Adet *
               </label>
@@ -2630,7 +2630,7 @@ export function InventoryManager({
             <div>
               <label
                 htmlFor="forma-beden"
-                className="block text-[11px] font-extrabold uppercase tracking-[0.12em] text-[var(--text-muted)] mb-1"
+                className="block text-koz font-extrabold uppercase text-[var(--text-muted)] mb-1"
               >
                 Beden
               </label>
@@ -2651,7 +2651,7 @@ export function InventoryManager({
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-[var(--text-muted)]">
+              <span className="text-koz font-extrabold uppercase text-[var(--text-muted)]">
                 Kapak Fotoğrafı
               </span>
               <label className="k-buton k-buton--lacivert min-h-[32px] !py-1 !px-2.5 !text-[11px] cursor-pointer">
@@ -2706,7 +2706,7 @@ export function InventoryManager({
           <div>
             <label
               htmlFor="malzeme-adi"
-              className="block text-[11px] font-extrabold uppercase tracking-[0.12em] text-[var(--text-muted)] mb-1"
+              className="block text-koz font-extrabold uppercase text-[var(--text-muted)] mb-1"
             >
               Malzeme Adı *
             </label>
@@ -2725,7 +2725,7 @@ export function InventoryManager({
             <div>
               <label
                 htmlFor="malzeme-kategori"
-                className="block text-[11px] font-extrabold uppercase tracking-[0.12em] text-[var(--text-muted)] mb-1"
+                className="block text-koz font-extrabold uppercase text-[var(--text-muted)] mb-1"
               >
                 Kategori
               </label>
@@ -2753,7 +2753,7 @@ export function InventoryManager({
             <div>
               <label
                 htmlFor="malzeme-adet"
-                className="block text-[11px] font-extrabold uppercase tracking-[0.12em] text-[var(--text-muted)] mb-1"
+                className="block text-koz font-extrabold uppercase text-[var(--text-muted)] mb-1"
               >
                 Adet
               </label>
@@ -2771,7 +2771,7 @@ export function InventoryManager({
             <div>
               <label
                 htmlFor="malzeme-beden"
-                className="block text-[11px] font-extrabold uppercase tracking-[0.12em] text-[var(--text-muted)] mb-1"
+                className="block text-koz font-extrabold uppercase text-[var(--text-muted)] mb-1"
               >
                 Beden
               </label>
@@ -2792,7 +2792,7 @@ export function InventoryManager({
             <div>
               <label
                 htmlFor="malzeme-no"
-                className="block text-[11px] font-extrabold uppercase tracking-[0.12em] text-[var(--text-muted)] mb-1"
+                className="block text-koz font-extrabold uppercase text-[var(--text-muted)] mb-1"
               >
                 Numara (Ops.)
               </label>
@@ -2812,7 +2812,7 @@ export function InventoryManager({
           {/* Mobil katalog kartlarıyla uyum: ekipman için de kapak fotoğrafı */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-[var(--text-muted)]">
+              <span className="text-koz font-extrabold uppercase text-[var(--text-muted)]">
                 Kapak Fotoğrafı
               </span>
               <label className="k-buton k-buton--kirmizi min-h-[32px] !py-1 !px-2.5 !text-[11px] cursor-pointer">

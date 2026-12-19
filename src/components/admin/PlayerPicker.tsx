@@ -273,7 +273,7 @@ function CokluSecici({
               onClick={() => cevrir(p)}
               className={`px-3 py-1 rounded-full text-xs font-bold border cursor-pointer transition ${
                 isSecili
-                  ? "bg-emerald-600 text-white border-emerald-600 shadow-2xs"
+                  ? "bg-[var(--brand-success)] text-white border-[var(--brand-success)] shadow-2xs"
                   : CHIP_BOS
               }`}
             >

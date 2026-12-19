@@ -330,7 +330,7 @@ export function RequestsTab({
               type="button"
               onClick={() => void approveSelected()}
               disabled={mesgul}
-              className="k-buton !bg-emerald-600 hover:!bg-emerald-700 !text-white !py-1.5 !px-4 !text-xs"
+              className="k-buton k-buton--yesil !py-1.5 !px-4 !text-xs"
             >
               {topluIlerleme
                 ? `Onaylanıyor (${topluIlerleme.islem}/${topluIlerleme.toplam})…`
@@ -372,7 +372,7 @@ export function RequestsTab({
                   transition={SPRING.yumusak}
                   className={`border rounded-2xl p-4 space-y-2.5 ${
                     isPending
-                      ? "bg-[var(--status-warning-bg)]/45 border-amber-400/50"
+                      ? "bg-[var(--status-warning-bg)]/45 border-[var(--status-warning-text)]/35"
                       : "bg-[var(--bg-subtle)] border-[var(--border-subtle)]"
                   }`}
                 >
@@ -446,7 +446,7 @@ export function RequestsTab({
                             type="button"
                             onClick={() => approveRequest(r)}
                             disabled={mesgul}
-                            className="k-buton !bg-emerald-600 hover:!bg-emerald-700 !text-white !py-2 !px-4 !text-xs"
+                            className="k-buton k-buton--yesil !py-2 !px-4 !text-xs"
                           >
                             {busyRequestId === r.id
                               ? "İşleniyor…"
@@ -467,7 +467,7 @@ export function RequestsTab({
 
                   {/* KALICI PIN KARTI — onay sonrası üretilen kimlik bilgileri */}
                   {!isPending && pinKayit && (
-                    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5">
+                    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--status-success-text)]/35 bg-[var(--status-success-bg)] px-3.5 py-2.5">
                       <span className="text-xs font-black text-[var(--text-primary)] font-mono">
                         ID: {pinKayit.kod}
                       </span>
@@ -485,7 +485,7 @@ export function RequestsTab({
                             }`
                           )
                         }
-                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer transition"
+                        className="px-2.5 py-1 rounded-lg bg-[var(--brand-success)] hover:bg-[var(--brand-success-hover)] text-white text-[11px] font-extrabold cursor-pointer transition"
                       >
                         Kopyala
                       </button>

@@ -487,14 +487,14 @@ export function MediaTab({
                         <img
                           src={details.mediaUrl}
                           alt={details.captionTitle}
-                          className="w-full h-44 object-cover bg-slate-900"
+                          className="w-full h-44 object-cover bg-[var(--brand-deep)]"
                         />
                       ) : (
-                        <div className="w-full h-44 bg-[var(--brand-navy)] text-amber-200 flex items-center justify-center text-xs font-black">
+                        <div className="w-full h-44 bg-[var(--brand-navy)] text-[var(--brand-amber)] flex items-center justify-center text-xs font-black">
                           {details.category}
                         </div>
                       )}
-                      <div className="p-3.5 space-y-1">
+                      <div className="p-4 space-y-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="k-etiket k-etiket--tehlike">
                             {details.category}

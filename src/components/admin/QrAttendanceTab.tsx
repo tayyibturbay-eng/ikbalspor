@@ -296,7 +296,7 @@ export function QrAttendanceTab({
                   Tarih: {activeSession.session_date}
                 </p>
               </div>
-              <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
+              <div className="bg-white p-4 rounded-2xl border border-[var(--border-subtle)] shadow-xs">
                 <QRCodeSVG value={activeSession.qr_token} size={200} />
               </div>
               <p className="text-xs font-mono font-bold text-[var(--text-muted)]">
@@ -374,7 +374,7 @@ export function QrAttendanceTab({
                         }
                         className={`px-3 py-1 rounded-xl text-xs font-extrabold cursor-pointer transition ${
                           ok
-                            ? "bg-emerald-700 text-white"
+                            ? "bg-[var(--brand-success-hover)] text-white"
                             : "bg-[var(--brand-navy)] text-white"
                         }`}
                       >

@@ -189,7 +189,7 @@ export function AdminLogin({ onAdminSuccess, onCoachSuccess }: AdminLoginProps) 
           <div
             role="alert"
             aria-live="assertive"
-            className="p-3.5 rounded-2xl bg-[var(--status-danger-bg)] text-[var(--status-danger-text)] text-xs font-extrabold"
+            className="p-4 rounded-2xl bg-[var(--status-danger-bg)] text-[var(--status-danger-text)] text-xs font-extrabold"
           >
             {authError}
           </div>

@@ -411,7 +411,7 @@ export function CoachesTab({
                     </span>
                     {c.phone && (
                       <span className="text-xs font-mono text-[var(--text-secondary)]">
-                        ☎ {c.phone}
+                        Tel: {c.phone}
                       </span>
                     )}
                     {c.is_active === false && (
@@ -474,7 +474,7 @@ export function CoachesTab({
                       transition={{ duration: 0.25 }}
                       className="overflow-hidden"
                     >
-                      <div className="rounded-2xl bg-[var(--bg-subtle)] border border-[var(--brand-navy)]/40 p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="rounded-2xl bg-[var(--bg-subtle)] border border-[var(--brand-navy)]/40 p-4 grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <input
                           value={editForm.full_name}
                           onChange={(e) =>

@@ -418,7 +418,7 @@ export function TrainingsTab({
               </p>
             </div>
             <span className="inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-[var(--brand-navy)] text-white text-xs font-black shrink-0 self-start sm:self-center">
-              <span className="w-2 h-2 rounded-full bg-amber-300" />
+              <span className="w-2 h-2 rounded-full bg-[var(--brand-amber)]" />
               {trainingTabOpen ? "Sekmeyi Kapat" : "Form Sekmesini Aç"}
             </span>
           </button>
@@ -697,7 +697,7 @@ export function TrainingsTab({
               )}`}
               target="_blank"
               rel="noreferrer"
-              className="k-buton !bg-emerald-600 hover:!bg-emerald-700 !text-white !py-2 !px-4 !text-xs"
+              className="k-buton k-buton--yesil !py-2 !px-4 !text-xs"
             >
               WhatsApp Grubunda Paylaş
             </a>

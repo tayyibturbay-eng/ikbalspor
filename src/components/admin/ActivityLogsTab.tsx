@@ -402,7 +402,7 @@ export function ActivityLogsTab({ logs, onLogsChange, role, aktifMi = true }: Ac
         <div className="space-y-0.5">
           <span className="k-koz text-[10px] block">KULÜP BONUSLARI</span>
           <h3 className="k-posta text-base sm:text-lg text-[var(--text-primary)]">
-            🎁 Yönetici Puan Bonusları (son {bonuslar.length})
+            Yönetici Puan Bonusları (son {bonuslar.length})
           </h3>
           <p className="text-xs text-[var(--text-secondary)]">
             Panelden gönderilen + puanlar sporcunun ÖDÜLLERİM kısmında bekler;
@@ -424,8 +424,16 @@ export function ActivityLogsTab({ logs, onLogsChange, role, aktifMi = true }: Ac
         )}
 
         {bonusYukleniyor ? (
-          <div className="rounded-2xl bg-[var(--bg-subtle)] border border-dashed border-[var(--border-strong)] p-8 text-center text-xs font-bold text-[var(--text-secondary)]">
-            Bonuslar yükleniyor...
+          <div
+            role="status"
+            className="rounded-2xl bg-[var(--bg-subtle)] border border-dashed border-[var(--border-strong)] p-8 space-y-2"
+          >
+            <div className="k-iskelet h-4 w-1/3" />
+            <div className="k-iskelet h-4 w-2/3" />
+            <div className="k-iskelet h-4 w-1/2" />
+            <p className="pt-1 text-center text-xs font-bold text-[var(--text-secondary)]">
+              Bonus bankası kulüpten getiriliyor…
+            </p>
           </div>
         ) : bonuslar.length === 0 && !bonusHata ? (
           <div className="rounded-2xl bg-[var(--bg-subtle)] border border-dashed border-[var(--border-strong)] p-8 text-center text-xs font-bold text-[var(--text-secondary)]">
@@ -436,7 +444,7 @@ export function ActivityLogsTab({ logs, onLogsChange, role, aktifMi = true }: Ac
           <div className="overflow-x-auto rounded-2xl border border-[var(--border-subtle)]">
             <table className="w-full min-w-[720px] text-left text-xs">
               <thead>
-                <tr className="bg-[var(--bg-subtle)] text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+                <tr className="bg-[var(--bg-subtle)] text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
                   <th className="p-3 font-black">Tarih</th>
                   <th className="p-3 font-black">Oyuncu</th>
                   <th className="p-3 font-black">Puan</th>
@@ -457,7 +465,7 @@ export function ActivityLogsTab({ logs, onLogsChange, role, aktifMi = true }: Ac
                     <td className="p-3 font-bold text-[var(--text-primary)] whitespace-nowrap">
                       {b.oyuncu_adi}
                     </td>
-                    <td className="p-3 font-black text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                    <td className="p-3 font-black text-[var(--status-success-text)] whitespace-nowrap">
                       +{b.puan}
                     </td>
                     <td className="p-3 text-[var(--text-secondary)] max-w-[220px] break-words">

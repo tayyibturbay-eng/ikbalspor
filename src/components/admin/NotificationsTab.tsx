@@ -676,7 +676,7 @@ export function NotificationsTab({
                     transition={SPRING.yumusak}
                     className={`flex items-start justify-between gap-3 p-4 rounded-2xl border ${
                       isContactMsg
-                        ? "border-amber-400/60 bg-[var(--status-warning-bg)]/30"
+                        ? "border-[var(--status-warning-text)]/40 bg-[var(--status-warning-bg)]/30"
                         : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]"
                     }`}
                   >

@@ -902,3 +902,27 @@ body {
   font-size: clamp(0.95rem, 1.35vw, 1.125rem);
   line-height: 1.65;
 }
+
+/* ------------------------------------------------------------------ */
+/*  YÖNETİM PANELİ CİLASI (19.12) — yalnız eklemeler; mevcut           */
+/*  k-* davranışı değişmedi.                                            */
+/* ------------------------------------------------------------------ */
+
+:root {
+  /* Panelin "onay/başarı" dolu eylem rengi — dağınık emerald-600/700
+     kullanımlarının tek kaynağı. Her iki temada da beyaz metin taşır. */
+  --brand-success: #059669;
+  --brand-success-hover: #047857;
+}
+
+@layer components {
+  /* Dolu başarı varyantlı k-buton — !bg-emerald-* ezme yerlerine geçer */
+  .k-buton--yesil {
+    background: var(--brand-success);
+    border-color: color-mix(in srgb, var(--brand-success) 70%, #fff);
+  }
+
+  .k-buton--yesil:hover {
+    background: var(--brand-success-hover);
+  }
+}

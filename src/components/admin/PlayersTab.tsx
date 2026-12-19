@@ -913,7 +913,7 @@ export function PlayersTab({
               </p>
             </div>
             <span className="inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-[var(--brand-navy)] text-white text-xs font-black shrink-0 self-start sm:self-center">
-              <span className="w-2 h-2 rounded-full bg-amber-300" />
+              <span className="w-2 h-2 rounded-full bg-[var(--brand-amber)]" />
               {addPlayerTabOpen ? "Sekmeyi Kapat" : "Form Sekmesini Aç"}
             </span>
           </button>
@@ -1165,7 +1165,7 @@ export function PlayersTab({
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-left text-[var(--text-primary)]">
-                <thead className="bg-[var(--bg-subtle)] text-[var(--brand-ink)] text-[11px] uppercase tracking-wider font-extrabold border-b border-[var(--border-subtle)]">
+                <thead className="bg-[var(--bg-subtle)] text-[var(--brand-ink)] text-[10px] uppercase tracking-wider font-extrabold border-b border-[var(--border-subtle)]">
                   <tr>
                     <th className="p-3">Ad Soyad</th>
                     <th className="p-3">Doğum Tarihi</th>
@@ -1306,7 +1306,7 @@ export function PlayersTab({
                                         setBonusPuan("10");
                                         setBonusNot("");
                                       }}
-                                      className="w-9 h-9 rounded-full border-2 border-emerald-600/70 bg-emerald-500/10 hover:bg-emerald-600 hover:text-white text-emerald-700 dark:text-emerald-300 flex items-center justify-center text-base font-black cursor-pointer transition shrink-0"
+                                      className="w-9 h-9 rounded-full border-2 border-[var(--status-success-text)]/60 bg-[var(--status-success-bg)] hover:bg-[var(--brand-success)] hover:text-white hover:border-[var(--brand-success)] text-[var(--status-success-text)] flex items-center justify-center text-base font-black cursor-pointer transition shrink-0"
                                     >
                                       +
                                     </motion.button>
@@ -1319,7 +1319,7 @@ export function PlayersTab({
                                         setEksiHedef(p);
                                         setEksiPuan("5");
                                       }}
-                                      className="w-9 h-9 rounded-full border-2 border-red-600/70 bg-red-500/10 hover:bg-red-600 hover:text-white text-red-700 dark:text-red-300 flex items-center justify-center text-base font-black cursor-pointer transition shrink-0"
+                                      className="w-9 h-9 rounded-full border-2 border-[var(--status-danger-text)]/60 bg-[var(--status-danger-bg)] hover:bg-[var(--brand-red)] hover:text-white hover:border-[var(--brand-red)] text-[var(--status-danger-text)] flex items-center justify-center text-base font-black cursor-pointer transition shrink-0"
                                     >
                                       −
                                     </motion.button>
@@ -1723,7 +1723,7 @@ export function PlayersTab({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="text-sm font-black text-[var(--text-primary)]">
-              🎁 Kulüp Bonusu — {bonusHedef.full_name}
+              Kulüp Bonusu — {bonusHedef.full_name}
             </div>
             <div className="text-[11px] text-[var(--text-secondary)] mt-1 leading-relaxed">
               Puan sporcunun <b>ÖDÜLLERİM</b> ekranına bekleyen ödül olarak
@@ -1738,8 +1738,8 @@ export function PlayersTab({
                   onClick={() => setBonusPuan(String(c))}
                   className={`min-h-[36px] px-4 rounded-xl text-xs font-black border-2 transition cursor-pointer ${
                     bonusPuan === String(c)
-                      ? "border-emerald-500 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300"
-                      : "border-[var(--border-strong)] text-[var(--text-secondary)] hover:border-emerald-500/60"
+                      ? "border-[var(--brand-success)] bg-[var(--status-success-bg)] text-[var(--status-success-text)]"
+                      : "border-[var(--border-strong)] text-[var(--text-secondary)] hover:border-[var(--brand-success)]/60"
                   }`}
                 >
                   +{c}
@@ -1821,8 +1821,8 @@ export function PlayersTab({
                   onClick={() => setEksiPuan(String(c))}
                   className={`min-h-[36px] px-4 rounded-xl text-xs font-black border-2 transition cursor-pointer ${
                     eksiPuan === String(c)
-                      ? "border-red-500 bg-red-500/15 text-red-600 dark:text-red-300"
-                      : "border-[var(--border-strong)] text-[var(--text-secondary)] hover:border-red-500/60"
+                      ? "border-[var(--brand-red)] bg-[var(--status-danger-bg)] text-[var(--status-danger-text)]"
+                      : "border-[var(--border-strong)] text-[var(--text-secondary)] hover:border-[var(--brand-red)]/60"
                   }`}
                 >
                   −{c}

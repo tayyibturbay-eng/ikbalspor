@@ -90,9 +90,9 @@ function isimBelirle(p: SatirIsim): string {
 // getPublicUrl KULLANILMAZ.
 
 const DOC_DURUM: Record<string, { label: string; cls: string }> = {
-  yuklendi: { label: "İnceleniyor", cls: "bg-amber-400/15 text-amber-300 border-amber-400/40" },
-  onaylandi: { label: "Onaylı", cls: "bg-emerald-500/15 text-emerald-300 border-emerald-500/40" },
-  reddedildi: { label: "Reddedildi", cls: "bg-rose-500/15 text-rose-300 border-rose-500/40" },
+  yuklendi: { label: "İnceleniyor", cls: "bg-[var(--status-warning-bg)] text-[var(--status-warning-text)] border-[var(--status-warning-text)]/30" },
+  onaylandi: { label: "Onaylı", cls: "bg-[var(--status-success-bg)] text-[var(--status-success-text)] border-[var(--status-success-text)]/30" },
+  reddedildi: { label: "Reddedildi", cls: "bg-[var(--status-danger-bg)] text-[var(--status-danger-text)] border-[var(--status-danger-text)]/30" },
 };
 
 const DUGME =
@@ -112,16 +112,16 @@ function sureRozet(expiresAt: string | null): { metin: string; cls: string } | n
   if (gun < 0)
     return {
       metin: `Süresi dolmuş (${expiresAt.slice(0, 10)})`,
-      cls: "bg-rose-500/15 text-rose-300 border-rose-500/40",
+      cls: "bg-[var(--status-danger-bg)] text-[var(--status-danger-text)] border-[var(--status-danger-text)]/30",
     };
   if (gun <= 30)
     return {
       metin: gun === 0 ? "Bugün son gün" : `${gun} gün kaldı`,
-      cls: "bg-amber-400/15 text-amber-300 border-amber-400/40",
+      cls: "bg-[var(--status-warning-bg)] text-[var(--status-warning-text)] border-[var(--status-warning-text)]/30",
     };
   return {
     metin: `${gun} gün kaldı`,
-    cls: "bg-emerald-500/15 text-emerald-300 border-emerald-500/40",
+    cls: "bg-[var(--status-success-bg)] text-[var(--status-success-text)] border-[var(--status-success-text)]/30",
   };
 }
 
@@ -260,9 +260,9 @@ export function DocumentsTab({ onFeedback, onLogActivity }: DocumentsTabProps) {
   return (
     <div className="space-y-5">
       {durum ? (
-        <div className="k-artik p-4 border border-rose-500/40 bg-rose-950/30 text-rose-200 text-xs font-extrabold flex items-center justify-between gap-3">
+        <div className="k-artik p-4 border border-[var(--status-danger-text)]/40 bg-[var(--status-danger-bg)] text-[var(--status-danger-text)] text-xs font-extrabold flex items-center justify-between gap-3">
           <span>{durum}</span>
-          <button type="button" className={DUGME + " border-rose-400/60 text-rose-100"} onClick={() => void yukle()}>
+          <button type="button" className={DUGME + " border-[var(--status-danger-text)]/60 text-[var(--status-danger-text)]"} onClick={() => void yukle()}>
             Tekrar Dene
           </button>
         </div>
@@ -395,7 +395,7 @@ export function DocumentsTab({ onFeedback, onLogActivity }: DocumentsTabProps) {
                     onClick={() =>
                       void isle({ islem: "talep-karar", requestId: t.id, durum: "tamamlandi" }, "Talep tamamlandı olarak işaretlendi.")
                     }
-                    className={DUGME + " bg-emerald-600/20 text-emerald-300 border-emerald-500/50"}
+                    className={DUGME + " bg-[var(--status-success-bg)] text-[var(--status-success-text)] border-[var(--status-success-text)]/40"}
                   >
                     Tamamlandı
                   </button>
@@ -430,7 +430,7 @@ export function DocumentsTab({ onFeedback, onLogActivity }: DocumentsTabProps) {
             {belgeler.map((b) => {
               const durumBilgi = DOC_DURUM[b.status] ?? {
                 label: b.status,
-                cls: "bg-white/5 text-[var(--text-secondary)] border-[var(--border-subtle)]",
+                cls: "bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-subtle)]",
               };
               const sureBilgi = sureRozet(b.expires_at);
               const sureDeger = sureTaslak[b.id] ?? b.expires_at ?? "";
@@ -459,7 +459,7 @@ export function DocumentsTab({ onFeedback, onLogActivity }: DocumentsTabProps) {
                     </span>
                   </div>
                   {b.status === "reddedildi" && b.admin_note ? (
-                    <p className="text-[11px] font-bold text-rose-300 mt-1">{b.admin_note}</p>
+                    <p className="text-[11px] font-bold text-[var(--status-danger-text)] mt-1">{b.admin_note}</p>
                   ) : null}
                   <div className="flex flex-wrap gap-2 mt-2">
                     <button
@@ -490,7 +490,7 @@ export function DocumentsTab({ onFeedback, onLogActivity }: DocumentsTabProps) {
                           void isle({ islem: "belge-karar", documentId: b.id, karar: "onaylandi" }, "Belge onaylandı.");
                           void onLogActivity("Belge Onayı", `${isimBelirle(b)} — ${docLabel(b.doc_type)}`);
                         }}
-                        className={DUGME + " bg-emerald-600/20 text-emerald-300 border-emerald-500/50"}
+                        className={DUGME + " bg-[var(--status-success-bg)] text-[var(--status-success-text)] border-[var(--status-success-text)]/40"}
                       >
                         Onayla
                       </button>
@@ -503,7 +503,7 @@ export function DocumentsTab({ onFeedback, onLogActivity }: DocumentsTabProps) {
                           setRedSatir(redSatir === b.id ? null : b.id);
                           setRedNot("");
                         }}
-                        className={DUGME + " bg-rose-600/20 text-rose-300 border-rose-500/50"}
+                        className={DUGME + " bg-[var(--status-danger-bg)] text-[var(--status-danger-text)] border-[var(--status-danger-text)]/40"}
                       >
                         Reddet
                       </button>
@@ -516,7 +516,7 @@ export function DocumentsTab({ onFeedback, onLogActivity }: DocumentsTabProps) {
                         void isle({ islem: "belge-sil", documentId: b.id }, "Belge silindi.");
                         void onLogActivity("Belge Silme", `${isimBelirle(b)} — ${docLabel(b.doc_type)}`);
                       }}
-                      className={DUGME + " bg-[var(--bg-surface)] text-rose-300 border-rose-500/40"}
+                      className={DUGME + " bg-[var(--bg-surface)] text-[var(--status-danger-text)] border-[var(--status-danger-text)]/40"}
                     >
                       Sil
                     </button>
@@ -594,7 +594,7 @@ export function DocumentsTab({ onFeedback, onLogActivity }: DocumentsTabProps) {
                             "Belge reddedildi."
                           )
                         }
-                        className={DUGME + " bg-rose-600/30 text-rose-200 border-rose-500/60"}
+                        className={DUGME + " bg-[var(--status-danger-bg)] text-[var(--status-danger-text)] border-[var(--status-danger-text)]/50"}
                       >
                         Gerekçeyle Reddet
                       </button>
