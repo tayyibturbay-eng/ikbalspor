@@ -204,13 +204,15 @@ export async function yoneticiMi(
   if (!kod) return ret();
   try {
     const supabase = createServerSupabaseClient();
-    // pin-login ile BİREBİR eşleşme: lower(trim(coach_code)) = lower(kod).
-    // ilike yerine alt()'lı eq — koç kodundaki % / _ karakterleri joker
-    // olarak yorumlanamasın (PostgREST `lower(col)` filter sözdizimi).
+    // pin-login'in lower(trim()) eşleşmesine yakın duruş: PostgREST filtrede
+    // FONKSİYON İFADESİ desteklemez ("lower(trim(col))" sorgu hatası üretirdi
+    // ve fail-closed kapı tüm koçları kilitlerdi). İLİKE + kaçış: koddaki
+    // \ % _ joker karakterleri literal'lenir; satır yoksa/çiftse RED.
+    const kaçışlı = kod.replace(/[\\%_]/g, (c) => `\\${c}`);
     const { data, error } = await supabase
       .from("coaches")
       .select("is_admin")
-      .filter("lower(trim(coach_code))", "eq", kod.toLowerCase())
+      .ilike("coach_code", kaçışlı)
       .maybeSingle();
     if (error) {
       const mesaj = String(error.message || "");
