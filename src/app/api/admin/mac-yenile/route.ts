@@ -39,7 +39,9 @@ export const dynamic = "force-dynamic";
 
 const VARSAYILAN_URL = "https://corumfit.org/index.asp?id=fikstur";
 const BAYRAK_ANAHTAR = "mac_yenile_son_calisma";
-const MAC_TURLERI = ["maç", "mac", "match"];
+// PostgREST .in() harf-duyarlıdır: legacy "Mac" satırları da kümede kalmalı
+// (19.12 denetim D1 — eksiklik sil-yeniden-çek sonrası yetim satır üretirdi).
+const MAC_TURLERI = ["maç", "mac", "Mac", "match"];
 
 function adminMi(
   yetki: PersonelDogrulama

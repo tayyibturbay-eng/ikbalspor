@@ -7,6 +7,7 @@ import {
 import { istemciIp, sinirla, sinirYaniti } from "@/lib/rate-limit";
 import {
   corumfitSenkronuCalistir,
+  corumfitUrlGecerli,
   sayfaCek,
 } from "@/lib/corumfit-sync";
 
@@ -40,6 +41,20 @@ export async function POST(req: Request) {
     string,
     unknown
   > | null;
+
+  // SSRF KAPISI (19.12 denetim Y3): corumfit host'u dışındaki her URL, hangi
+  // dal olursa olsun (normal + sifirla) hiçbir fetch'ten ÖNCE reddedilir.
+  const govdeUrl = typeof govde?.url === "string" ? govde.url.trim() : "";
+  if (govdeUrl && !corumfitUrlGecerli(govdeUrl)) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          "Fikstür adresi yalnız corumfit.org üzerinden verilebilir (güvenlik kısıtı).",
+      },
+      { status: 400 }
+    );
+  }
 
   // ——— SIFIRLA DALI ——— ayrı yetki kapısı (mac-yenile/mac-geri-yukle ile
   // birebir) ve ayrı, daha sıkı hız sınırıyla çalışır; normal akış aşağıda

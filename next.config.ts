@@ -27,6 +27,23 @@ const nextConfig: NextConfig = {
       { protocol: "https", hostname: "www.ikbalspor.com" },
     ],
   },
+  // 19.12 güvenlik denetimi D4: tıklama-kaçırma (clickjacking) ve MIME
+  // öngörüsü için muhafazakâr başlıklar. Tam CSP BİLEREK yok — Next/React
+  // inline runtime + framer-motion + next/image ile kırmamak için yalnız
+  // frame-ancestors (CSP'nin clickjacking ile ilgili tek sıkı maddesi).
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+        ],
+      },
+    ];
+  },
 };
 
 export default nextConfig;

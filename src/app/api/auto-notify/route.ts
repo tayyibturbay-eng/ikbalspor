@@ -193,13 +193,21 @@ export async function GET(req: Request) {
         results.push(`Haftalık (${m.title}) zaten gönderilmişti.`);
         continue;
       }
+      const hedef = resolveTokens(tokens, players, [m.age_group]).length;
       const sent = await sendExpoPush(
         resolveTokens(tokens, players, [m.age_group]),
         "🗓️ Bu Hafta İkbal'in Maçı Var!",
         macSatiri(m)
       );
-      await markSent(supabase, key);
-      results.push(`Haftalık bildirim ${sent} cihaza gönderildi (${m.title}).`);
+      // 19.12 denetim D2: hedef varken 0 gönderildiyse (Expo hatası) İZ
+      // YAZILMAZ — yoksa bu maçın bildirimi bir daha hiç gitmez. Hedef yoksa
+      // iz yazılır (gönderilecek cihaz yok, sonsuz deneme döngüsü olmasın).
+      if (sent > 0 || hedef === 0) await markSent(supabase, key);
+      results.push(
+        sent > 0 || hedef === 0
+          ? `Haftalık bildirim ${sent} cihaza gönderildi (${m.title}).`
+          : `Haftalık bildirim GÖNDERİLEMEDİ (${m.title}) — iz yazılmadı, sonraki koşuda yeniden denenecek.`
+      );
     }
   }
 
@@ -212,13 +220,20 @@ export async function GET(req: Request) {
       results.push(`Maç öncesi (${m.title}) zaten gönderilmişti.`);
       continue;
     }
+    const hedef = resolveTokens(tokens, players, [m.age_group]).length;
     const sent = await sendExpoPush(
       resolveTokens(tokens, players, [m.age_group]),
       `⚽ MAÇ YARIN: ${m.title}`,
       `${tomorrow.split("-").reverse().join(".")}${m.match_time ? ` • ${m.match_time}` : ""}${m.location ? ` • ${m.location}` : ""} — hazırlıklı ol!`
     );
-    await markSent(supabase, key);
-    results.push(`Maç öncesi bildirim ${sent} cihaza gönderildi (${m.title}).`);
+    // 19.12 denetim D2: hedef varken 0 gönderildiyse iz yazılmaz (yarınki
+    // maçın hatırlatması Expo'nun tek geçici hatasıyla sonsuza dek sönmez).
+    if (sent > 0 || hedef === 0) await markSent(supabase, key);
+    results.push(
+      sent > 0 || hedef === 0
+        ? `Maç öncesi bildirim ${sent} cihaza gönderildi (${m.title}).`
+        : `Maç öncesi bildirim GÖNDERİLEMEDİ (${m.title}) — iz yazılmadı, yeniden denenecek.`
+    );
   }
 
   if (results.length === 0) results.push("Gönderilecek bildirim yok (yarın maç yok).");

@@ -470,7 +470,26 @@ function haftaUrlListesiCikar(html: string, baseUrl: string): string[] {
  * (16.12.2026'da saatlerce HTTP 500). İlk deneme boş dönerse 2,5 sn bekleyip
  * ONE deneme daha yapılır; hâlâ yoksa null.
  */
+// SSRF KAPISI (19.12 denetim Y3): sunucu, personelin/panelden gelen URL'yi
+// olduğu gibi çekemez — yalnız corumfit host'ları. Tüm geçiş noktası
+// sayfaCek/sayfaCekTek olduğu için (lig/hafta alt URL'leri dahil) kapı burada;
+// yönlendirmeler de elle ve her sıçramada aynı host kontrolüyle izlenir.
+const CORUMFIT_HOSTLARI = new Set(["corumfit.org", "www.corumfit.org"]);
+
+export function corumfitUrlGecerli(aday: string): boolean {
+  try {
+    const u = new URL(aday);
+    return (
+      (u.protocol === "https:" || u.protocol === "http:") &&
+      CORUMFIT_HOSTLARI.has(u.hostname.toLowerCase())
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function sayfaCek(targetUrl: string): Promise<string | null> {
+  if (!corumfitUrlGecerli(targetUrl)) return null;
   const ilk = await sayfaCekTek(targetUrl);
   if (ilk) return ilk;
   await new Promise((r) => setTimeout(r, 2500));
@@ -481,11 +500,40 @@ async function sayfaCekTek(targetUrl: string): Promise<string | null> {
   try {
     const ab = new AbortController();
     const timer = setTimeout(() => ab.abort(), 12_000);
-    const res = await fetch(targetUrl, {
+    // redirect:manual — 3xx hedefi beyaz listeden geçerse EN FAZLA 2 sıçrama
+    // izlenir; listeyi ihlal eden Location anında reddedilir.
+    let res = await fetch(targetUrl, {
       signal: ab.signal,
       headers: { "User-Agent": "IkbalSpor-FixtureSync/1.0" },
       cache: "no-store",
+      redirect: "manual",
     });
+    let hedef = targetUrl;
+    for (let s1 = 0; s1 < 2 && res.status >= 300 && res.status < 400; s1++) {
+      const loc = res.headers.get("location");
+      if (!loc) {
+        clearTimeout(timer);
+        return null;
+      }
+      let sonraki: URL;
+      try {
+        sonraki = new URL(loc, hedef);
+      } catch {
+        clearTimeout(timer);
+        return null;
+      }
+      if (!corumfitUrlGecerli(sonraki.toString())) {
+        clearTimeout(timer);
+        return null;
+      }
+      hedef = sonraki.toString();
+      res = await fetch(hedef, {
+        signal: ab.signal,
+        headers: { "User-Agent": "IkbalSpor-FixtureSync/1.0" },
+        cache: "no-store",
+        redirect: "manual",
+      });
+    }
     clearTimeout(timer);
     if (!res.ok) return null;
 
@@ -697,18 +745,59 @@ export async function corumfitSenkronuCalistir(
     : allFound;
   const digerMacSayisi = allFound.length - hedefMaclar.length;
 
-  let { data: mevcut, error: mevcutHata } = await supabase
-    .from("tasks_assignments")
-    .select("id, title, event_date, age_group, home_goals, score, lig_grubu");
-  if (mevcutHata && /lig_grubu/.test(mevcutHata.message || "")) {
+  // SAYFALI DÖKÜM (19.12 denetim O5): PostgREST varsayılanı 1000 satırla
+  // sınırlar; sayfasız okuma 1000+ maçta mevcutHarita'yı eksik kurar ve VAR
+  // satırlarını "yeni" sayıp çift insert'lerdi (16.12 sınıfı kaza). Aynı
+  // kalıp sync-corumfit-matches.tamDokum'da zaten çözülmüştü — burada da
+  // uygulanır; okuma tamamen başarısızsa HİÇBİR ŞEY YAZILMAZ (eksik harita
+  // = çift satır riski; eski kod bu hatayı sessiz yutuyordu).
+  const sayfalıMevcut = async (
+    kolonlar: string
+  ): Promise<{ rows: unknown[]; hata: { message: string } | null }> => {
+    const tum: unknown[] = [];
+    for (let bas = 0; ; bas += 500) {
+      const { data, error } = await supabase
+        .from("tasks_assignments")
+        .select(kolonlar)
+        .order("id")
+        .range(bas, bas + 499);
+      if (error) return { rows: tum, hata: error };
+      const sayfa = (data ?? []) as unknown[];
+      tum.push(...sayfa);
+      if (sayfa.length < 500) break;
+    }
+    return { rows: tum, hata: null };
+  };
+  let mevcutGetiri = await sayfalıMevcut(
+    "id, title, event_date, age_group, home_goals, score, lig_grubu"
+  );
+  if (mevcutGetiri.hata && /lig_grubu/.test(mevcutGetiri.hata.message || "")) {
     // Kolon canlıda yok: etiketsiz devam et (aşağıdaki insert akışıyla uyumlu).
-    mevcutHata = null;
-    const ikinci = await supabase
-      .from("tasks_assignments")
-      .select("id, title, event_date, age_group, home_goals, score");
     // lig_grubu alanı yoksa map'te grupVar false kalır (opsiyonel alan).
-    mevcut = ikinci.data as unknown as typeof mevcut;
+    mevcutGetiri = await sayfalıMevcut(
+      "id, title, event_date, age_group, home_goals, score"
+    );
   }
+  if (mevcutGetiri.hata) {
+    return {
+      ok: false,
+      error:
+        `Mevcut maç kayıtları okunamadı (${mevcutGetiri.hata.message}) — çift ` +
+        "satır oluşmasını önlemek için bu turda hiçbir veri yazılmadı.",
+      errorDurum: 502,
+      found: allFound.length,
+      matchedCount: 0,
+      insertedCount: 0,
+      updated: 0,
+      skipped: 0,
+      scannedLeagues: 0,
+      scannedWeeks: 0,
+      onlyIkbal: girdi.sadeceIkbal,
+      errors: [],
+      message: "",
+    };
+  }
+  const mevcut = mevcutGetiri.rows;
   const mevcutHarita = new Map<
     string,
     { id: string; skorVar: boolean; grupVar: boolean }
