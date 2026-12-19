@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { sporcuyuDogrula } from "@/lib/player-session";
+import {
+  oyuncuOturDegeriOlustur,
+  oyuncuOturumYenileDogrula,
+  oyuncuOturumuAdaylari,
+  sporcuyuDogrula,
+} from "@/lib/player-session";
 import { istemciIp, metinTemizle, sinirla, sinirYaniti } from "@/lib/rate-limit";
 import {
   MESAJ_MUKERRER,
@@ -24,6 +29,13 @@ export const dynamic = "force-dynamic";
  *                   (unique(player_id, game, hafta); yalnız daha büyük skor kazanır).
  * islem "siralama" {hafta}       → o haftanın en iyi 20 skoru + sporcu adları +
  *                   çağıran sporcunun kendi satırı (sira, skor).
+ * islem "oturum-yenile" {hafta}  → taze imzalı sporcu oturumu
+ *                   {ok, playerSession}. 19.12 KÖK NEDEN: oturum 12 saatlik ve
+ *                   yalnız pin-login'de üretiliyordu; ~12 saat sonra HER istek
+ *                   401 dönüp sıralama "yüklenemedi" kalıyordu. Bu dal, imzası
+ *                   geçerli + süresi en fazla 30 gün önce dolmuş token'a yeni
+ *                   oturum verir (kaydırma oturum); sporcu başına 6/saat
+ *                   limitli. Yazma yollarındaki katı doğrulama DEĞİŞMEZ.
  *
  * ANTI-CHEAT (kullanıcıdan gelen hiçbir şeye güvenme) — "kaydet" yolunda:
  *   1) Katı alan doğrulaması: src/lib/anti-cheat-dogrula.ts (skor sonlu tam
@@ -46,6 +58,27 @@ const SAATLIK_KAYIT_LIMITI = 40;
 
 function reddet(durum: number, error: string, kod?: string) {
   return NextResponse.json({ ok: false, error, ...(kod ? { kod } : {}) }, { status: durum });
+}
+
+/**
+ * "oturum-yenile" yanıtı: sporcu başına 6/saat limitli, taze imzalı oturum.
+ * OyuncuOturDegeriOlustur UUID doğrular; çağıran ya katı (geçerli süreli) ya
+ * da toleranslı (≤30 gün önce dolmuş) doğrulamadan geçmiştir.
+ */
+function oturumYenileYaniti(playerId: string, playerCode: string): Response {
+  const limit = sinirla(`oyun-oturum-yenile:${playerId}`, 6, 60 * 60 * 1000);
+  if (!limit.izinli) {
+    return sinirYaniti(limit, "Çok sık oturum tazeleme denemesi. Lütfen biraz bekleyin.");
+  }
+  try {
+    return NextResponse.json({
+      ok: true,
+      playerSession: oyuncuOturDegeriOlustur(playerId, playerCode),
+    });
+  } catch (e) {
+    console.error("player/game: oturum üretilemedi", e instanceof Error ? e.message : e);
+    return reddet(500, "Oturum tazeleme başarısız. Sporcu olarak tekrar giriş yapın.", "session_issue");
+  }
 }
 
 /**
@@ -90,6 +123,17 @@ export async function POST(req: Request) {
 
   const yetki = await sporcuyuDogrula(req);
   if (!yetki.ok) {
+    // OTURUM-YENILE: katı doğrulama düştü — süresi dolmuş ama imzası geçerli
+    // (≤30 gün) token'a burada taze oturum verilir. Tam da 401'in üretildiği
+    // yerde yakalanır; mobil kendini onarma akışı bu yanıta bağlandı.
+    if (islem === "oturum-yenile" && yetki.durum === 401) {
+      const gecici = oyuncuOturumuAdaylari(req)
+        .map((aday) => oyuncuOturumYenileDogrula(aday))
+        .find((o): o is NonNullable<typeof o> => o !== null);
+      if (gecici) {
+        return oturumYenileYaniti(gecici.p, gecici.c);
+      }
+    }
     return reddet(
       yetki.durum,
       yetki.durum === 401
@@ -99,6 +143,12 @@ export async function POST(req: Request) {
     );
   }
   const sporcuId = yetki.playerId;
+
+  // Süresi geçerli token ile de tazeleme istenebilir (mobil ilk 401'den önce
+  // de çağırabilir); aynı sporcu-başına-limit ile korunur.
+  if (islem === "oturum-yenile") {
+    return oturumYenileYaniti(sporcuId, yetki.playerCode);
+  }
 
   const limit = sinirla(`oyun:${istemciIp(req)}:${sporcuId}`, 60, 10 * 60 * 1000);
   if (!limit.izinli) {
@@ -270,7 +320,7 @@ export async function POST(req: Request) {
   if (islem === "siralama") {
     const { data: satirlar, error } = await supabase
       .from("game_scores")
-      .select("skor, updated_at, players(full_name)")
+      .select("skor, updated_at, players(full_name, photo_url)")
       .eq("game", OYUN)
       .eq("hafta", hafta)
       .order("skor", { ascending: false })
@@ -293,13 +343,21 @@ export async function POST(req: Request) {
     }
 
     const liste = (satirlar ?? []).map((s, i) => {
-      const sporcu = (s as { players?: { full_name?: string } | { full_name?: string }[] })
-        .players;
-      const ad = Array.isArray(sporcu)
-        ? sporcu[0]?.full_name
-        : sporcu?.full_name;
+      const sporcu = (
+        s as {
+          players?:
+            | { full_name?: string; photo_url?: string | null }
+            | { full_name?: string; photo_url?: string | null }[];
+        }
+      ).players;
+      const sporcuSatir = Array.isArray(sporcu) ? sporcu[0] : sporcu;
+      const ad = sporcuSatir?.full_name;
+      const foto = sporcuSatir?.photo_url;
       return {
         ad: (ad || "Bilinmeyen Sporcu").slice(0, 60),
+        // Mobil `foto`'yu okur: http(s) → expo-image, data-URL/id → türetilen
+        // avatar; boşsa mobil kendi kadro eşleşmesine düşer.
+        foto: typeof foto === "string" && foto ? foto.slice(0, 2048) : undefined,
         skor: Math.max(0, Math.trunc(Number((s as { skor?: unknown }).skor) || 0)),
         hafta_sirasi: i + 1,
       };

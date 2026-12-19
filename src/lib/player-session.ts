@@ -58,7 +58,11 @@ export function oyuncuOturDegeriOlustur(playerId: string, playerCode: string): s
   return `${govde}.${imzala(govde)}`;
 }
 
-export function oyuncuOturumDogrula(deger?: string | null): OyuncuOturum | null {
+/**
+ * İmzayı çözüp payload'ı doğrular; SÜREYE BAKMAZ. Süre kontrolü çağıranın
+ * işidir: oyuncuOturumDogrula katı, oyuncuOturumYenileDogrula toleranslı.
+ */
+function oturumCoz(deger?: string | null): OyuncuOturum | null {
   if (!deger) return null;
   const nokta = deger.lastIndexOf(".");
   if (nokta <= 0) return null;
@@ -72,12 +76,54 @@ export function oyuncuOturumDogrula(deger?: string | null): OyuncuOturum | null 
   try {
     const payload = JSON.parse(Buffer.from(govde, "base64url").toString("utf8")) as OyuncuOturum;
     if (payload.t !== "player") return null;
-    if (typeof payload.exp !== "number" || payload.exp < Date.now()) return null;
     if (typeof payload.p !== "string" || !UUID.test(payload.p)) return null;
+    if (typeof payload.exp !== "number") return null;
     return payload;
   } catch {
     return null;
   }
+}
+
+export function oyuncuOturumDogrula(deger?: string | null): OyuncuOturum | null {
+  const payload = oturumCoz(deger);
+  if (!payload) return null;
+  if (payload.exp < Date.now()) return null;
+  return payload;
+}
+
+/**
+ * OTURUM YENİLEME içi toleranslı doğrulama (19.12 — Refleks haftalık
+ * sıralama 401 kök nedeni): token imzası geçerli OLMAKLA KALIR + süresi en
+ * fazla `toleransGun` gün önce dolmuşsa kabul eder. Yalnız "oturum-yenile"
+ * dalı bunu kullanır; yazma uçlarındaki oyuncuOturumDogrula KATI kalmaya
+ * devam eder. Amaç: veliye her 12 saatte bir PIN sormadan kaydırma oturum —
+ * 30 gün boyunca hiç giriş yapılmadıysa token gerçekten ölür.
+ */
+export const OTURUM_YENILEME_TOLERANS_GUN = 30;
+
+export function oyuncuOturumYenileDogrula(
+  deger?: string | null,
+  toleransGun: number = OTURUM_YENILEME_TOLERANS_GUN
+): OyuncuOturum | null {
+  const payload = oturumCoz(deger);
+  if (!payload) return null;
+  const sonNefes = payload.exp + toleransGun * 24 * 60 * 60 * 1000;
+  if (sonNefes < Date.now()) return null;
+  return payload;
+}
+
+/**
+ * İstekteki ham sporcu oturumu ADAYLARI: önce x-player-session başlığı,
+ * sonra çerez (mobil başlık, web çerez kullanır; sıralı deneme sözleşmesi).
+ */
+export function oyuncuOturumuAdaylari(req: Request): (string | null)[] {
+  const cerez = req.headers
+    .get("cookie")
+    ?.split(";")
+    .map((c) => c.trim())
+    .find((c) => c.startsWith(`${OYUNCU_CEREZ_ADI}=`))
+    ?.slice(OYUNCU_CEREZ_ADI.length + 1);
+  return [req.headers.get(OYUNCU_OTURUM_BASLIGI), cerez ?? null];
 }
 
 export type SporcuDogrulama =
@@ -90,14 +136,11 @@ export type SporcuDogrulama =
  * Başlık adı mobil ile ortak: x-player-session (React Native'de cookie jar yok).
  */
 export async function sporcuyuDogrula(req: Request): Promise<SporcuDogrulama> {
-  const baslik = req.headers.get(OYUNCU_OTURUM_BASLIGI);
-  const cerez = req.headers.get("cookie")
-    ?.split(";")
-    .map((c) => c.trim())
-    .find((c) => c.startsWith(`${OYUNCU_CEREZ_ADI}=`))
-    ?.slice(OYUNCU_CEREZ_ADI.length + 1);
-
-  const oturum = oyuncuOturumDogrula(baslik || undefined) || oyuncuOturumDogrula(cerez);
+  // Eski sözleşme birebir: önce başlık, başlık tutmazsa çerez denenir.
+  const oturum =
+    oyuncuOturumuAdaylari(req)
+      .map((aday) => oyuncuOturumDogrula(aday))
+      .find((o): o is OyuncuOturum => o !== null) ?? null;
   if (!oturum) {
     return {
       ok: false,

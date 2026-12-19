@@ -229,35 +229,45 @@ export function TasksTab({
     };
   }, [visibleTasks, nowMs]);
 
+  // Panel oturumu başlıkları: ikbal_staff çerezi fetch'e credentials ile
+  // zaten biner; Bearer + x-staff-session eski çağrı yollarıdır (route'un
+  // personeliDogrula kapısı üçünü de tanır). Normal senkron ve sıfırlama
+  // AYNI başlıkları kullanır — davranış birebir eskiyle aynı.
+  async function corumfitAuthHeaders(): Promise<Record<string, string>> {
+    const { data: sessionData } = await supabase.auth.getSession();
+    let token = sessionData.session?.access_token;
+
+    if (!token) {
+      const { data: refreshed } = await supabase.auth.refreshSession();
+      token = refreshed.session?.access_token;
+    }
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    try {
+      const rawCoach = localStorage.getItem("ikbal_coach");
+      if (rawCoach) {
+        const parsedCoach = JSON.parse(rawCoach) as { staffToken?: string };
+        if (parsedCoach?.staffToken) {
+          headers["x-staff-session"] = parsedCoach.staffToken;
+        }
+      }
+    } catch {
+      // yoksay
+    }
+
+    return headers;
+  }
+
   async function handleSyncCorumfit() {
     setSyncingCorumfit(true);
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      let token = sessionData.session?.access_token;
-
-      if (!token) {
-        const { data: refreshed } = await supabase.auth.refreshSession();
-        token = refreshed.session?.access_token;
-      }
-
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-      };
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
-      }
-
-      try {
-        const rawCoach = localStorage.getItem("ikbal_coach");
-        if (rawCoach) {
-          const parsedCoach = JSON.parse(rawCoach) as { staffToken?: string };
-          if (parsedCoach?.staffToken) {
-            headers["x-staff-session"] = parsedCoach.staffToken;
-          }
-        }
-      } catch {
-        // yoksay
-      }
+      const headers = await corumfitAuthHeaders();
 
       const res = await fetch("/api/sync-corumfit-matches", {
         method: "POST",
@@ -301,6 +311,91 @@ export function TasksTab({
       );
     } finally {
       setSyncingCorumfit(false);
+    }
+  }
+
+  // ——— SIFIRDAN TEMİZLE + AKTAR ———
+  // Corumfit'te silinen bir maç/satır bizde kalıyordu: bu düğme route'un
+  // islem:"sifirla" dalını çağırır. Sıra SUNUCUDA fail-safe'tir: tam döküm
+  // yedeği club_settings."corumfit_sifirla_yedek"e yazılıp DOĞRULANMADAN
+  // hiçbir şey silinmez; kaynak erişilemezse de silme yok. Silinen maç ve
+  // sonuç satırları Corumfit'ten baştan (tüm ligler) çekilir.
+  const [sifirliyor, setSifirliyor] = useState(false);
+  async function corumfitSifirla() {
+    if (sifirliyor || syncingCorumfit) return;
+    const onaylandi = await onay(
+      "SIFIRDAN TEMİZLE + AKTAR: Tüm maç satırları ve maç sonucu kayıtları " +
+        "(elle girilen skorlar ve gol olayları dahil) önce sunucuda yedeklenip " +
+        "doğrulanır, sonra SİLİNİR, ardından Corumfit tüm liglerden baştan " +
+        "çekilir. Corumfit'te artık olmayan satırlar geri gelmez; elle girilen " +
+        "sonuçlar silinir (yedek 'corumfit_sifirla_yedek' anahtarında kalır). " +
+        "Kaynağa ulaşılamazsa veya yedek doğrulanamazsa hiçbir şey silinmez. " +
+        "Emin misiniz?",
+      {
+        baslik: "Sıfırla ve Yeniden Aktar",
+        olumluMetin: "Evet, yedekle, sil ve baştan aktar",
+        tehlikeli: true,
+      }
+    );
+    if (!onaylandi) return;
+
+    setSifirliyor(true);
+    try {
+      const headers = await corumfitAuthHeaders();
+      const res = await fetch("/api/sync-corumfit-matches", {
+        method: "POST",
+        headers,
+        credentials: "include",
+        body: JSON.stringify({
+          islem: "sifirla",
+          url: corumfitUrl.trim() || DEFAULT_FIXTURE_URL,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        mesaj?: string;
+        yedek?: {
+          tasks_assignments?: number;
+          match_results?: number;
+          boyut_kb?: number;
+        };
+        yedek_anahtari?: string;
+        silinen?: { tasks_assignments?: number; match_results?: number };
+        eklenen?: number;
+        guncellenen?: number;
+      };
+      if (!res.ok || !data.ok) {
+        onFeedback(
+          res.status === 401
+            ? "Sıfırlama başarısız: Oturum süresi dolmuş. Sayfayı yenileyip yönetim paneline tekrar giriş yaptıktan sonra bir kez daha dene."
+            : `Sıfırlama başarısız: ${data.error || `HTTP ${res.status}`}`
+        );
+        return;
+      }
+
+      const ozet =
+        data.mesaj ||
+        `Sıfırlandı: yedek ${data.yedek?.tasks_assignments ?? 0} maç + ${
+          data.yedek?.match_results ?? 0
+        } sonuç satırı ('${data.yedek_anahtari}', ~${
+          data.yedek?.boyut_kb ?? 0
+        } KB), silinen ${data.silinen?.tasks_assignments ?? 0} maç + ${
+          data.silinen?.match_results ?? 0
+        } sonuç, baştan aktarılan ${data.eklenen ?? 0} yeni maç${
+          data.guncellenen ? `, ${data.guncellenen} skor` : ""
+        }.`;
+      await onLogActivity("Corumfit Sıfırla ve Yeniden Aktar", ozet);
+      await onRefreshTasks();
+      onFeedback(ozet);
+    } catch (err) {
+      onFeedback(
+        `Sıfırlama isteği gönderilemedi: ${
+          err instanceof Error ? err.message : "Bilinmeyen hata"
+        }`
+      );
+    } finally {
+      setSifirliyor(false);
     }
   }
 
@@ -768,6 +863,29 @@ export function TasksTab({
             className="mt-2 k-alan text-xs font-mono"
           />
         </details>
+
+        {/* Tehlikeli ama yedekli: route'un islem:"sifirla" dalı önce tam
+            döküm yedeğini club_settings."corumfit_sifirla_yedek"e yazıp
+            doğrular, SONRA siler, SONRA tüm ligleri baştan çeker; senkron
+            çökerse sildiğini orijinal id'lerle geri koyar. */}
+        <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border-subtle)] pt-3.5">
+          <button
+            type="button"
+            disabled={sifirliyor || syncingCorumfit}
+            onClick={() => void corumfitSifirla()}
+            className="px-3 py-1.5 rounded-xl border border-[var(--status-danger-text)] text-[var(--status-danger-text)] text-xs font-extrabold hover:bg-[var(--status-danger-bg)] cursor-pointer transition disabled:opacity-50"
+            title="Corumfit'te silinen maç/sonuç satırları bizde kaldıysa: tüm maç ve sonuç satırları önce sunucuda yedeklenir ve doğrulanır, sonra silinir, ardından tüm ligler baştan çekilir. Etkinlik/görev kayıtları silinmez."
+          >
+            {sifirliyor
+              ? "Yedekleniyor, siliniyor, yeniden aktarılıyor..."
+              : "🧹 Sıfırla ve Yeniden Aktar"}
+          </button>
+          <span className="text-[11px] text-[var(--text-secondary)]">
+            Corumfit&apos;te silinen satırlar bizde kalırsa kullanın. Yedek
+            doğrulanmadan hiçbir şey silinmez; sonuç kayıtları da silinip
+            Corumfit&apos;ten baştan yüklenir.
+          </span>
+        </div>
       </div>
 
       <div className="k-artik !border-l-4 !border-l-[var(--brand-red)] p-5 sm:p-6">
