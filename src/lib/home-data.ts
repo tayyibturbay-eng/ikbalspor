@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AnnouncementItem } from "@/lib/announcements";
 import { publicAnnouncementMi } from "@/lib/announcements";
 import { ikbalMacMi } from "@/lib/ikbal-mac";
-import { isEnvanterMediaRow } from "@/lib/club-utils";
+import { isEnvanterMediaRow } from "@/lib/envanter-media";
 
 /**
  * Ana sayfa veri katmanı — tek kaynak.
@@ -147,10 +147,19 @@ export async function loadHomeSummary(
   const pencereGeri = new Date(bugunMs - 60 * 86_400_000).toISOString().slice(0, 10);
   const pencereIleri = new Date(bugunMs + 300 * 86_400_000).toISOString().slice(0, 10);
 
-  const [tasksRes, resultsRes, msgsRes, playersCountRes] = await Promise.all([
+  const [tasksRes, msgsRes, playersCountRes] = await Promise.all([
     // Eski limit(30) EN ESKİ 30 satırı getiriyordu; Corumfit lig genelinin
     // tamamını yazdığı için vitrin diğer takımların maçlarıyla doluyordu.
     // Çözüm: İKBAL filtresi + tarih penceresi + yalnız okunan kolonlar.
+    // 19.12: İKBAL ve task_type filtreleri ARTIK SORGUDA (ölçüldü: pencere
+    // 301 satır çekiyordu, hepsi JS'te süzülüyordu; DB filtresiyle 42).
+    // İki .or() grubu AND'lanır (PostgREST bunu destekler, canlıda doğrulandı).
+    // Desen %kbal%: tr-TR küçük harf dönüşümündeki İ/I noktalama farklarından
+    // bağımsız "ikbal" üst-kümesi — JS'teki ikbalMacMi asla daha fazlasını
+    // kabul etmez, yani sorgu hiçbir vitrin satırını kaçıramaz. task_type
+    // deseni %ma%: JS'in kabul ettiği tek biçimler mac/maç/match (tamamı
+    // "ma" içerir) + null/boş. JS filtresi AŞAĞIDA otorite olarak duruyor;
+    // DB filtresi yalnız payload'ı küçültüp limit'i anlamlı kılar.
     supabase
       .from("tasks_assignments")
       // opponent/opponent_name bilinçli olarak YOK: tabloda öyle kolon yok
@@ -166,14 +175,18 @@ export async function loadHomeSummary(
       )
       .gte("event_date", pencereGeri)
       .lte("event_date", pencereIleri)
+      .or("home_team.ilike.%kbal%,away_team.ilike.%kbal%,title.ilike.%kbal%")
+      .or("task_type.is.null,task_type.eq.,task_type.ilike.%ma%")
       .order("event_date", { ascending: false }) // sınır aşılırsa EN YENİ düşmesin
       .limit(400),
     supabase
-      .from("match_results")
-      .select("match_id, home_goals, away_goals, is_finalized"),
-    supabase
       .from("club_messages")
-      .select("*")
+      // 19.12: select("*") yerine yalnız okunan kolonlar (medya ayrıştırması +
+      // duyuru kartı + publicAnnouncementMi). icon_url/sound_key/mesaj_tipi
+      // ana sayfada hiçbir yerde okunmuyor.
+      .select(
+        "id,sender_name,age_group,message_text,created_at,body,image_url"
+      )
       .order("created_at", { ascending: false })
       .limit(30),
     supabase.from("players").select("id", { count: "exact", head: true }),
@@ -183,6 +196,7 @@ export async function loadHomeSummary(
   if (tasksRes.data) {
     // Vitrin yalnız KULÜBÜMÜZÜN maçlarını gösterir: Corumfit lig genelinin
     // tamamını yazar; etkinlik satırları + diğer takımların maçları elenir.
+    // DB filtresi artık üst-küme olarak ayıklıyor; bu filtre otorite.
     tasks = (tasksRes.data as HomeTaskRow[]).filter(
       (t) => homeMacSatiriMi(t.task_type) && ikbalMacMi(t)
     );
@@ -193,9 +207,29 @@ export async function loadHomeSummary(
     );
   }
 
+  // 19.12: match_results ARTIK TAM TABLO DEĞİL, yalnız vitrindeki maçların
+  // id'leri kadar çekiliyor. Kanıt: HomeView sonuçları sadece
+  // matchResultsMap[tasks_id] üzerinden okuyor — tablonun geri kalan satırı
+  // ana sayfada hiçbir yere dokunmuyordu ama limitsiz okunuyordu.
+  // 150'lik parçalar URL sınırını (Kong ~8KB) garanti altında tutar.
   const resultsMap: Record<string, MatchResultRecord> = {};
-  if (resultsRes.data) {
-    for (const r of resultsRes.data as MatchResultRecord[]) {
+  const taskIds = tasks.map((t) => t.id).filter(Boolean);
+  const sonucIstekleri: PromiseLike<unknown>[] = [];
+  for (let i = 0; i < taskIds.length; i += 150) {
+    sonucIstekleri.push(
+      supabase
+        .from("match_results")
+        .select("match_id, home_goals, away_goals, is_finalized")
+        .in("match_id", taskIds.slice(i, i + 150))
+    );
+  }
+  const sonuclar = await Promise.all(sonucIstekleri);
+  for (const res of sonuclar) {
+    const data = (res as { data?: unknown }).data as
+      | MatchResultRecord[]
+      | null;
+    if (!data) continue;
+    for (const r of data) {
       if (r && r.match_id) {
         resultsMap[r.match_id] = r;
       }

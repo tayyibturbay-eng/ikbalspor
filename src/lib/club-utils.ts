@@ -271,21 +271,7 @@ export async function sendPushViaApi(
   }
 }
 
-/**
- * Envanter (Forma & Ekipman / Stok) panelinden otomatik açılmış eski
- * "Medya • Envanter" kayıtları medya galerisine ait değildir; arşivden
- * hariç tutulur. Yalnızca kesin işaretçilere bakılır — başlığında
- * "envanter" geçen gerçek medya kayıtları yanlışlıkla elenmez.
- */
-export function isEnvanterMediaRow(
-  combinedText?: string | null,
-  ageGroup?: string | null
-): boolean {
-  const raw = (combinedText || "").trim();
-  const age = (ageGroup || "").trim();
-  return (
-    /\[MEDYA:\s*Envanter\]/i.test(raw) ||
-    /^Medya\s*•\s*Envanter\b/i.test(raw) ||
-    /^Medya\s*•\s*Envanter\b/i.test(age)
-  );
-}
+// 19.12: fonksiyonun tanımı supabase'siz src/lib/envanter-media.ts'e taşındı
+// (bkz. oradaki not); burada yalnız yeniden dışa aktarım var — mevcut
+// `@/lib/club-utils` import yolları bozulmasın diye.
+export { isEnvanterMediaRow } from "@/lib/envanter-media";

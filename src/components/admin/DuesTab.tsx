@@ -124,7 +124,9 @@ export function DuesTab({
   const [savingPayment, setSavingPayment] = useState<boolean>(false);
   const [deletingMonth, setDeletingMonth] = useState<boolean>(false);
   const [bulkMarking, setBulkMarking] = useState<boolean>(false);
-  const derinBaglantiUygulandi = useRef(false);
+  // 19.12: keep-alive'lı sekmede ?sporcu= değişince yeniden uygulanabilmesi
+  // için "bir kez" bayrağı yerine son uygulanan ID tutulur (bkz. PlayersTab).
+  const derinBaglantiUygulananId = useRef<string | null>(null);
 
   const [reminderGroup, setReminderGroup] = useState<string>("Tümü");
   const [reminderText, setReminderText] = useState<string>(
@@ -152,13 +154,16 @@ export function DuesTab({
     }
   }, [players, selectedPlayerId]);
 
-  // ?sporcu=<id> derin bağlantısı: ödeme hedefini bir kez ön-seçer (kadro
-  // yüklemesi gecikebileceği için players geldikçe denenir, tek sefer uygulanır).
+  // ?sporcu=<id> derin bağlantısı: ödeme hedefini ön-seçer (kadro yüklemesi
+  // gecikebileceği için players geldikçe denenir). Aynı ID ikinci kez denenmez;
+  // param BAŞKA bir sporcuya değişirse (sekme mounted haldeyken bile) yeniden
+  // uygulanır — keep-alive ile gelen bilinçli davranış değişikliği, 19.12.
   useEffect(() => {
-    if (derinBaglantiUygulandi.current || !initialPlayerId) return;
+    if (!initialPlayerId) return;
+    if (derinBaglantiUygulananId.current === initialPlayerId) return;
     if (players.some((p) => p.id === initialPlayerId)) {
       setSelectedPlayerId(initialPlayerId);
-      derinBaglantiUygulandi.current = true;
+      derinBaglantiUygulananId.current = initialPlayerId;
     }
   }, [initialPlayerId, players]);
 
