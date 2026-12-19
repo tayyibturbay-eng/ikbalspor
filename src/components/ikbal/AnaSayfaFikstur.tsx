@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { motion, useReducedMotion } from "framer-motion";
@@ -115,6 +115,23 @@ function TeamCrest({ name, boyut = 36 }: { name: string; boyut?: number }) {
   );
 }
 
+/** Ray başlığı: nokta + küçük harfli etiket + incelen çizgi (saha dili). */
+function RayEtiket({ metin, ton }: { metin: string; ton: "navy" | "kirmizi" }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span
+        className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+          ton === "navy" ? "bg-[var(--brand-navy)]" : "bg-[var(--brand-red-text)]"
+        }`}
+      />
+      <span className="k-koz text-[9px] !text-[var(--text-muted)] whitespace-nowrap">
+        {metin}
+      </span>
+      <span className="h-px flex-1 bg-[var(--border-subtle)]" />
+    </div>
+  );
+}
+
 export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
   const azaltilmis = useReducedMotion();
 
@@ -143,26 +160,67 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
     [matchTasks, aktifTakim]
   );
 
+  // Skor kararı TEK KAYNAK (fikstür + sonuçlar aynı süzgeci paylaşır):
+  // match_results satırı → tasks_assignments gol kolonları → başlıktaki skor
+  // metni. 18.12 onarımı: skoru olmayan maç asla "MS 0–0" kartı olmaz.
+  const resultById = useMemo(() => {
+    const m = new Map<string, ClubMatchResult>();
+    for (const r of results) {
+      if (r && r.id) m.set(r.id, r);
+    }
+    return m;
+  }, [results]);
+
+  const skorluIdler = useMemo(() => {
+    const s = new Set<string>();
+    for (const t of filtreliMac) {
+      if (
+        (t.home_goals !== null && t.home_goals !== undefined) ||
+        (t.away_goals !== null && t.away_goals !== undefined) ||
+        parseScoreFromString(t.score) !== null ||
+        resultById.has(t.id)
+      ) {
+        s.add(t.id);
+      }
+    }
+    return s;
+  }, [filtreliMac, resultById]);
+
+  // "Şimdi" ÇEKİMDE DEĞİL, mount sonrası gelir: sunucu/istemci saati
+  // farklıysa ilk render birebir aynı kalmalı (hydration sözleşmesi).
+  const [simdi, setSimdi] = useState("");
+  useEffect(() => {
+    const d = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    setSimdi(
+      `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+        d.getHours()
+      )}:${pad(d.getMinutes())}`
+    );
+  }, []);
+
+  // FİKSTÜR — 19.12 (kullanıcı: "ana sayfada sadece sonuçlar var, fikstür de
+  // olmalı"): kesin skoru OLMAYAN ve saati geçmemiş maçlar, en yakından 4.
+  const fikstur = useMemo(
+    () =>
+      [...filtreliMac]
+        .filter((t) => !skorluIdler.has(t.id))
+        .sort((a, b) =>
+          parseMatchKey(a.event_date, a.match_time).localeCompare(
+            parseMatchKey(b.event_date, b.match_time)
+          )
+        )
+        .filter((t) => !simdi || parseMatchKey(t.event_date, t.match_time) >= simdi)
+        .slice(0, 4),
+    [filtreliMac, skorluIdler, simdi]
+  );
+
   // SONUÇLAR — 18.12 ONARIM: yalnız GERÇEK skor verisi olan maçlar listelenir.
   // Eskiden skoru olmayan geçmiş maçlar da girip sahte "MS 0 – 0" kartı
-  // basıyordu (isPast dalı + ?? 0). Skor sırası: match_results satırı →
-  // tasks_assignments gol kolonları → başlıktaki skor metni.
+  // basıyordu (isPast dalı + ?? 0).
   const sonuclar = useMemo<ClubMatchResult[]>(() => {
-    const resultById = new Map<string, ClubMatchResult>();
-    for (const r of results) {
-      if (r && r.id) resultById.set(r.id, r);
-    }
-
     const fromTasks = [...filtreliMac]
-      .filter((t) => {
-        const parsedStr = parseScoreFromString(t.score);
-        return (
-          (t.home_goals !== null && t.home_goals !== undefined) ||
-          (t.away_goals !== null && t.away_goals !== undefined) ||
-          parsedStr !== null ||
-          Boolean(resultById.get(t.id))
-        );
-      })
+      .filter((t) => skorluIdler.has(t.id))
       .sort((a, b) =>
         parseMatchKey(b.event_date, b.match_time).localeCompare(
           parseMatchKey(a.event_date, a.match_time)
@@ -208,7 +266,7 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
         )
       )
       .slice(0, 4);
-  }, [filtreliMac, results, aktifTakim]);
+  }, [filtreliMac, skorluIdler, resultById, results, aktifTakim]);
 
   return (
     <section className="relative overflow-hidden rounded-3xl bg-[var(--bg-subtle)] text-[var(--text-primary)] border border-[var(--border-subtle)] p-6 sm:p-9 space-y-6 shadow-sm tabular-nums">
@@ -249,13 +307,74 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
         ) : null}
       </div>
 
-      {sonuclar.length === 0 ? (
+      {fikstur.length === 0 && sonuclar.length === 0 ? (
         <div className="rounded-2xl bg-[var(--bg-surface)] border border-dashed border-[var(--border-strong)] p-8 text-center text-xs sm:text-sm font-bold text-[var(--text-secondary)]">
-          Bu takım için sonuçlanmış maç kaydı bulunmuyor.
+          Bu takım için maç kaydı bulunmuyor.
         </div>
       ) : (
-        <div className="flex gap-4 overflow-x-auto pb-2 snap-x">
-          {sonuclar.map((res) => {
+        <div className="space-y-6">
+          {fikstur.length > 0 ? (
+            <div className="space-y-3">
+              <RayEtiket metin="Sıradaki Maçlar" ton="navy" />
+              <div className="flex gap-4 overflow-x-auto pb-2 snap-x">
+                {fikstur.map((t) => {
+                  const sides = parseSides(t.title);
+                  const homeName = t.home_team || sides.left;
+                  const awayName = t.away_team || sides.right;
+                  const saat = t.match_time ? String(t.match_time).trim().slice(0, 5) : "--:--";
+                  return (
+                    <motion.article
+                      key={`f-${t.id}`}
+                      whileHover={azaltilmis ? undefined : { y: -3 }}
+                      transition={SPRING.keskin}
+                      className="shrink-0 w-60 snap-start rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 flex flex-col gap-3 shadow-2xs"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold">
+                        <span className="truncate text-[var(--text-secondary)]">
+                          {formatShortDateTime(t.event_date, t.match_time)}
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-[var(--brand-navy)] text-white shrink-0">
+                          FİKSTÜR
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                        <div className="space-y-1 min-w-0">
+                          <TeamCrest name={homeName} />
+                          <div className="text-[10px] font-black text-center truncate">
+                            {kisaKod(homeName)}
+                          </div>
+                        </div>
+                        <div className="text-center px-1">
+                          <div className="k-sayi text-xl font-black text-[var(--text-primary)] whitespace-nowrap">
+                            {saat}
+                          </div>
+                          <div className="text-[9px] font-black text-[var(--text-muted)] tracking-widest">
+                            VS
+                          </div>
+                        </div>
+                        <div className="space-y-1 min-w-0">
+                          <TeamCrest name={awayName} />
+                          <div className="text-[10px] font-black text-center truncate">
+                            {kisaKod(awayName)}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-[10px] font-bold text-[var(--text-muted)] truncate">
+                        {t.age_group || "Yaklaşan maç"}
+                        {t.location && sahaAdiMi(t.location) ? ` • ${t.location}` : ""}
+                      </div>
+                    </motion.article>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          {sonuclar.length > 0 ? (
+            <div className="space-y-3">
+              <RayEtiket metin="Son Sonuçlar" ton="kirmizi" />
+              <div className="flex gap-4 overflow-x-auto pb-2 snap-x">
+                {sonuclar.map((res) => {
             const sides = parseSides(
               res.title || `${res.home_team || ""} - ${res.away_team || ""}`
             );
@@ -303,7 +422,10 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
                 </div>
               </motion.article>
             );
-          })}
+                })}
+              </div>
+            </div>
+          ) : null}
         </div>
       )}
 
