@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { personeliDogrula } from "@/lib/staff-session";
+import { personeliDogrula, yoneticiMi } from "@/lib/staff-session";
 import { istemciIp, sinirla, sinirYaniti } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -81,6 +81,23 @@ export async function POST(req: Request) {
     .maybeSingle();
   if (!sporcu) {
     return reddet(404, "Sporcu kaydı bulunamadı.", "not_found");
+  }
+
+  // Dikey rol (19.12 O1): MEVCUT sporcunun PIN'ini değiştirme yönetici işi —
+  // koç, bir sporcunun PIN'ini bilinen bir değere çekip o hesabı ele
+  // geçiremesin. YENİ sporcunun ilk PIN'i (kasa satırı henüz yok) her
+  // personele açık kalır: koçun "sporcu ekle + PIN" akışı (mobil
+  // StaffPlayersScreen) bilinçli olarak çalışmaya devam eder.
+  const yonetici = await yoneticiMi(yetki, "Mevcut sporcunun PIN'ini değiştirme");
+  if (!yonetici.ok) {
+    const { data: mevcutKasa } = await supabase
+      .from("player_credentials")
+      .select("player_id")
+      .eq("player_id", playerId)
+      .maybeSingle();
+    if (mevcutKasa) {
+      return reddet(yonetici.durum, yonetici.hata, "forbidden");
+    }
   }
 
   // Kasa yazımı: admin_reset_player_pin_rpc'nin yaptığı upsert'in birebir

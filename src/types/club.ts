@@ -90,6 +90,13 @@ export type Coach = {
   phone: string | null;
   assigned_groups: string[];
   is_active: boolean;
+  /**
+   * Yönetici rol kapısı (19.12 O1, migration 20261219180000). Opsiyonel:
+   * SQL henüz çalıştırılmamış canlıda kolon yoktur → undefined = yönetici
+   * sayılır (kod tarafı gibi davranışın devamı). Panel → Antrenörler →
+   * "Yönetici" anahtarı ile yönetilir.
+   */
+  is_admin?: boolean;
 };
 
 export type Training = {

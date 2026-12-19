@@ -119,12 +119,35 @@ async function sporcuGirisi(req: Request, govde: IstekGovdesi) {
         }
       }
 
+      // Y2 SİNYALİ (19.12 güvenlik denetimi): giriş PIN'i veli telefonunun
+      // son 4 hanesiyle AYNIYSA (kulübün varsayılan PIN kuralı) yanıtta
+      // varsayilanPin:true döner. İSTEMCİ (mobil v25) bunu görünce "PIN'ini
+      // değiştir" uyarısı gösterecek — doğrulama mantığına dokunulmaz,
+      // sinyal best-effort'tur (telefon okunamazsa sessizce false).
+      let varsayilanPin = false;
+      try {
+        const { data: telSatiri } = await supabase
+          .from("players")
+          .select("parent_phone")
+          .eq("id", playerId)
+          .maybeSingle();
+        const son4 = String(
+          (telSatiri as { parent_phone?: string } | null)?.parent_phone || ""
+        )
+          .replace(/\D/g, "")
+          .slice(-4);
+        varsayilanPin = son4.length === 4 && pin === son4;
+      } catch {
+        /* sinyal yoksa giriş yine geçerli */
+      }
+
       // Tek NextResponse örneği döndürülür: ayrı bir yanıt üretmek üzerinde
       // ayarlanan çerezi düşürür.
       const yanit = NextResponse.json({
         ok: true,
         player: guvenli,
         ...(playerSession ? { playerSession } : {}),
+        ...(varsayilanPin ? { varsayilanPin: true } : {}),
       });
       if (playerSession) {
         yanit.cookies.set(

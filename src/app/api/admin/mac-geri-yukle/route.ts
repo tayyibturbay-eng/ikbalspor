@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { personeliDogrula, type PersonelDogrulama } from "@/lib/staff-session";
+import { personeliDogrula, yoneticiMi } from "@/lib/staff-session";
 import { istemciIp, sinirla, sinirYaniti } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -39,28 +39,6 @@ const MAC_TURLERI = ["maç", "mac", "Mac", "match"];
 const KAZA_ANAHTAR = "mac_yedek_kaza";
 const GECERLI_KAYNAKLAR = ["mac_yedek", "mac_yedek_onceki"] as const;
 type Kaynak = (typeof GECERLI_KAYNAKLAR)[number];
-
-function adminMi(
-  yetki: PersonelDogrulama
-): { ok: true } | { ok: false; durum: number; hata: string } {
-  if (!yetki.ok) return { ok: false, durum: yetki.durum, hata: yetki.hata };
-  // Cookie = kulübün kendi kod+PIN'i ile açılmış panel oturumu → yönetim.
-  // (17.12 düzeltmesi — mac-yenile ile aynı ölü kapı hikâyesi.)
-  if (yetki.kaynak === "cookie") return { ok: true };
-  // Bearer: meta rolü AÇIKÇA antrenör/coach olan hesap yedek de yükleyemez
-  // (mac-yenile denetim bulgusu A-4 ile aynı ilke).
-  if (yetki.kaynak === "bearer") {
-    const rol = (yetki.rol || "").toLowerCase();
-    if (["coach", "antrenor", "antrenör"].includes(rol)) {
-      return {
-        ok: false,
-        durum: 403,
-        hata: "Maç geri yükleme yalnızca YÖNETİCİ (admin) rolüyle yapılabilir.",
-      };
-    }
-  }
-  return { ok: true };
-}
 
 /** tasks_assignments maç satırlarının TAM dökümü (select("*"), range sayfaları). */
 async function tumMacSatirlari(
@@ -142,7 +120,7 @@ async function dilimlerleYukle(
 
 export async function POST(req: Request) {
   const yetki = await personeliDogrula(req);
-  const rol = adminMi(yetki);
+  const rol = await yoneticiMi(yetki, "Maç geri yükleme");
   if (!rol.ok) {
     return NextResponse.json({ ok: false, error: rol.hata }, { status: rol.durum });
   }

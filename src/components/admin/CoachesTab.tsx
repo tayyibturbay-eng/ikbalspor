@@ -45,6 +45,7 @@ export function CoachesTab({
     pin: "",
     phone: "",
     is_active: true,
+    is_admin: true,
   });
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -56,7 +57,55 @@ export function CoachesTab({
       pin: c.pin || "",
       phone: c.phone || "",
       is_active: c.is_active !== false,
+      // Kolon migration'sı henüz koşmamışsa undefined → yönetici sayılır
+      // (yoneticiMi'nin fail-open'ı ile BİREBİR aynı geçiş davranışı).
+      is_admin: c.is_admin !== false,
     });
+  }
+
+  /**
+   * ANTRENÖR ŞİFRE YAZIMI (19.12 Y1 kapanışı): admin_reset_coach_pin_rpc
+   * anahtarla istemciden çağrılabiliyor ve Supabase'e kayıt olan HERKES'e
+   * açıktı; EXECUTE yetkisi migration 20261219180000 ile geri alındı.
+   * Yazım artık /api/admin/coach-pin ucunda (yalnız yönetici + hız sınırı).
+   */
+  async function antrenorSifreYaz(
+    coachId: string,
+    yeniSifre: string
+  ): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      const { data: sess } = await supabase.auth.getSession();
+      const token = sess.session?.access_token;
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch("/api/admin/coach-pin", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ coach_id: coachId, new_pin: yeniSifre }),
+      });
+      const sonuc = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+      } | null;
+      if (res.status === 401) {
+        return {
+          ok: false,
+          error: "Oturumunuz düşmüş — panele yeniden giriş yapın.",
+        };
+      }
+      if (!res.ok || !sonuc?.ok) {
+        return {
+          ok: false,
+          error:
+            sonuc?.error || `sunucuya ulaşılamadı (HTTP ${res.status}).`,
+        };
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "ağ hatası" };
+    }
   }
 
   async function saveCoachEdit(c: Coach) {
@@ -67,18 +116,29 @@ export function CoachesTab({
     }
     setSavingEdit(true);
     try {
-      const { error } = await supabase
+      const govde: Record<string, unknown> = {
+        full_name: editForm.full_name.trim(),
+        coach_code:
+          editForm.coach_code.trim().toUpperCase() || c.coach_code,
+        // pin burada YOK: istemcinin coaches.pin yazma yetkisi kaldırıldı,
+        // şifre değişimi aşağıdaki uçla (bcrypt hash kasa RPC'sinde) yapılır.
+        phone: editForm.phone.trim() || null,
+        is_active: editForm.is_active,
+        is_admin: editForm.is_admin,
+      };
+      let { error } = await supabase
         .from("coaches")
-        .update({
-          full_name: editForm.full_name.trim(),
-          coach_code:
-            editForm.coach_code.trim().toUpperCase() || c.coach_code,
-          // pin burada YOK: istemcinin coaches.pin yazma yetkisi kaldırıldı,
-          // şifre değişimi aşağıdaki RPC ile (bcrypt hash üretilerek) yapılır.
-          phone: editForm.phone.trim() || null,
-          is_active: editForm.is_active,
-        })
+        .update(govde)
         .eq("id", c.id);
+      if (error && /is_admin/.test(error.message || "")) {
+        // migration 20261219180000 henüz koşmamış: rol kolonunu düşürüp
+        // dene (PlayersTab'daki welcome_bonus_claimed kalıbının koç hali).
+        delete govde.is_admin;
+        ({ error } = await supabase
+          .from("coaches")
+          .update(govde)
+          .eq("id", c.id));
+      }
       if (error) {
         onFeedback("Antrenör güncellenemedi: " + error.message);
         return;
@@ -86,25 +146,15 @@ export function CoachesTab({
 
       const yeniSifre = editForm.pin.trim();
       if (yeniSifre) {
-        const { data: pinVeri, error: pinHata } = await supabase.rpc(
-          "admin_reset_coach_pin_rpc",
-          { p_coach_id: c.id, p_new_pin: yeniSifre }
-        );
-        const pinSonuc = (pinVeri ?? {}) as {
-          ok?: boolean;
-          error?: string;
-          pin?: string;
-        };
-        if (pinHata || !pinSonuc.ok) {
+        const sifreSonuc = await antrenorSifreYaz(c.id, yeniSifre);
+        if (!sifreSonuc.ok) {
           onFeedback(
-            (pinHata as { code?: string } | null)?.code === "PGRST202"
-              ? `${editForm.full_name.trim()} güncellendi, ancak şifre sıfırlama servisi yapılandırılmamış (FAZ 1 SQL'i çalıştırılmalı).`
-              : `${editForm.full_name.trim()} güncellendi, ancak şifre değiştirilemedi: ${
-                  pinSonuc.error || "bilinmeyen hata"
-                }`
+            `${editForm.full_name.trim()} güncellendi, ancak şifre değiştirilemedi: ${
+              sifreSonuc.error || "bilinmeyen hata"
+            }`
           );
         } else {
-          onFeedback(`${editForm.full_name.trim()} için yeni şifre: ${pinSonuc.pin}`);
+          onFeedback(`${editForm.full_name.trim()} için şifre güncellendi.`);
         }
       }
       await onLogActivity(
@@ -367,6 +417,14 @@ export function CoachesTab({
                     {c.is_active === false && (
                       <span className="k-etiket k-etiket--tehlike">pasif</span>
                     )}
+                    {c.is_admin === true && (
+                      <span
+                        className="k-etiket k-etiket--uyari"
+                        title="Maç sıfırlama, PIN ve bonus geri alma dahil tüm yönetim işlemlerini yapabilir"
+                      >
+                        yönetici
+                      </span>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <select
@@ -462,6 +520,24 @@ export function CoachesTab({
                             className="accent-[var(--brand-navy)]"
                           />
                           Hesap aktif (giriş yapabilir)
+                        </label>
+                        {/* 19.12 O1: dikey rol kapısı — kapalı koç yönetim
+                            uçlarını (maç sıfırla/yenile, mevcut sporcunun
+                            PIN'i, bonus geri alma) kullanamaz. */}
+                        <label className="flex items-center gap-2 text-xs font-bold cursor-pointer select-none sm:col-span-2">
+                          <input
+                            type="checkbox"
+                            checked={editForm.is_admin}
+                            onChange={(e) =>
+                              setEditForm({
+                                ...editForm,
+                                is_admin: e.target.checked,
+                              })
+                            }
+                            className="accent-[var(--brand-navy)]"
+                          />
+                          Yönetici — maç sıfırlama, PIN ve bonus geri alma dahil
+                          tüm yönetim işlemleri
                         </label>
                         <div className="flex flex-wrap gap-2 sm:col-span-2">
                           <motion.button

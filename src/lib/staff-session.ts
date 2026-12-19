@@ -154,3 +154,73 @@ export async function personeliDogrula(req: Request): Promise<PersonelDogrulama>
 
   return { ok: false, durum: 401, hata: "Bu işlem için yetkili kulüp personeli olmalısınız." };
 }
+
+/**
+ * DİYKEY ROL KAPISI — yoneticiMi (19.12 güvenlik denetimi O1 + ürün kararı).
+ *
+ * ESKİ DURUM: "çerez = panel oturumu → yönetim" — kulüpte tek çerez üreten
+ * rota antrenör girişi olduğu için HER antrenör çerezi fiilen admin'di
+ * (maç sıfırla/yenile, toplu silme, PIN yazma, yönetici bonusu dâhil).
+ *
+ * YENİ KURAL:
+ *  - bearer (e-posta + STAFF_EMAILS / işaretli rol) → yönetici; meta rolü
+ *    açıkça antrenör olan hesap reddedilir (A-4 korunur);
+ *  - çerez r="admin" → yönetici (bugünkü üreteciler "coach" basar; ileriyi
+ *    kapsayan dal);
+ *  - çerez r="coach" → coaches.is_admin CANLI kontrol edilir (çerez üretim
+ *    anındaki rol değil — yetki düşürme yeniden girişi beklemeden işler).
+ *
+ * 17.12 ürün kararı KORUNUR: cihaz kilidi sıfırlama, yoklama geçmişi
+ * temizleme, skor girişi gibi antrenör işlevleri bu kapıdan GEÇMEZ — onlar
+ * personeliDogrula (her personel) ile çalışmaya devam eder. Bu kapı yalnız
+ * YÖNETİM uçlarındaki (sifirla/mac-yenile/mac-geri-yukle/yonetici-bonus/PIN)
+ * adminMi kopyalarının yerini alır.
+ *
+ * GEÇİŞ EMNİYETİ: coaches.is_admin kolonu migration'sa henüz yoksa (SQL
+ * çalıştırılmamış) kapı ESKİ davranışla açar — kod, SQL'i beklemez; SQL
+ * çalıştıktan sonra default true = bugünkü davranış; yönetici panelden
+ * kapattıkça sıkılaşır. Kolon var ama satır/hata okunamadı → KAPALI (fail-closed).
+ */
+export async function yoneticiMi(
+  yetki: PersonelDogrulama,
+  islemAdi = "Bu işlem"
+): Promise<{ ok: true } | { ok: false; durum: number; hata: string }> {
+  if (!yetki.ok) return { ok: false, durum: yetki.durum, hata: yetki.hata };
+  const ret = (): { ok: false; durum: number; hata: string } => ({
+    ok: false,
+    durum: 403,
+    hata: `${islemAdi} yalnızca YÖNETİCİ yetkisiyle yapılabilir. Antrenör hesabın için kulüp yöneticinden izin iste.`,
+  });
+
+  if (yetki.kaynak === "bearer") {
+    const rol = (yetki.rol || "").toLowerCase();
+    if (["coach", "antrenor", "antrenör"].includes(rol)) return ret();
+    return { ok: true };
+  }
+
+  // Çerez yolu
+  if ((yetki.rol || "") === "admin") return { ok: true };
+  const kod = yetki.kim.slice(yetki.kim.indexOf(":") + 1).trim();
+  if (!kod) return ret();
+  try {
+    const supabase = createServerSupabaseClient();
+    // pin-login ile BİREBİR eşleşme: lower(trim(coach_code)) = lower(kod).
+    // ilike yerine alt()'lı eq — koç kodundaki % / _ karakterleri joker
+    // olarak yorumlanamasın (PostgREST `lower(col)` filter sözdizimi).
+    const { data, error } = await supabase
+      .from("coaches")
+      .select("is_admin")
+      .filter("lower(trim(coach_code))", "eq", kod.toLowerCase())
+      .maybeSingle();
+    if (error) {
+      const mesaj = String(error.message || "");
+      if (/is_admin/.test(mesaj)) return { ok: true }; // migration bekliyor → eski davranış
+      return ret();
+    }
+    if (!data) return ret(); // çerez geçerli ama antrenör satırı yok (silinmiş)
+    if (data.is_admin === false) return ret();
+    return { ok: true };
+  } catch {
+    return ret();
+  }
+}

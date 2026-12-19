@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import {
   personeliDogrula,
+  yoneticiMi,
   type PersonelDogrulama,
 } from "@/lib/staff-session";
 import { istemciIp, sinirla, sinirYaniti } from "@/lib/rate-limit";
@@ -116,26 +117,8 @@ const VARSAYILAN_URL = "https://corumfit.org/index.asp?id=fikstur";
 const SIFIRLA_YEDEK_ANAHTAR = "corumfit_sifirla_yedek";
 const SIFIRLA_YEDEK_ONCEKI_ANAHTAR = "corumfit_sifirla_yedek_onceki";
 
-/** mac-yenile / mac-geri-yukle ile BİREBİR aynı kapı (17.12 sürümü). */
-function adminMi(
-  yetki: PersonelDogrulama
-): { ok: true } | { ok: false; durum: number; hata: string } {
-  if (!yetki.ok) return { ok: false, durum: yetki.durum, hata: yetki.hata };
-  // Cookie = kulübün kendi kod+PIN'i ile açılmış panel oturumu → yönetim.
-  if (yetki.kaynak === "cookie") return { ok: true };
-  // Bearer: meta rolü AÇIKÇA antrenör/coach olan hesap sıfırlayamaz (A-4).
-  if (yetki.kaynak === "bearer") {
-    const rol = (yetki.rol || "").toLowerCase();
-    if (["coach", "antrenor", "antrenör"].includes(rol)) {
-      return {
-        ok: false,
-        durum: 403,
-        hata: "Sıfırla ve yeniden aktar yalnızca YÖNETİCİ (admin) rolüyle yapılabilir.",
-      };
-    }
-  }
-  return { ok: true };
-}
+// mac-yenile / mac-geri-yukle ile BİREBİR kapı: ortak yoneticiMi (19.12 O1 —
+// eski yerel kopya her antrenör çerezini yönetim sayıyordu).
 
 /**
  * select("*") + id sıralı range sayfaları: PostgREST tek istekte ~1000 satır
@@ -257,7 +240,7 @@ async function corumfitSifirla(
   govde: Record<string, unknown> | null,
   yetki: PersonelDogrulama
 ): Promise<Response> {
-  const rol = adminMi(yetki);
+  const rol = await yoneticiMi(yetki, "Sıfırla ve yeniden aktar");
   if (!rol.ok) {
     return NextResponse.json({ ok: false, error: rol.hata }, { status: rol.durum });
   }

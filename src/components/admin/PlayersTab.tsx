@@ -59,14 +59,20 @@ export function PlayersTab({
   const [addPlayerTabOpen, setAddPlayerTabOpen] = useState(false);
   const [playerSearch, setPlayerSearch] = useState("");
   // ?sporcu=<id> derin bağlantısı: sporcu listede bulunur bulunmaz adı aramaya
-  // yazılır (tek seferlik; kullanıcının sonraki aramasına dokunulmaz).
-  const derinBaglantiUygulandi = useRef(false);
+  // yazılır; kullanıcının sonraki aramasına dokunulmaz. 19.12 onarımı:
+  // keep-alive öncesi "bir kez" bayrağı (boolean ref) doğruydu ama sekme artık
+  // unmount edilmediği için Sekme A'ya dönerken ?sporcu=B ile gelinen ikinci
+  // derin bağlantı sessizce yutuluyordu. Bayrak artık SON UYGULANAN ID'yi
+  // tutar: param değişirse yeniden uygulanır, aynı ID'de kullanıcı araması
+  // korunur.
+  const derinBaglantiUygulananId = useRef<string | null>(null);
   useEffect(() => {
-    if (derinBaglantiUygulandi.current || !initialPlayerId) return;
+    if (!initialPlayerId) return;
+    if (derinBaglantiUygulananId.current === initialPlayerId) return;
     const hedef = players.find((p) => p.id === initialPlayerId);
     if (hedef) {
       setPlayerSearch(hedef.full_name);
-      derinBaglantiUygulandi.current = true;
+      derinBaglantiUygulananId.current = initialPlayerId;
     }
   }, [initialPlayerId, players]);
   const [selectedGroupFilter, setSelectedGroupFilter] = useState<string>("Tümü");
@@ -309,6 +315,54 @@ export function PlayersTab({
       return;
     }
     setEditingPlayer({ ...p });
+  }
+
+  /**
+   * SPORCU PIN YAZIMI (19.12 güvenlik denetimi Y1 kapanışı): bu iş bugüne
+   * dek admin_reset_player_pin_rpc ile ANAHTARLA istemciden yapılıyordu;
+   * RPC'nin tek kapısı "e-posta oturumu var" olduğu için Supabase'e kayıt
+   * olan HERKES herhangi bir sporcunun PIN'ini sıfırlayabiliyordu. Yazım
+   * artık /api/admin/player-pin ucunda (personel doğrulaması + dikey rol
+   * + hız sınırı + denetim kaydı); RPC'nin EXECUTE yetkisi migration
+   * 20261219180000 ile anon/authenticated'ten geri alınır.
+   */
+  async function sporcuPinYaz(
+    playerId: string,
+    newPin: string
+  ): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      const { data: sess } = await supabase.auth.getSession();
+      const token = sess.session?.access_token;
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch("/api/admin/player-pin", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ player_id: playerId, new_pin: newPin }),
+      });
+      const sonuc = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+      } | null;
+      if (res.status === 401) {
+        return {
+          ok: false,
+          error: "Oturumunuz düşmüş — panele yeniden giriş yapın.",
+        };
+      }
+      if (!res.ok || !sonuc?.ok) {
+        return {
+          ok: false,
+          error:
+            sonuc?.error || `sunucuya ulaşılamadı (HTTP ${res.status}).`,
+        };
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "ağ hatası" };
+    }
   }
 
   /**
@@ -667,19 +721,12 @@ export function PlayersTab({
       return;
     }
 
-    const { data: pinVeri, error: pinHata } = await supabase.rpc(
-      "admin_reset_player_pin_rpc",
-      { p_player_id: eklenen.id, p_new_pin: autoPin }
-    );
-    const pinSonuc = (pinVeri ?? {}) as { ok?: boolean; error?: string };
-    if (pinHata || !pinSonuc.ok) {
-      const pinKod = (pinHata as { code?: string } | null)?.code || "";
-      const pinMesaji =
-        pinKod === "PGRST202"
-          ? "PIN servisi yapılandırılmamış (FAZ 1.1 SQL çalıştırılmalı)."
-          : pinSonuc.error || "sunucuya ulaşılamadı.";
+    const pinSonuc = await sporcuPinYaz(eklenen.id, autoPin);
+    if (!pinSonuc.ok) {
       onFeedback(
-        `${cleanName} eklendi (ID: ${autoCode}) ancak PIN tanımlanamadı: ${pinMesaji}`
+        `${cleanName} eklendi (ID: ${autoCode}) ancak PIN tanımlanamadı: ${
+          pinSonuc.error || "sunucuya ulaşılamadı."
+        }`
       );
       await onRefreshPlayers();
       return;
@@ -775,20 +822,11 @@ export function PlayersTab({
 
     const nextPin = updatedRecord.player_pin?.trim() || "";
     if (nextPin) {
-      const { data: pinGuncelData, error: pinGuncelError } = await supabase.rpc(
-        "admin_reset_player_pin_rpc",
-        {
-          p_player_id: updatedRecord.id,
-          p_new_pin: nextPin,
-        }
-      );
-      const pinGuncelSonuc = (pinGuncelData ?? {}) as { ok?: boolean; error?: string };
-      if (pinGuncelError || !pinGuncelSonuc.ok) {
+      const pinGuncelSonuc = await sporcuPinYaz(updatedRecord.id, nextPin);
+      if (!pinGuncelSonuc.ok) {
         onFeedback(
           `${updatedRecord.full_name} bilgileri güncellendi ancak PIN güncellenemedi: ${
-            pinGuncelSonuc.error ||
-            (pinGuncelError as { message?: string } | null)?.message ||
-            "bilinmeyen hata"
+            pinGuncelSonuc.error || "bilinmeyen hata"
           }`
         );
       } else {

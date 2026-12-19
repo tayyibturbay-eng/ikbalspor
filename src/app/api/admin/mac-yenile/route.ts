@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { personeliDogrula, type PersonelDogrulama } from "@/lib/staff-session";
+import { personeliDogrula, yoneticiMi } from "@/lib/staff-session";
 import { istemciIp, sinirla, sinirYaniti } from "@/lib/rate-limit";
 import {
   corumfitSenkronuCalistir,
@@ -43,33 +43,11 @@ const BAYRAK_ANAHTAR = "mac_yenile_son_calisma";
 // (19.12 denetim D1 — eksiklik sil-yeniden-çek sonrası yetim satır üretirdi).
 const MAC_TURLERI = ["maç", "mac", "Mac", "match"];
 
-function adminMi(
-  yetki: PersonelDogrulama
-): { ok: true } | { ok: false; durum: number; hata: string } {
-  if (!yetki.ok) return { ok: false, durum: yetki.durum, hata: yetki.hata };
-  // Cookie = kulübün kendi kod+PIN'i ile açılmış panel oturumu → yönetim.
-  // (17.12 düzeltmesi: "admin:" önekli çerezi üreten hiçbir giriş rotası hiç
-  // olmadı; kapı ölüydü ve "Maç Yenile" paneli fiilen kilitliydi.)
-  if (yetki.kaynak === "cookie") return { ok: true };
-  // Bearer (DocumentsTab deseni): STAFF_EMAILS listesi kulüp yönetimi olarak
-  // tanımlıdır; ancak meta rolü AÇIKÇA antrenör/coach olan bir hesap bu listede
-  // bulunsa bile TÜM maç kayıtlarını silemez (denetim bulgusu A-4).
-  if (yetki.kaynak === "bearer") {
-    const rol = (yetki.rol || "").toLowerCase();
-    if (["coach", "antrenor", "antrenör"].includes(rol)) {
-      return {
-        ok: false,
-        durum: 403,
-        hata: "Maç yenileme yalnızca YÖNETİCİ (admin) rolüyle yapılabilir.",
-      };
-    }
-  }
-  return { ok: true };
-}
-
+// Ortak dikey rol kapısı (19.12 O1): eski yerel adminMi kopyası her antrenör
+// çerezini yönetim sayıyordu; artık coaches.is_admin canlı denetlenir.
 export async function POST(req: Request) {
   const yetki = await personeliDogrula(req);
-  const rol = adminMi(yetki);
+  const rol = await yoneticiMi(yetki, "Maç yenileme");
   if (!rol.ok) {
     return NextResponse.json({ ok: false, error: rol.hata }, { status: rol.durum });
   }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { personeliDogrula, type PersonelDogrulama } from "@/lib/staff-session";
+import { personeliDogrula, yoneticiMi } from "@/lib/staff-session";
 import { istemciIp, metinTemizle, sinirla, sinirYaniti } from "@/lib/rate-limit";
 import { otomatikUnvan, type StatValues } from "@/lib/card-tiers";
 
@@ -22,8 +22,8 @@ export const dynamic = "force-dynamic";
  *        → son 100 bonus + oyuncu adları (players join, Map ile birleştirilir).
  *
  *     { islem: "sil", grantId }
- *        → YÖNETİM (adminMi, 17.12 sürümü): panel çerezi = yönetim; bearer
- *          yolunda meta rolü coach/antrenör reddedilir (A-4).
+ *        → YÖNETİM (yoneticiMi, 19.12): e-posta yönetimi veya coaches.is_admin=true
+ *          koç çerezi; meta rolü coach/antrenör olan bearer reddedilir (A-4).
  *          yonetici_bonus_geri_al_rpc:
  *            toplanmamışsa satırı siler; toplanmışsa önce harcanmamış
  *          puandan (skill_points) düşer, yetmezse EN YÜKSEK YETENEKTEN 20
@@ -43,36 +43,14 @@ function reddet(durum: number, error: string, kod?: string) {
   return NextResponse.json({ ok: false, error, ...(kod ? { kod } : {}) }, { status: durum });
 }
 
-/**
- * YÖNETİCİ TANIMI — 17.12 düzeltmesi.
- * ESKİ TASARIM ÖLÜYDÜ: "admin:" önekli çerezi üreten HİÇBİR giriş rotası yok
- * (pin-login çerezi daima "coach" yazar, e-posta giriş rotası bulunmuyor).
- * Yani bu kapıdan geçen istek tarih boyunca hiç olmadı; "Maç Yenile" ve bonus
- * geri alma fiilen kilitliydi. Panel zaten yalnız kulüp personeline açık
- * (kişisel kod+PIN + 12s çerez + denetim kaydı + geri almada uzun onay);
- * ayırıcı rol kolonu tabloda da mevcut değil. Karar: geçerli her personel
- * kimliği yönetici sayılır. Rol kolonu eklendiğinde buraya geri yazılacak.
- */
-function adminMi(
-  yetki: PersonelDogrulama
-): { ok: true } | { ok: false; durum: number; hata: string } {
-  if (!yetki.ok) return { ok: false, durum: yetki.durum, hata: yetki.hata };
-  // Çerez = kulübün kendi kod+PIN'i ile açılmış panel oturumu → yönetim.
-  if (yetki.kaynak === "cookie") return { ok: true };
-  // DENETİM BULGUSU A-4 (korundu): bearer yolunda meta rolü AÇIKÇA antrenör
-  // olan hesap, STAFF_EMAILS'te olsa bile yıkıcı işlem yapamaz.
-  if (yetki.kaynak === "bearer") {
-    const rol = (yetki.rol || "").toLowerCase();
-    if (["coach", "antrenor", "antrenör"].includes(rol)) {
-      return {
-        ok: false,
-        durum: 403,
-        hata: "Bu işlem kulübün antrenör hesaplarıyla yapılamaz; yönetim paneli oturumu gerekir.",
-      };
-    }
-  }
-  return { ok: true };
-}
+// YÖNETİCİ TANIMI — 19.12 (O1 kapanışı): 17.12'de "rol kolonu tabloda yok,
+// her personel yönetici sayılır" kararıyla yerel kapı gevşetilmişti ve
+// "rol kolonu eklendiğinde buraya geri yazılacak" notu bırakılmıştı. Kolon
+// artık var (coaches.is_admin — migration 20261219180000); kapı ortak
+// yoneticiMi'ye taşındı: bearer e-posta yönetimi + is_admin=true koç çerezleri
+// yönetici. Bonus VERME (islem:"ekle") bilinçli olarak her personele açık
+// kalır (17.12 ürün kararı — koçlar saha kenarından bonus verir); yalnız
+// GERİ ALMA yıkıcı işlem sayılır.
 
 export async function POST(req: Request) {
   const govde = (await req.json().catch(() => null)) as Record<string, unknown> | null;
@@ -235,7 +213,7 @@ export async function POST(req: Request) {
   // yetenekten 20 tabanına kadar telafi eder; card_title yeniden türetilir.
   // ---------------------------------------------------------------------------
   if (islem === "sil") {
-    const rol = adminMi(yetki);
+    const rol = await yoneticiMi(yetki, "Bonus geri alma");
     if (!rol.ok) {
       return reddet(rol.durum, rol.hata, "forbidden");
     }
