@@ -316,6 +316,26 @@ async function corumfitSifirla(
     );
   }
 
+  // KAYNAK AYRIMI (19.12 kullanıcı: "elle eklediğim etkinlik ve maçlar
+  // silinmesin, sadece corumfitten çekilenler silinsin"): corumfit insert'i
+  // notes alanına "Corumfit senkronizasyonuyla eklendi…" yazar (ilk günden
+  // beri — git geçmişi 9d6861f öncesi route'da da aynı metin). Bu imzayı
+  // TAŞIMAYAN maç satırları elle (panelden) eklenmiştir ve ASLA silinmez.
+  // match_results yalnız SİLİNECEK görevinin sonuçları için silinir
+  // (maç_results.id == tasks_assignments.id ortak PK sözleşmesi).
+  // Etkinlik satırları zaten maç-tipi filtresiyle dokunuş dışıydı; çift katman.
+  const corumfitImzasi = "corumfit senkronizasyonuyla eklendi";
+  const corumfitMi = (satir: Record<string, unknown>): boolean =>
+    typeof satir.notes === "string" &&
+    satir.notes.trim().toLocaleLowerCase("tr-TR").startsWith(corumfitImzasi);
+  const silinecekTasks = tasksDokum.rows.filter(corumfitMi);
+  const korunanTaskSayisi = tasksDokum.rows.length - silinecekTasks.length;
+  const silinecekTaskIdler = new Set(silinecekTasks.map((r) => r.id));
+  const silinecekSonuclar = sonucDokum.rows.filter((r) =>
+    silinecekTaskIdler.has(r.id)
+  );
+  const korunanSonucSayisi = sonucDokum.rows.length - silinecekSonuclar.length;
+
   // 3) YEDEĞİ YAZ + DOĞRULA. Yazılamaz veya geri okunup doğrulanamazsa
   //    SİLME YOK (görevin fail-safe şartı: yedek ALINAMAZSA silinmez).
   //    club_settings.value TEXT deseni mac-yedek ile birebir aynı.
@@ -324,6 +344,10 @@ async function corumfitSifirla(
     sebep: "corumfit sifirla + yeniden aktar",
     tasks_count: tasksDokum.rows.length,
     results_count: sonucDokum.rows.length,
+    // Elle eklenenler silinmez ama YEDEKLERİ de bu dökümün içindedir —
+    // panel düğmesi yanlışsa bile hiçbir satır bu anahtarsız kaybolmaz.
+    korunan_tasks_count: korunanTaskSayisi,
+    korunan_results_count: korunanSonucSayisi,
     tasks_rows: tasksDokum.rows,
     results_rows: sonucDokum.rows,
   });
@@ -410,8 +434,13 @@ async function corumfitSifirla(
   //    match_id referansları tasks satırlarına baktığı için önce sonuçlar
   //    kalkarsa kısa süreli öksüz referans oluşmaz. Silme hatasında kalan
   //    kısım raporlanır; döküm 'corumfit_sifirla_yedek' + 'mac_yedek'te.
-  const sonucIdler = sonucDokum.rows.map((r) => r.id);
-  const sonucSilme = await idlerleSil(supabase, "match_results", sonucIdler);
+  // Elle eklenmiş maç veya bunların sonuçları silinmez (korunan* sayaçları
+  // yanıtta raporlanır); silme kümesi yalnız corumfit imzalı satırlardır.
+  const sonucSilme = await idlerleSil(
+    supabase,
+    "match_results",
+    silinecekSonuclar.map((r) => r.id)
+  );
   if (sonucSilme.hata) {
     return NextResponse.json(
       {
@@ -423,15 +452,18 @@ async function corumfitSifirla(
       { status: 500 }
     );
   }
-  const tasksIdler = tasksDokum.rows.map((r) => r.id);
-  const tasksSilme = await idlerleSil(supabase, "tasks_assignments", tasksIdler);
+  const tasksSilme = await idlerleSil(
+    supabase,
+    "tasks_assignments",
+    silinecekTasks.map((r) => r.id)
+  );
   if (tasksSilme.hata) {
     return NextResponse.json(
       {
         ok: false,
         error:
           `Maç satırları silinemedi: ${tasksSilme.hata} — yedek '${SIFIRLA_YEDEK_ANAHTAR}' ` +
-          `anahtarında (${tasksSilme.silinen}/${tasksIdler.length} maç satırı silinmişti; ` +
+          `anahtarında (${tasksSilme.silinen}/${silinecekTasks.length} maç satırı silinmişti; ` +
           "maç listesini '⛑️ Son Yedekten Geri Yükle' ile toparlayabilirsiniz).",
       },
       { status: 500 }
@@ -460,12 +492,12 @@ async function corumfitSifirla(
     const geriTasks = await idlerleGeriYukle(
       supabase,
       "tasks_assignments",
-      tasksDokum.rows
+      silinecekTasks
     );
     const geriSonuc = await idlerleGeriYukle(
       supabase,
       "match_results",
-      sonucDokum.rows
+      silinecekSonuclar
     );
     return NextResponse.json(
       {
@@ -486,6 +518,7 @@ async function corumfitSifirla(
     `Sıfırlandı ve yeniden aktarıldı: yedek ${tasksDokum.rows.length} maç + ` +
     `${sonucDokum.rows.length} sonuç satırı '${SIFIRLA_YEDEK_ANAHTAR}'de ` +
     `(~${yedekBoyutKb} KB), silinen ${tasksSilme.silinen} maç + ${sonucSilme.silinen} sonuç, ` +
+    `elle eklenen ${korunanTaskSayisi} maç + ${korunanSonucSayisi} sonuç KORUNDU, ` +
     `baştan aktarılan ${senkron.insertedCount} yeni maç${senkron.updated > 0 ? `, ${senkron.updated} skor` : ""}.`;
 
   return NextResponse.json({
@@ -494,12 +527,18 @@ async function corumfitSifirla(
     yedek: {
       tasks_assignments: tasksDokum.rows.length,
       match_results: sonucDokum.rows.length,
+      korunan_tasks: korunanTaskSayisi,
+      korunan_results: korunanSonucSayisi,
       boyut_kb: yedekBoyutKb,
     },
     yedek_anahtari: SIFIRLA_YEDEK_ANAHTAR,
     silinen: {
       tasks_assignments: tasksSilme.silinen,
       match_results: sonucSilme.silinen,
+    },
+    korunan: {
+      tasks_assignments: korunanTaskSayisi,
+      match_results: korunanSonucSayisi,
     },
     eklenen: senkron.insertedCount,
     guncellenen: senkron.updated,

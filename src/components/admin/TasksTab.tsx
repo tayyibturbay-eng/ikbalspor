@@ -324,11 +324,13 @@ export function TasksTab({
   async function corumfitSifirla() {
     if (sifirliyor || syncingCorumfit) return;
     const onaylandi = await onay(
-      "SIFIRDAN TEMİZLE + AKTAR: Tüm maç satırları ve maç sonucu kayıtları " +
-        "(elle girilen skorlar ve gol olayları dahil) önce sunucuda yedeklenip " +
-        "doğrulanır, sonra SİLİNİR, ardından Corumfit tüm liglerden baştan " +
-        "çekilir. Corumfit'te artık olmayan satırlar geri gelmez; elle girilen " +
-        "sonuçlar silinir (yedek 'corumfit_sifirla_yedek' anahtarında kalır). " +
+      "SIFIRDAN TEMİZLE + AKTAR: Yalnızca CORUMFİTTEN ÇEKİLMİŞ maç satırları " +
+        "ve bu maçların sonucu kayıtları (corumfit senkronu notu taşıyanlar) " +
+        "önce sunucuda yedeklenip doğrulanır, sonra SİLİNİR, ardından Corumfit " +
+        "tüm liglerden baştan çekilir. " +
+        "PANElDEN ELLE EKLEDİĞİNİZ MAÇ VE ETKİNLİKLER SİLİNMEZ — yerinde kalır " +
+        "(yedekleri yine de 'corumfit_sifirla_yedek' anahtarında tutulur). " +
+        "Corumfit maçlarına elle girdiğiniz skorlar/gol olayları silinir. " +
         "Kaynağa ulaşılamazsa veya yedek doğrulanamazsa hiçbir şey silinmez. " +
         "Emin misiniz?",
       {
@@ -362,6 +364,7 @@ export function TasksTab({
         };
         yedek_anahtari?: string;
         silinen?: { tasks_assignments?: number; match_results?: number };
+        korunan?: { tasks_assignments?: number; match_results?: number };
         eklenen?: number;
         guncellenen?: number;
       };
@@ -382,7 +385,9 @@ export function TasksTab({
           data.yedek?.boyut_kb ?? 0
         } KB), silinen ${data.silinen?.tasks_assignments ?? 0} maç + ${
           data.silinen?.match_results ?? 0
-        } sonuç, baştan aktarılan ${data.eklenen ?? 0} yeni maç${
+        } sonuç, elle eklenen ${data.korunan?.tasks_assignments ?? 0} maç + ${
+          data.korunan?.match_results ?? 0
+        } sonuç korundu, baştan aktarılan ${data.eklenen ?? 0} yeni maç${
           data.guncellenen ? `, ${data.guncellenen} skor` : ""
         }.`;
       await onLogActivity("Corumfit Sıfırla ve Yeniden Aktar", ozet);
