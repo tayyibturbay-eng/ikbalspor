@@ -556,17 +556,15 @@ export function MatchResultsTab({
 
       let totalAwardedPlayers = 0;
       for (const [playerId, delta] of addedPointsByPlayer.entries()) {
-        // K2: Eski okuma select("*") ile ana tablodan tüm satırı çekiyordu ama
-        // döngü YALNIZ points ve skill_points sayaçlarını okuyor — ikisi de
-        // players_halka'da var (20261220180000:117). Kolonlar artık açıkça
-        // seçiliyor; PII hiç ağa çıkmaz. "kolon var mı" kontelleri geçerliliğini
-        // korur: view bu iki kolonla tanımlıdır (migration'da kolon düşerse
-        // view zaten oluşturulamaz), dolayısıyla view varsa anahtarlar payload'ta
-        // her zaman vardır ve eski select("*")'ın sağlıklı-şema davranışıyla
-        // birebir aynı dal yürür.
+        // K2: Eski okuma select("*") ile ana tablodan satırı çekiyordu; döngü
+        // YALNIZ sayaçları okuyor. CANLI KANIT (20.12 42703): players'ta "points"
+        // kolonu YOK — select("*") da hiç döndürmüyordu, yani production'da
+        // "points" dalı hep ÖLÜYDÜ ve payload yalnız skill_points taşıyordu.
+        // View yalnız var olan kolonu seçer; "points" korumalı dalı ileriye
+        // dönük masum kalır, davranış production ile birebir aynıdır.
         const { data: freshPlayer } = await supabase
           .from("players_halka")
-          .select("points, skill_points")
+          .select("skill_points")
           .eq("id", playerId)
           .maybeSingle();
 

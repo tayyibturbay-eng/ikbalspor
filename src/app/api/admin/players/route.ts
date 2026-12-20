@@ -28,8 +28,9 @@ export const dynamic = "force-dynamic";
  *    (nulls son) — uç bu sırayı korur.
  *  - Diğer panel tüketicileri (MatchResultsTab.tsx:440,:556; DocumentsTab,
  *    QrAttendanceTab roster'ı; DuesTab CSV :815) page'teki AYNI state'i
- *    paylaşıyor: goals_scored, points, photo_url, welcome_bonus_claimed ve
- *    dolayısıyla kümenin tamamı dönmeli.
+ *    paylaşıyor: goals_scored, photo_url, welcome_bonus_claimed ve
+ *    dolayısıyla kümenin tamamı dönmeli. ("points" kolonu players'ta YOK —
+ *    20.12 42703 kanıtı; select("*") da döndürmüyordu.)
  *  - mobil StaffPlayersScreen/PlayerFormModal (docs §c tablosu): parent_phone,
  *    birth_date, license_no, bound_device_id + tam kadro.
  *
@@ -105,9 +106,10 @@ const KOLONLAR_GUVENLI = [
 ];
 
 /** Sonradan eklenen kolonlar: migration henüz koşmamışsa 42703'te tek tek düşer
- *  (welcome_bonus_claimed → 20261213000000; points → tek kanıt yazma payload'ı,
- *  docs §b-4). */
-const KOLONLAR_ECNEBI = ["welcome_bonus_claimed", "points"];
+ *  (welcome_bonus_claimed → 20261213000000). "points" 20.12'de çıkarıldı:
+ *  kolon players'ta YOK (view CREATE 42703 kanıtı) — her istekte gereksiz
+ *  düşürme turu harcıyordu. */
+const KOLONLAR_ECNEBI = ["welcome_bonus_claimed"];
 
 type SatirHatasi = { code?: string; message?: string } | null;
 

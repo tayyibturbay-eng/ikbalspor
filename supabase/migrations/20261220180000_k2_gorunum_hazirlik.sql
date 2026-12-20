@@ -114,7 +114,9 @@ select
   jersey_number, is_representative, representative_group,
   created_at, photo_url, avatar_url,
   card_theme, card_badge, card_motto, card_title,
-  skill_points, streak_count, welcome_bonus_claimed, points,
+  -- NOT (20.12 canlı kanıt): "points" kolonu players'ta YOK (42703) — taslak
+  -- uydurmaydı; select("*") da hiç dönürmüyordu, kaldırıldı. skill_points gerçek.
+  skill_points, streak_count, welcome_bonus_claimed,
   -- doğum YILI: birth_date'in tipi (date/text) ne olursa olsun çalışır —
   -- ISO string'in ilk 4 hanesi; NULL → NULL.
   nullif(substring(birth_date::text from 1 for 4), '')::int as dogum_yili,
