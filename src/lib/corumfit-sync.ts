@@ -223,10 +223,23 @@ export function ligEtiketiNormalizeEt(
  * "A GRUBU" → "A Grubu", "1. GRUP" gibi başka yazımlar eşleşmezse null.
  * Yaş grubu başlıkları (örn. "U14 GRUBU") grup Değildir → null: grup
  * harfi rakamla başlamaz.
+ *
+ * FİNAL MUAFİYETİ (20.12): A/B'den ilk 2'nin yükseldiği 4'lü Fİnal turu da
+ * AYRI bir gruptur ("FİNAL GRUBU" / "4'LÜ FİNAL GRUBU" / çıplak "FİNAL"
+ * başlıkları) ve "Final Grubu" olarak etiketlenir — tek harfli [X] GRUBU
+ * kalıbına girmediği için eskiden null dönüyor, final maçları lig_grubu
+ * NULL kalıp puan durumunu bağlantı grafiğine düşürüyordu (U14'te A+B+Final
+ * tek karışık tablo). finalGrubuMu sunum kuralı bu etiketi arar.
+ * "F GRUBU" tek harf kalıbından gelir ve "F Grubu" YAZAR — final için
+ * kullanılan etiket "Final Grubu"dur; ikisini karıştırmayın.
  */
 export function ligGrubuNormalizeEt(groupName: string | null): string | null {
   if (!groupName) return null;
   const buyuk = groupName.toLocaleUpperCase("tr-TR");
+  // FİNAL/FINAL kelimesi tek başına veya "GRUBU" ile → final grubu.
+  if (/(?:^|[^\p{L}])F[İI]NAL(?=$|[^\p{L}]|\s+GRUBU)/u.test(buyuk)) {
+    return "Final Grubu";
+  }
   const m = buyuk.match(/(?:^|[^\p{L}])([A-ZÇĞİÖŞÜ])\s*GRUBU(?:$|[^\p{L}])/u);
   if (!m) return null;
   const harf = m[1];

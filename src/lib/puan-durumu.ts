@@ -330,6 +330,66 @@ export function puanDurumuGruplari(meslar: PuanMaaci[]): PuanGrubu[] {
     }
   }
 
+  // 1.5) KISMEN ETİKETLİ LİG + FİNAL ROTASI (U14 vakası, 20.12).
+  // Corumfit'in final/eleme turu maçları başlıkta "FİNAL" taşımayabiliyor ve
+  // etiketleyici bunları boş bırakıyor; etiket boş kalınca 1) düşüyor, final
+  // maçları A ile B bileşenini birbirine bağlayıp LİGİ TEK KARIŞIK TABLOYA
+  // çökertiyordu (puanDurumuGruplari başındaki U14 yorumu 16.12 verisiyle
+  // yazılmıştı — final turu oynamaya başlayınca öngörü geçersizleşti).
+  // Kural: boş maçlar İKİ FARKLI etiketli grubun takımları arasındaysa o maç
+  // final/eleme turunundur; bu rotadaki takımların KENDİ ARASINDAKİ boş maçları
+  // (aynı grubun iki finalisti finalde eşleşir) de aynı kovaya yazılır.
+  // Boş maçlar rotanın dışına taşıyorsa (kalan > 0) hiçbir şeye dokunmadan
+  // 2)'ye düşülür — risk alınmaz. Tam etiketli ligler 1)'den döndüğü için
+  // bu banda hiç girmez; diğer liglerin çıktısı birebir korunur.
+  // Sunum kuralı finalGrubuMu "final" alteti arar → "FİNAL GRUBU" uyar ✓.
+  {
+    const etiketli = gecerli.filter((m) => (m.grup || "").trim().length > 0);
+    const etiketsiz = gecerli.filter(
+      (m) => (m.grup || "").trim().length === 0
+    );
+    if (etiketli.length > 0 && etiketsiz.length > 0) {
+      const takimGrubu = new Map<string, string>();
+      for (const m of etiketli) {
+        const ad = (m.grup || "").trim();
+        for (const t of [m.home.trim(), m.away.trim()]) {
+          if (!takimGrubu.has(t)) takimGrubu.set(t, ad);
+        }
+      }
+      const finalRotasi = new Set<string>();
+      for (const m of etiketsiz) {
+        const gh = takimGrubu.get(m.home.trim());
+        const ga = takimGrubu.get(m.away.trim());
+        if (gh && ga && gh !== ga) {
+          finalRotasi.add(m.home.trim());
+          finalRotasi.add(m.away.trim());
+        }
+      }
+      const finalMeslari = etiketsiz.filter(
+        (m) =>
+          finalRotasi.has(m.home.trim()) && finalRotasi.has(m.away.trim())
+      );
+      const kalan = etiketsiz.length - finalMeslari.length;
+      if (finalRotasi.size >= 4 && finalMeslari.length > 0 && kalan === 0) {
+        const kovalar = new Map<string, PuanMaaci[]>();
+        for (const m of etiketli) {
+          const ad = (m.grup || "").trim().toLocaleUpperCase("tr-TR");
+          const arr = kovalar.get(ad) ?? [];
+          arr.push(m);
+          kovalar.set(ad, arr);
+        }
+        kovalar.set("FİNAL GRUBU", finalMeslari);
+        return Array.from(kovalar.keys())
+          .sort((a, b) => {
+            const aS = a === "FİNAL GRUBU" ? 1 : 0;
+            const bS = b === "FİNAL GRUBU" ? 1 : 0;
+            return aS - bS || a.localeCompare(b, "tr");
+          })
+          .map((ad) => tabloYap(ad, kovalar.get(ad) ?? []));
+      }
+    }
+  }
+
   // 2) Birleşen-kümeler (union-find) — oynanan maçların bağlantı grafiği.
   const parent = new Map<string, string>();
   const kokBul = (x: string): string => {
