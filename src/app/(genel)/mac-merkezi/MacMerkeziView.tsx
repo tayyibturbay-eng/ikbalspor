@@ -153,7 +153,7 @@ function GeriSayim({ hedef }: { hedef: Date }) {
     return () => clearInterval(id);
   }, [hedefMs]);
   const sablon = (degerler: string[]) => (
-    <div className="flex items-center gap-2 sm:gap-2.5" aria-hidden={kalan === null}>
+    <div className="flex items-center gap-1.5 sm:gap-2.5" aria-hidden={kalan === null}>
       {[
         [degerler[0], "GÜN"],
         [degerler[1], "SA"],
@@ -274,13 +274,16 @@ function MacKarti({
           </div>
         </div>
         <div className="flex-1 flex items-center justify-center gap-3 sm:gap-8 min-w-0">
-          <div className="w-24 sm:w-36 shrink-0 flex flex-col items-center gap-1.5 min-w-0">
+          <div className="flex-1 min-w-0 sm:flex-none sm:w-36 flex flex-col items-center gap-1.5">
             <TeamLogoBadge teamName={home} logoUrl={evLogo} boyut={38} />
-            <span className="text-[11px] font-extrabold text-[var(--text-primary)] text-center truncate w-full">
+            <span
+              title={home}
+              className="text-[11px] font-extrabold text-[var(--text-primary)] text-center truncate w-full"
+            >
               {home}
             </span>
           </div>
-          <div className="shrink-0 flex flex-col items-center min-w-[7.5rem]">
+          <div className="shrink-0 flex flex-col items-center min-w-[6.5rem] sm:min-w-[7.5rem]">
             {hedef && sayilir ? (
               <GeriSayim hedef={hedef} />
             ) : skorMetni ? (
@@ -303,9 +306,12 @@ function MacKarti({
               </>
             )}
           </div>
-          <div className="w-24 sm:w-36 shrink-0 flex flex-col items-center gap-1.5 min-w-0">
+          <div className="flex-1 min-w-0 sm:flex-none sm:w-36 flex flex-col items-center gap-1.5">
             <TeamLogoBadge teamName={away} logoUrl={deplasmanLogo} boyut={38} />
-            <span className="text-[11px] font-extrabold text-[var(--text-primary)] text-center truncate w-full">
+            <span
+              title={away}
+              className="text-[11px] font-extrabold text-[var(--text-primary)] text-center truncate w-full"
+            >
               {away}
             </span>
           </div>
@@ -910,15 +916,15 @@ export default function FiksturView({
                 </div>
               ) : (
                 <>
-                  <div className="flex items-center justify-between k-koz text-[9px] !text-[var(--text-muted)] px-1.5 pb-1 border-b border-[var(--border-strong)]">
+                  <div className="flex items-center justify-between k-koz text-[9px] !text-[var(--text-muted)] px-2 pb-1 border-b border-[var(--border-strong)]">
                     <span>Takım</span>
                     <span className="flex items-center k-sayi">
-                      <span className="hidden sm:inline w-6 text-center">O</span>
-                      <span className="hidden sm:inline w-6 text-center">G</span>
-                      <span className="hidden sm:inline w-6 text-center">B</span>
-                      <span className="hidden sm:inline w-6 text-center">M</span>
-                      <span className="w-8 text-center">AV</span>
-                      <span className="w-7 text-center">P</span>
+                      <span className="w-5 text-center sm:w-6">O</span>
+                      <span className="w-5 text-center sm:w-6">G</span>
+                      <span className="w-5 text-center sm:w-6">B</span>
+                      <span className="w-5 text-center sm:w-6">M</span>
+                      <span className="w-6 text-center sm:w-8">AV</span>
+                      <span className="w-6 text-center sm:w-7">P</span>
                     </span>
                   </div>
 
@@ -986,6 +992,7 @@ export default function FiksturView({
                               logoUrl={resolveTeamLogoUrl(s.team)}
                             />
                             <span
+                              title={s.team}
                               className={`text-[11px] font-extrabold truncate ${
                                 ikbalMi ? "text-white" : "text-[var(--text-primary)]"
                               }`}
@@ -998,14 +1005,14 @@ export default function FiksturView({
                               ikbalMi ? "text-white" : "text-[var(--text-secondary)]"
                             }`}
                           >
-                            <span className="hidden sm:inline w-6 text-center">{s.played}</span>
-                            <span className="hidden sm:inline w-6 text-center">{s.won}</span>
-                            <span className="hidden sm:inline w-6 text-center">{s.drawn}</span>
-                            <span className="hidden sm:inline w-6 text-center">{s.lost}</span>
-                            <span className="w-8 text-center">
+                            <span className="w-5 text-center sm:w-6">{s.played}</span>
+                            <span className="w-5 text-center sm:w-6">{s.won}</span>
+                            <span className="w-5 text-center sm:w-6">{s.drawn}</span>
+                            <span className="w-5 text-center sm:w-6">{s.lost}</span>
+                            <span className="w-6 text-center sm:w-8">
                               {s.goalDiff > 0 ? `+${s.goalDiff}` : s.goalDiff}
                             </span>
-                            <span className="w-7 text-center font-black">{s.points}</span>
+                            <span className="w-6 text-center font-black sm:w-7">{s.points}</span>
                           </div>
                         </div>
                       );
