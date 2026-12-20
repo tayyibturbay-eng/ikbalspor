@@ -6,11 +6,9 @@ import { motion, useReducedMotion } from "framer-motion";
 import { SayfaBasligi } from "@/components/ikbal/SayfaBasligi";
 import { Iskelet, Vitrin } from "@/components/ikbal/Motion";
 import { SponsorsStrip } from "@/components/ikbal/SponsorsStrip";
-import { createClient } from "@/lib/supabase/client";
+import { sbAsync } from "@/lib/supabase/lazy";
 import { EASE } from "@/lib/motion";
 import SmartImage from "@/components/ui/SmartImage";
-
-const supabase = createClient();
 
 export interface SponsorRow {
   id: string;
@@ -163,6 +161,8 @@ export default function SponsorlukView({
   const [loading, setLoading] = useState<boolean>(!initial);
 
   const fetchSponsors = useCallback(async () => {
+    // supabase yalnız yedek çekimde gerekir: chunk ilk yüke değil, buraya iner.
+    const supabase = await sbAsync();
     const { data } = await supabase
       .from("sponsors")
       .select(

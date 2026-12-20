@@ -6,7 +6,8 @@ import {
   staffCerezDegeriOluştur,
 } from "@/lib/staff-session";
 import { OYUNCU_CEREZ_ADI, oyuncuOturDegeriOlustur } from "@/lib/player-session";
-import { istemciIp, metinTemizle, sinirla, sinirYaniti } from "@/lib/rate-limit";
+import { istemciIp, metinTemizle, sinirYaniti } from "@/lib/rate-limit";
+import { sureliSinir } from "@/lib/rate-limit-upstash";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,6 +51,132 @@ function cerezSecenekleri(secure: boolean) {
   };
 }
 
+// ——— FAZ 2 §2.5.2 HESAP KİLİDİ + §2.6.1 GİRİŞ DENEMESİ KAYDI —————————————————
+// Kalıcı sayaç (sureliSinir) brute-force'u IP/kod başına sayar; BURASI ise
+// hesap bazında kilit uygular: aynı hesap üst üste MAX_HATALI_DENEME hatalı
+// denemeden sonra KILT_DK dakika girişe kapanır, başarılı girişte sayaç sıfırlanır.
+// Kolonlar: player_credentials/coach_credentials.failed_attempts + .locked_until
+// (supabase/migrations/20261220150000_hesap_kilidi.sql). Denemeler login_attempts
+// tablosuna yazılır. TÜMÜ service-role ile, RLS'i atlayarak çalışır.
+// ENUMERATION NOTU: kilit HTTP yanıtını değiştirmez — kilitten dönülen mesaj da
+// wrong_pin kodu ailesindendir (mobil istemciler bozulmaz); kullanıcıya yalnız
+// mesaj farkı verilir.
+const MAX_HATALI_DENEME = 5;
+const KILT_DK = 15;
+const KILT_MSG = "Çok fazla deneme — 15 dk bekleyin";
+
+type Sb = ReturnType<typeof createServerSupabaseClient>;
+
+// Denemeyi login_attempts'a yazar (yalnız service-role görebilir). En iyi
+// çaba: log hatası girişi asla kırmaz.
+async function girisLogu(
+  supabase: Sb,
+  rol: string,
+  hedef: string,
+  ip: string,
+  ok: boolean
+) {
+  try {
+    await supabase.from("login_attempts").insert({
+      rol,
+      hedef: String(hedef).slice(0, 64),
+      ip: ip ? String(ip).slice(0, 64) : null,
+      ok,
+    });
+  } catch (e) {
+    console.error(
+      "pin-login: login_attempts yazılamadı",
+      e instanceof Error ? e.message : e
+    );
+  }
+}
+
+// kod → kimlik + kilit sayaçları. Bulunamazsa null (kod yok ya da DB hatası →
+// fail-open: giriş normal akışa devam eder, yalnız sayaçsız).
+async function credentialOku(
+  supabase: Sb,
+  kodTablo: string,
+  kodKolon: string,
+  kimlikTablo: string,
+  code: string
+): Promise<{ pkId: string; failed: number; locked: string | null } | null> {
+  try {
+    const { data } = await supabase
+      .from(kodTablo)
+      .select(`id, ${kimlikTablo}(failed_attempts, locked_until)`)
+      .ilike(kodKolon, code)
+      .maybeSingle();
+    const satir = data as Record<string, unknown> | null;
+    if (!satir || typeof satir.id !== "string") return null;
+    const emb = satir[kimlikTablo] as
+      | { failed_attempts: number | null; locked_until: string | null }
+      | null;
+    return {
+      pkId: satir.id,
+      failed: typeof emb?.failed_attempts === "number" ? emb.failed_attempts : 0,
+      locked: typeof emb?.locked_until === "string" ? emb.locked_until : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Hatalı denemeyi sayar; eşiğe ulaşınca hesabı KILT_DK dk kilitler.
+// Kilit yeni devreye girdiyse true döner (çağıran lock mesajını gösterir).
+async function hataliKaydet(
+  supabase: Sb,
+  kimlikTablo: string,
+  pkKolon: string,
+  pkId: string,
+  mevcut: number
+): Promise<boolean> {
+  const yeni = mevcut + 1;
+  const kilitleniyor = yeni >= MAX_HATALI_DENEME;
+  try {
+    await supabase
+      .from(kimlikTablo)
+      .update({
+        failed_attempts: yeni,
+        locked_until: kilitleniyor
+          ? new Date(Date.now() + KILT_DK * 60 * 1000).toISOString()
+          : null,
+      })
+      .eq(pkKolon, pkId);
+  } catch (e) {
+    console.error(
+      "pin-login: failed_attempts güncellenemedi",
+      e instanceof Error ? e.message : e
+    );
+  }
+  return kilitleniyor;
+}
+
+// Başarılı giriş: sayaçları sıfırla + ok=true logu yaz.
+async function basariliGiris(
+  supabase: Sb,
+  kimlikTablo: string,
+  pkKolon: string,
+  pkId: string | null,
+  rol: string,
+  hedef: string,
+  ip: string
+) {
+  if (pkId) {
+    try {
+      await supabase
+        .from(kimlikTablo)
+        .update({ failed_attempts: 0, locked_until: null })
+        .eq(pkKolon, pkId);
+    } catch (e) {
+      console.error(
+        "pin-login: sayaç sıfırlanamadı",
+        e instanceof Error ? e.message : e
+      );
+    }
+  }
+  await girisLogu(supabase, rol, hedef, ip, true);
+}
+
 async function sporcuGirisi(req: Request, govde: IstekGovdesi) {
   const kodHata =
     isBadRequest(govde.code, 2, 32) || isBadRequest(govde.pin, 3, 64);
@@ -65,8 +192,11 @@ async function sporcuGirisi(req: Request, govde: IstekGovdesi) {
     typeof govde.deviceId === "string" ? govde.deviceId.trim() : "";
 
   const ip = istemciIp(req);
-  const limit = sinirla(`pin:player:${ip}:${code}`, 8, 15 * 60 * 1000);
-  const globalLimit = sinirla(`pin:player:ip:${ip}`, 40, 60 * 60 * 1000);
+  // FAZ 2 §2.5.1: kalıcı sayaç (Upstash varsa Redis'te, yoksa bellekte). Aynı
+  // limitler korunur: kod+IP başına 8/15dk, IP başına 40/saat. sureliSinir
+  // SANİYE ister → 15*60 ve 60*60. Upstash dalı asenkron olduğu için await.
+  const limit = await sureliSinir(`pin:player:${ip}:${code}`, 8, 15 * 60);
+  const globalLimit = await sureliSinir(`pin:player:ip:${ip}`, 40, 60 * 60);
   if (!limit.izinli || !globalLimit.izinli) {
     return sinirYaniti(
       !limit.izinli ? limit : globalLimit,
@@ -77,6 +207,36 @@ async function sporcuGirisi(req: Request, govde: IstekGovdesi) {
   }
 
   const supabase = createServerSupabaseClient();
+
+  // FAZ 2 §2.5.2 hesap kilidi: kod → kimlik + kilit durumu (service-role iç
+  // sorgusu; HTTP yanıtını değiştirmez, enumeration koruması bozulmaz). Kilit
+  // aktifse RPC'ye hiç gitmeden wrong_pin ailesiyle dönülür — doğru PIN de olsa
+  // kilit süresince giriş engellenir (kilit semantiği).
+  const kil = await credentialOku(
+    supabase,
+    "players",
+    "player_code",
+    "player_credentials",
+    code
+  );
+  let hatalar = kil?.failed ?? 0;
+  if (kil && kil.locked) {
+    const bitis = new Date(kil.locked).getTime();
+    if (!Number.isNaN(bitis) && bitis > Date.now()) {
+      await girisLogu(supabase, "player", code, ip, false);
+      return hata(401, KILT_MSG, "wrong_pin");
+    }
+    // kilit süresi doldu → taze hak: sayaçları temizle, 5 hatadan yeniden say.
+    hatalar = 0;
+    try {
+      await supabase
+        .from("player_credentials")
+        .update({ failed_attempts: 0, locked_until: null })
+        .eq("player_id", kil.pkId);
+    } catch {
+      /* fail-open: temizlik olmazsa bir sonraki denemede denenir */
+    }
+  }
 
   // Giriş doğrulaması YALNIZCA veritabanındaki RPC'de yapılır (bcrypt pin_hash
   // + cihaz kilidi). p_role ve p_device_id imzaya dahil edilmeli: DB fonksiyonu
@@ -141,6 +301,17 @@ async function sporcuGirisi(req: Request, govde: IstekGovdesi) {
         /* sinyal yoksa giriş yine geçerli */
       }
 
+      // FAZ 2 §2.5.2: başarılı giriş → sayaç sıfırla + ok=true logu.
+      await basariliGiris(
+        supabase,
+        "player_credentials",
+        "player_id",
+        kil?.pkId ?? null,
+        "player",
+        code,
+        ip
+      );
+
       // Tek NextResponse örneği döndürülür: ayrı bir yanıt üretmek üzerinde
       // ayarlanan çerezi düşürür.
       const yanit = NextResponse.json({
@@ -159,7 +330,9 @@ async function sporcuGirisi(req: Request, govde: IstekGovdesi) {
       return yanit;
     }
     // Cihaz kilidi ayrı bir durum kodudur (kullanıcının ne yapacağını bilmesi gerekir).
+    // PIN doğruydu → failed_attempts ARTMAZ; yalnız deneme loglanır.
     if (sonuc.kod === "device_locked") {
+      await girisLogu(supabase, "player", code, ip, false);
       return hata(
         423,
         "Bu sporcu hesabı farklı bir cihaza bağlı. Yeni cihazdan giriş için kulüp yönetiminden cihaz kilidini açtırın.",
@@ -167,7 +340,20 @@ async function sporcuGirisi(req: Request, govde: IstekGovdesi) {
       );
     }
     // "kod yok" ve "PIN hatalı" AYNI yanıtı verir: geçerli sporcu kodlarının
-    // dışarıdan sayılması (enumeration) engellenir.
+    // dışarıdan sayılması (enumeration) engellenir. Hatalı deneme hesap bazında
+    // sayılır; 5.'de 15 dk kilit → wrong_pin ailesiyle kilit mesajı dönülür.
+    let kilitlendiMi = false;
+    if (kil) {
+      kilitlendiMi = await hataliKaydet(
+        supabase,
+        "player_credentials",
+        "player_id",
+        kil.pkId,
+        hatalar
+      );
+    }
+    await girisLogu(supabase, "player", code, ip, false);
+    if (kilitlendiMi) return hata(401, KILT_MSG, "wrong_pin");
     return hata(401, "Sporcu kodu veya PIN hatalı.", "wrong_pin");
   }
 
@@ -194,8 +380,10 @@ async function antrenorGirisi(req: Request, govde: IstekGovdesi) {
   const pin = String(govde.pin).trim();
 
   const ip = istemciIp(req);
-  const limit = sinirla(`pin:coach:${ip}:${code}`, 8, 15 * 60 * 1000);
-  const globalLimit = sinirla(`pin:coach:ip:${ip}`, 40, 60 * 60 * 1000);
+  // FAZ 2 §2.5.1 kalıcı sayaç — aynı limitler: kod+IP başına 8/15dk, IP başına
+  // 40/saat. sureliSinir SANİYE ister → 15*60 ve 60*60.
+  const limit = await sureliSinir(`pin:coach:${ip}:${code}`, 8, 15 * 60);
+  const globalLimit = await sureliSinir(`pin:coach:ip:${ip}`, 40, 60 * 60);
   if (!limit.izinli || !globalLimit.izinli) {
     return sinirYaniti(
       !limit.izinli ? limit : globalLimit,
@@ -204,6 +392,32 @@ async function antrenorGirisi(req: Request, govde: IstekGovdesi) {
   }
 
   const supabase = createServerSupabaseClient();
+
+  // FAZ 2 §2.5.2 hesap kilidi (antrenör): kod → kimlik + kilit durumu.
+  const kil = await credentialOku(
+    supabase,
+    "coaches",
+    "coach_code",
+    "coach_credentials",
+    code
+  );
+  let hatalar = kil?.failed ?? 0;
+  if (kil && kil.locked) {
+    const bitis = new Date(kil.locked).getTime();
+    if (!Number.isNaN(bitis) && bitis > Date.now()) {
+      await girisLogu(supabase, "coach", code, ip, false);
+      return hata(401, KILT_MSG, "wrong_pin");
+    }
+    hatalar = 0; // kilit süresi doldu → taze hak
+    try {
+      await supabase
+        .from("coach_credentials")
+        .update({ failed_attempts: 0, locked_until: null })
+        .eq("coach_id", kil.pkId);
+    } catch {
+      /* fail-open */
+    }
+  }
 
   // Antrenör doğrulaması da veritabanındaki tek RPC'den geçer (bcrypt pin_hash).
   const { data: rpcData, error: rpcError } = await supabase.rpc(
@@ -230,8 +444,21 @@ async function antrenorGirisi(req: Request, govde: IstekGovdesi) {
   };
 
   // Bulunamadı / pasif / hatalı şifre AYNI yanıtı verir: geçerli antrenör
-  // kodlarının dışarıdan sayılması (enumeration) engellenir.
+  // kodlarının dışarıdan sayılması (enumeration) engellenir. Hatalı deneme hesap
+  // bazında sayılır; 5.'de 15 dk kilit → wrong_pin ailesiyle kilit mesajı.
   if (!sonuc.ok || !sonuc.coach) {
+    let kilitlendiMi = false;
+    if (kil) {
+      kilitlendiMi = await hataliKaydet(
+        supabase,
+        "coach_credentials",
+        "coach_id",
+        kil.pkId,
+        hatalar
+      );
+    }
+    await girisLogu(supabase, "coach", code, ip, false);
+    if (kilitlendiMi) return hata(401, KILT_MSG, "wrong_pin");
     return hata(
       401,
       "Antrenör kodu veya şifresi hatalı. Hesabınız pasifse kulüp yönetimiyle görüşün.",
@@ -244,6 +471,17 @@ async function antrenorGirisi(req: Request, govde: IstekGovdesi) {
     pin_hash: _ph,
     ...guvenliAntrenor
   } = sonuc.coach;
+
+  // FAZ 2 §2.5.2: başarılı giriş → sayaç sıfırla + ok=true logu.
+  await basariliGiris(
+    supabase,
+    "coach_credentials",
+    "coach_id",
+    kil?.pkId ?? null,
+    "coach",
+    code,
+    ip
+  );
 
   // Tarayıcı HttpOnly cookie ile alır. React Native'de cookie jar olmadığı için
   // aynı değer gövdede de döner; mobil bunu `x-staff-session` başlığıyla gönderir

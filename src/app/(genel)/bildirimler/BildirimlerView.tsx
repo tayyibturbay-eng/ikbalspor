@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/client";
+import { sbAsync } from "@/lib/supabase/lazy";
 import { subscribeClubTables, type ClubTableEvent } from "@/lib/realtime-club";
 import { AnnouncementCard } from "@/components/ikbal/AnnouncementCard";
 import {
@@ -10,8 +10,6 @@ import {
   type AnnouncementItem,
 } from "@/lib/announcements";
 import { BolumBasligi, Iskelet, Sira, SiraOgesi, Vitrin } from "@/components/ikbal/Motion";
-
-const supabase = createClient();
 
 function formatDateTR(raw?: string | null): string {
   if (!raw) return "";
@@ -42,6 +40,8 @@ export default function BildirimlerView({
 
   const loadAllAnnouncements = useCallback(async () => {
     try {
+      // supabase chunk'ı yalnız gerçekten gerektiğinde iner (HomeView deseni).
+      const supabase = await sbAsync();
       const { data } = await supabase
         .from("club_messages")
         .select("*")
@@ -95,25 +95,51 @@ export default function BildirimlerView({
     [loadAllAnnouncements]
   );
 
+  // Sunucu initial'ı varsa abonelik (ve supabase chunk'ı) ilk boyadan/LCP
+  // yolundan Sonra başlar (HomeView deseni, timeout en geç 3 sn). initial
+  // yoksa chunk zaten hemen gerekli — beklemeden başlar.
   useEffect(() => {
     let timer: number | undefined;
+    let beklemeId: number | undefined;
+    let iptal = false;
+    let unsubscribe: (() => void) | null = null;
+
+    const aboneOl = () => {
+      void sbAsync().then((supabase) => {
+        if (iptal) return;
+        unsubscribe = subscribeClubTables({
+          supabase,
+          tables: ["club_messages"],
+          channelName: "bildirimler-page-live",
+          onEvents: applyAnnouncementEvents,
+          onReload: () => {
+            void loadAllAnnouncements();
+          },
+        });
+      });
+    };
+
     if (!initial) {
       timer = window.setTimeout(() => {
         void loadAllAnnouncements();
       }, 0);
+      aboneOl();
+    } else if (typeof window.requestIdleCallback === "function") {
+      beklemeId = window.requestIdleCallback(aboneOl, { timeout: 3000 });
+    } else {
+      beklemeId = window.setTimeout(aboneOl, 1200);
     }
-    const unsubscribe = subscribeClubTables({
-      supabase,
-      tables: ["club_messages"],
-      channelName: "bildirimler-page-live",
-      onEvents: applyAnnouncementEvents,
-      onReload: () => {
-        void loadAllAnnouncements();
-      },
-    });
     return () => {
+      iptal = true;
       if (timer) window.clearTimeout(timer);
-      unsubscribe();
+      if (beklemeId !== undefined) {
+        if (typeof window.cancelIdleCallback === "function") {
+          window.cancelIdleCallback(beklemeId);
+        } else {
+          window.clearTimeout(beklemeId);
+        }
+      }
+      unsubscribe?.();
     };
   }, [initial, loadAllAnnouncements, applyAnnouncementEvents]);
 

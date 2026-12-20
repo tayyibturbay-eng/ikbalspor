@@ -18,6 +18,65 @@ import { PlayerPicker } from "@/components/admin/PlayerPicker";
 
 const supabase = createClient();
 
+/**
+ * K1 (SIRA 3, 20.12): tarayıcıdan doğrudan PostgREST yazmaları kapandı —
+ * insert/update/delete artık /api/admin/record üzerinden (personel yetkisi
+ * sunucuda doğrulanır; anon anahtar herkese açıktır). Okumalar bilinçli olarak
+ * anon kaldı (RLS SELECT politikaları sürüyor). Desen AttendanceReport.tsx ile
+ * birebir aynıdır; dues ve club_settings için ek dallar: "sil-toplu" (≤500 id)
+ * ve club_settings'in anahtarlı güncellemesi (PK = key, uuid id yok).
+ */
+async function personelBasliklari(): Promise<Record<string, string>> {
+  const basliklar: Record<string, string> = { "Content-Type": "application/json" };
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (token) basliklar.Authorization = `Bearer ${token}`;
+  return basliklar;
+}
+
+async function adminYaz(params: {
+  table: string;
+  islem: "insert" | "update" | "delete" | "sil-toplu";
+  veri?: Record<string, unknown>;
+  filtre?: Record<string, unknown>;
+}): Promise<{ ok: boolean; error?: string; kod?: string }> {
+  try {
+    const res = await fetch("/api/admin/record", {
+      method: "POST",
+      headers: await personelBasliklari(),
+      body: JSON.stringify(params),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      error?: string;
+      kod?: string;
+    } | null;
+    if (!res.ok || !data?.ok) {
+      return {
+        ok: false,
+        error: data?.error || `İşlem tamamlanamadı (HTTP ${res.status}).`,
+        kod: data?.kod,
+      };
+    }
+    return { ok: true, kod: data?.kod };
+  } catch {
+    return { ok: false, error: "Sunucuya ulaşılamadı. Bağlantınızı kontrol edin." };
+  }
+}
+
+/** sil-toplu kapağı 500 id — uzun listeler parçalanarak gönderilir. */
+async function adminSilToplu(
+  table: string,
+  ids: string[]
+): Promise<{ ok: boolean; error?: string }> {
+  for (let i = 0; i < ids.length; i += 500) {
+    const parca = ids.slice(i, i + 500);
+    const r = await adminYaz({ table, islem: "sil-toplu", filtre: { ids: parca } });
+    if (!r.ok) return { ok: false, error: r.error };
+  }
+  return { ok: true };
+}
+
 interface DuesTabProps {
   adminName?: string;
   players: Player[];
@@ -301,32 +360,45 @@ export function DuesTab({
             note: cleanNote,
           });
         } else {
-          const { data, error } = await supabase
-            .from("dues")
-            .insert({
+          // K1 → /api/admin/record: `created_by` KANIT kolonudur, uçtan
+          // yazılamaz (hiçbir okuyucusu yok; kayıt izi activity_logs'ta zaten
+          // tutuluyor). 23505 race yakalaması uçta: aynı dönem ikinci ödenmiş
+          // aidat → HTTP 409 + kod "cift_aidat" (uyarı metni sunucuda üretilir).
+          const kayit = await adminYaz({
+            table: "dues",
+            islem: "insert",
+            veri: {
               player_id: pid,
               amount: numAmount,
               payment_date: effectiveDate,
               due_month: targetMonth,
               status: "Ödendi",
               note: cleanNote,
-              created_by: adminName || "Yönetici",
-            })
-            .select("*")
-            .single();
+            },
+          });
 
-          if (error) {
-            // 23505 = unique ihlali (dues_tek_aidat_odeyen): iki panel aynı
-            // anda davrandığında uygulama katmanı kontrolü atlanabilir.
+          if (!kayit.ok) {
             onFeedback?.(
-              error.code === "23505"
+              kayit.kod === "cift_aidat"
                 ? ciftUyari
-                : "Ödeme kaydedilemedi: " + error.message
+                : "Ödeme kaydedilemedi: " + (kayit.error || "bilinmeyen hata")
             );
             return false;
           }
-          if (data && setDues) {
-            setDues((prev) => [data as Due, ...prev]);
+          // K1: uç insert satırı DÖNDÜRMEZ → iş anahtarıyla yeniden oku:
+          // sporcu + dönem + "Ödendi" kombinasyonu dues_tek_aidat_odeyen
+          // partial unique indeksi sayesinde en fazla 1 satırdır.
+          const { data: yeniSatir } = await supabase
+            .from("dues")
+            .select("*")
+            .eq("player_id", pid)
+            .eq("due_month", targetMonth)
+            .eq("status", "Ödendi")
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          if (yeniSatir && setDues) {
+            setDues((prev) => [yeniSatir as Due, ...prev]);
           }
           await onLogActivity?.(
             "Aidat Ödemesi",
@@ -343,7 +415,6 @@ export function DuesTab({
       }
     },
     [
-      adminName,
       onAddPayment,
       onFeedback,
       onLogActivity,
@@ -378,9 +449,9 @@ export function DuesTab({
         .filter((id): id is string => Boolean(id));
 
       if (ids.length > 0) {
-        const { error } = await supabase.from("dues").delete().in("id", ids);
-        if (error) {
-          onFeedback?.("Ay kayıtları silinemedi: " + error.message);
+        const silme = await adminSilToplu("dues", ids);
+        if (!silme.ok) {
+          onFeedback?.("Ay kayıtları silinemedi: " + (silme.error || "bilinmeyen hata"));
           return;
         }
       }
@@ -488,9 +559,11 @@ export function DuesTab({
 
     setCancelingDueId(p.id);
     try {
-      const { error } = await supabase.from("dues").delete().in("id", ids);
-      if (error) {
-        onFeedback?.("Ödeme iptal edilemedi: " + error.message);
+      // K1 → /api/admin/record "sil-toplu" (dues izinli; id'ler yerelde
+      // biliniyor, >500 olursa adminSilToplu parçalara böler).
+      const silme = await adminSilToplu("dues", ids);
+      if (!silme.ok) {
+        onFeedback?.("Ödeme iptal edilemedi: " + (silme.error || "bilinmeyen hata"));
         return;
       }
       if (setDues) {
@@ -510,8 +583,9 @@ export function DuesTab({
 
   /**
    * Aylık aidat tutarını club_settings."monthly_fee" anahtarına yazar —
-   * admin panelinin tutarı okuduğu AYNI anahtar (admin/page.tsx) ve envanter
-   * ayarlarıyla aynı desen (client upsert). Kaydedince velilere push duyurusu
+   * admin panelinin tutarı okuduğu AYNI anahtar (admin/page.tsx). Yazım
+   * /api/admin/record club_settings anahtarlı yolundan (sunucu upsert key).
+   * Kaydedince velilere push duyurusu
    * seçenek olarak sorulur; WhatsApp için otomatik gönderim YAPILMAZ, hazır
    * metin wa.me ile açılır (TasksTab/TrainingsTab'daki mevcut wa.me deseni).
    */
@@ -537,11 +611,17 @@ export function DuesTab({
 
     setFeeSaving(true);
     try {
-      const { error } = await supabase
-        .from("club_settings")
-        .upsert({ key: "monthly_fee", value: String(yeni) }, { onConflict: "key" });
-      if (error) {
-        onFeedback?.("Tutar kaydedilemedi: " + error.message);
+      // K1 → /api/admin/record club_settings ANAHTARLI yolu: tabloda uuid id
+      // YOK (PK = key) → hedef filtre.key'den, değer veri.value'dan; sunucu
+      // onConflict:"key" ile upsert eder (eski istemci upsert'iyle aynı sonuç).
+      const kayit = await adminYaz({
+        table: "club_settings",
+        islem: "update",
+        veri: { value: String(yeni) },
+        filtre: { key: "monthly_fee" },
+      });
+      if (!kayit.ok) {
+        onFeedback?.("Tutar kaydedilemedi: " + (kayit.error || "bilinmeyen hata"));
         return;
       }
       setMonthlyFee?.(String(yeni));

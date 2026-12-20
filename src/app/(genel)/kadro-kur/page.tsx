@@ -11,9 +11,9 @@ import {
 } from "framer-motion";
 import { SayfaBasligi } from "@/components/ikbal/SayfaBasligi";
 import { SquadShareBar } from "@/components/kadro/SquadShareBar";
-import { Vitrin } from "@/components/ikbal/Motion";
+import { Iskelet, Vitrin } from "@/components/ikbal/Motion";
 import { EASE, SPRING } from "@/lib/motion";
-import { createClient } from "@/lib/supabase/client";
+import { sbAsync } from "@/lib/supabase/lazy";
 import { subscribeClubTables } from "@/lib/realtime-club";
 import {
   checkPlayerEligibility,
@@ -27,8 +27,6 @@ import {
   TACTIC_PLANS,
   validateSquadRoster,
 } from "@/lib/squad-rules";
-
-const supabase = createClient();
 
 interface PlacedSlot {
   slotKey: string;
@@ -78,7 +76,7 @@ const LINE_META: Record<
     short: "DF",
     dot: "bg-slate-100",
     saha: "bg-white/95 text-[#02274c] border-white",
-    havuz: "bg-[var(--brand-navy)] text-white",
+    havuz: "bg-[var(--brand-navy-fill)] text-white",
   },
   "Orta Saha": {
     short: "OS",
@@ -178,14 +176,19 @@ export default function SquadBuilderPage() {
   const azaltilmis = useReducedMotion();
 
   const [isPlayerLoggedIn, setIsPlayerLoggedIn] = useState<boolean>(false);
+  const [havuzYukleniyor, setHavuzYukleniyor] = useState<boolean>(false);
   const [clubPlayers, setClubPlayers] = useState<SquadPlayer[]>([]);
+  // Misafir modu boş profilleri: SquadPlayer artık birth_date değil
+  // dogum_yili taşır (K2); 2012, eski "2012-01-01" yer tutucusunun yıl
+  // karşılığıdır — bu profiller misafir modunda kaldığı için uygunluk
+  // kontrolüne hiç girmez, değer yalnız semboliktir.
   const [customProfiles, setCustomProfiles] = useState<SquadPlayer[]>([
     {
       id: "custom-1",
       player_code: null,
       full_name: "Oyuncu 1",
       age_group: "Genel",
-      birth_date: "2012-01-01",
+      dogum_yili: 2012,
       position: "Forvet",
       jersey_number: 9,
       photo_url: null,
@@ -195,7 +198,7 @@ export default function SquadBuilderPage() {
       player_code: null,
       full_name: "Oyuncu 2",
       age_group: "Genel",
-      birth_date: "2012-01-01",
+      dogum_yili: 2012,
       position: "Orta Saha",
       jersey_number: 8,
       photo_url: null,
@@ -284,39 +287,41 @@ export default function SquadBuilderPage() {
       return;
     }
 
-    let { data, error } = await supabase
-      .from("players")
-      .select(
-        "id, player_code, full_name, age_group, birth_date, position, jersey_number, photo_url, own_category_matches_count, nationality_status"
-      )
-      .order("full_name", { ascending: true });
-
-    if (error) {
-      const fallback = await supabase
-        .from("players")
+    // supabase-js yalnız gerçek ihtiyaçta (sporcu girişi var) indirilir.
+    const supabase = await sbAsync();
+    setHavuzYukleniyor(true);
+    try {
+      // K2 okuma göçü: players_halka PII'siz view'ı; kolonlar AÇIK yazılır.
+      // birth_date view'da YOK — yerine türetilmiş dogum_yili (TFF yaşı artık
+      // yıl üzerinden: squad-rules.ts + docs/K2-OKUMA-GOÇU.md §b-1).
+      // own_category_matches_count / nationality_status view'da BİLEREK yok
+      // (§b-4); eski 42703 yedek dalı bu yüzden kaldırıldı — iki kolon null
+      // map'lenir (yedek dalın davrandığı hâl ile aynı: kontenjan-yabancı
+      // kuralları kamu okumasında askıda, kolonlar view'a eklenirse döner).
+      const { data, error } = await supabase
+        .from("players_halka")
         .select(
-          "id, player_code, full_name, age_group, birth_date, position, jersey_number, photo_url"
+          "id, player_code, full_name, age_group, dogum_yili, position, jersey_number, photo_url"
         )
         .order("full_name", { ascending: true });
 
-      if (fallback.error) {
-        setWarningMsg(`Sporcular yüklenemedi: ${fallback.error.message}`);
+      if (error) {
+        setWarningMsg(`Sporcular yüklenemedi: ${error.message}`);
         setClubPlayers([]);
         return;
       }
 
-      const mappedFallback: SquadPlayer[] = ((fallback.data as Array<Record<string, unknown>> | null) || []).map(
+      const mapped: SquadPlayer[] = ((data as Array<Record<string, unknown>> | null) || []).map(
         (row) => ({
           ...(row as unknown as SquadPlayer),
           own_category_matches_count: null,
           nationality_status: null,
         })
       );
-      setClubPlayers(mappedFallback);
-      return;
+      setClubPlayers(mapped);
+    } finally {
+      setHavuzYukleniyor(false);
     }
-
-    setClubPlayers((data as SquadPlayer[] | null) || []);
   }, []);
 
   useEffect(() => {
@@ -332,22 +337,35 @@ export default function SquadBuilderPage() {
     // Bu sayfanın tek canlı verisi kadro (players). Eski
     // subscribeClubLiveUpdates 5 tabloya aboneydi; club_messages/prayer/…
     // değişiklikleri boşuna players listelerini yeniden çekiyordu.
-    const unsubscribe = subscribeClubTables({
-      supabase,
-      tables: ["players"],
-      channelName: "web-squad-builder-live",
-      onEvents: () => {
-        void syncLoginAndPlayers();
-      },
-      onReload: () => {
-        void syncLoginAndPlayers();
-      },
+    let iptal = false;
+    let unsubscribe: (() => void) | null = null;
+    // Abonelik de lazy: chunk gelince kurulur; unmount olursa kurulmaz.
+    // K2/SEÇENEK C: kanal YALNIZ players'a aboneydi; players SELECT'i
+    // anon'dan kapanınca olaylar bu kanalda DÜŞER (view olay üretmez) —
+    // revoke öncesi çalışmaya devam eder, sonrası sessiz ve zararsız.
+    // Havuz bu yüzden canlı kalmayı bırakır; docs/K2-OKUMA-GOÇU.md §e bu
+    // sayfaya "odakta tazeleme + 30-60 sn periyodik çekim" öngörüyor (ayrı
+    // küçük iş), kalıcı çözüm pg_notify→broadcast (FAZ2.md §2.7 SIRA 6).
+    void sbAsync().then((supabase) => {
+      if (iptal) return;
+      unsubscribe = subscribeClubTables({
+        supabase,
+        tables: ["players"],
+        channelName: "web-squad-builder-live",
+        onEvents: () => {
+          void syncLoginAndPlayers();
+        },
+        onReload: () => {
+          void syncLoginAndPlayers();
+        },
+      });
     });
 
     return () => {
+      iptal = true;
       window.clearTimeout(timer);
       window.removeEventListener("ikbal-auth-changed", handleAuthChanged);
-      unsubscribe();
+      unsubscribe?.();
     };
   }, [syncLoginAndPlayers]);
 
@@ -534,7 +552,7 @@ export default function SquadBuilderPage() {
       player_code: null,
       full_name: cleanName,
       age_group: "Özel Profil",
-      birth_date: "2012-01-01",
+      dogum_yili: 2012,
       position: newProfilePosition,
       jersey_number:
         parsedNo && !isNaN(parsedNo) && parsedNo >= 1 && parsedNo <= 99
@@ -1420,11 +1438,11 @@ export default function SquadBuilderPage() {
                   <AnimatePresence initial={false} mode="popLayout">
                     {benchPlayers.map((bp) => (
                       <motion.div
-                        layout
+                        layout={!azaltilmis}
                         key={bp.id}
                         initial={azaltilmis ? false : { opacity: 0, scale: 0.94 }}
                         animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.94 }}
+                        exit={azaltilmis ? undefined : { opacity: 0, scale: 0.94 }}
                         transition={SPRING.keskin}
                         draggable
                         onDragStart={(e) =>
@@ -1578,6 +1596,16 @@ export default function SquadBuilderPage() {
 
             <div className="max-h-[420px] overflow-y-auto rounded-2xl border border-[var(--border-subtle)]">
               {availablePool.length === 0 ? (
+                havuzYukleniyor && isPlayerLoggedIn ? (
+                  // Giriş yapmış sporcunun havuzu henüz geliyor — "oyuncu
+                  // yok" YALANI yerine iskelet satırlar.
+                  <div className="p-3 space-y-2" aria-hidden="true">
+                    <Iskelet className="h-12" radius={14} />
+                    <Iskelet className="h-12" radius={14} />
+                    <Iskelet className="h-12" radius={14} />
+                    <Iskelet className="h-12" radius={14} />
+                  </div>
+                ) : (
                 <div className="px-4 py-6 text-center space-y-2">
                   <div className="text-xs font-extrabold text-[var(--text-primary)]">
                     Havuzda eşleşen oyuncu yok
@@ -1597,6 +1625,7 @@ export default function SquadBuilderPage() {
                     </button>
                   )}
                 </div>
+                )
               ) : (
                 availablePool.map((item) => {
                   const isStarter = slots.some((s) => s.player?.id === item.id);

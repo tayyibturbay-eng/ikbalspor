@@ -19,6 +19,46 @@ import { EASE, SPRING } from "@/lib/motion";
 
 const supabase = createClient();
 
+/**
+ * K1 (SIRA 3, 20.12): tarayıcıdan doğrudan PostgREST yazmaları kapandı —
+ * insert/update/delete artık /api/admin/record üzerinden (personel yetkisi
+ * sunucuda doğrulanır; anon anahtar herkese açıktır). Okumalar bilinçli olarak
+ * anon kaldı (RLS SELECT politikaları sürüyor). Desen AttendanceReport.tsx ile
+ * birebir aynıdır.
+ */
+async function personelBasliklari(): Promise<Record<string, string>> {
+  const basliklar: Record<string, string> = { "Content-Type": "application/json" };
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (token) basliklar.Authorization = `Bearer ${token}`;
+  return basliklar;
+}
+
+async function adminYaz(params: {
+  table: string;
+  islem: "insert" | "update" | "delete";
+  veri?: Record<string, unknown>;
+  filtre?: Record<string, unknown>;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch("/api/admin/record", {
+      method: "POST",
+      headers: await personelBasliklari(),
+      body: JSON.stringify(params),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `İşlem tamamlanamadı (HTTP ${res.status}).` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Sunucuya ulaşılamadı. Bağlantınızı kontrol edin." };
+  }
+}
+
 const MIMAR_SINAN_SAHASI =
   "Mimar Sinan Amatör Futbol Sahası (Mimar Sinan Mah., Merkez / Çorum)";
 
@@ -170,9 +210,11 @@ export function TrainingsTab({
           : "Özel Grup";
 
       if (isEdit) {
-        const { error } = await supabase
-          .from("trainings")
-          .update({
+        // K1 → /api/admin/record: update hedefi filtre.id (uuid).
+        const guncelle = await adminYaz({
+          table: "trainings",
+          islem: "update",
+          veri: {
             title:
               trainingForm.title ||
               `${trainingForm.age_groups.join("-")} Antrenmanı`,
@@ -188,11 +230,12 @@ export function TrainingsTab({
             coach_name: assignedCoachName,
             extra_player_ids: trainingForm.extra_player_ids,
             notes: trainingForm.notes || null,
-          })
-          .eq("id", trainingForm.id);
+          },
+          filtre: { id: trainingForm.id },
+        });
 
-        if (error) {
-          onFeedback("Antrenman güncellenemedi: " + error.message);
+        if (!guncelle.ok) {
+          onFeedback("Antrenman güncellenemedi: " + (guncelle.error || "bilinmeyen hata"));
           return;
         }
 
@@ -203,6 +246,10 @@ export function TrainingsTab({
           }`
         );
       } else {
+        // K1 → /api/admin/record: uç tek nesne kabul eder → gün başına
+        // sıralı insert. `created_by` KANIT kolonudur, uçtan yazılamaz ve
+        // hiçbir okuyucusu yok (yazar bilgisi club_messages.sender_name +
+        // activity_logs'ta zaten tutuluyor).
         const rows = daysToSave.map((day) => ({
           title:
             trainingForm.title.trim() ||
@@ -220,13 +267,21 @@ export function TrainingsTab({
           coach_name: assignedCoachName,
           extra_player_ids: trainingForm.extra_player_ids,
           notes: trainingForm.notes || null,
-          created_by: authorName,
         }));
 
-        const { error } = await supabase.from("trainings").insert(rows);
-        if (error) {
-          onFeedback("Antrenman eklenemedi: " + error.message);
-          return;
+        for (const satir of rows) {
+          const ekle = await adminYaz({
+            table: "trainings",
+            islem: "insert",
+            veri: satir,
+          });
+          if (!ekle.ok) {
+            onFeedback("Antrenman eklenemedi: " + (ekle.error || "bilinmeyen hata"));
+            // Kısmi kayıt mümkün (eski tek-istek insert'i atomikti): listeyi
+            // sunucu durumuyla eşitle ki kullanıcı eklenen günleri görsün.
+            await onRefreshTrainings();
+            return;
+          }
         }
 
         await onLogActivity(
@@ -282,12 +337,18 @@ export function TrainingsTab({
       }`;
 
       const trCombined = `${header} (${groupLabel})\n${fullMsg}`;
-      await supabase.from("club_messages").insert({
-        body: trCombined,
-        message_text: trCombined,
-        age_group: groupLabel,
-        sender_name: authorName,
-        created_at: new Date().toISOString(),
+      // K1 → /api/admin/record: duyuru satırı (best-effort — eski kod da
+      // sonucu yok sayıyordu; hata akışı değiştirmez).
+      await adminYaz({
+        table: "club_messages",
+        islem: "insert",
+        veri: {
+          body: trCombined,
+          message_text: trCombined,
+          age_group: groupLabel,
+          sender_name: authorName,
+          created_at: new Date().toISOString(),
+        },
       });
 
       const pushGroups = trainingForm.age_groups.includes("Tümü")
@@ -380,10 +441,17 @@ export function TrainingsTab({
     setDeletedIds((prev) => [...prev, tr.id]);
     onFeedback(`"${tr.title}" antrenmanı silindi.`);
 
-    const { error } = await supabase.from("trainings").delete().eq("id", tr.id);
-    if (error) {
+    // K1 → /api/admin/record: tek satır silme, hedef filtre.id.
+    const silme = await adminYaz({
+      table: "trainings",
+      islem: "delete",
+      filtre: { id: tr.id },
+    });
+    if (!silme.ok) {
       setDeletedIds((prev) => prev.filter((id) => id !== tr.id));
-      onFeedback("Antrenman silinemedi, geri alındı: " + error.message);
+      onFeedback(
+        "Antrenman silinemedi, geri alındı: " + (silme.error || "bilinmeyen hata")
+      );
       return;
     }
 

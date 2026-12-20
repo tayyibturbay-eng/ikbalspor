@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Iskelet, Vitrin } from "@/components/ikbal/Motion";
 import { SayfaBasligi } from "@/components/ikbal/SayfaBasligi";
-import { createClient } from "@/lib/supabase/client";
+import { sbAsync } from "@/lib/supabase/lazy";
 import { subscribeClubTables, type ClubTableEvent } from "@/lib/realtime-club";
 import {
   fetchFixtureData,
@@ -20,8 +20,6 @@ import {
   puanLigEtiketi,
   type PuanMaaci,
 } from "@/lib/puan-durumu";
-
-const supabase = createClient();
 
 function formatDateTR(raw?: string | null, timeStr?: string | null): string {
   if (!raw) return "Tarih belirtilmedi";
@@ -163,7 +161,7 @@ function GeriSayim({ hedef }: { hedef: Date }) {
         [degerler[3], "SN"],
       ].map(([deger, etiket]) => (
         <span key={etiket} className="flex flex-col items-center leading-none">
-          <span className="k-sayi text-lg sm:text-2xl font-black text-[var(--brand-navy)]">
+          <span className="k-sayi text-lg sm:text-2xl font-black text-[var(--brand-ink)]">
             {deger}
           </span>
           <span className="mt-1 text-[8px] font-black uppercase tracking-wider text-[var(--text-muted)]">
@@ -176,7 +174,7 @@ function GeriSayim({ hedef }: { hedef: Date }) {
   if (kalan === null) return sablon(["--", "--", "--", "--"]);
   if (kalan <= 0) {
     return (
-      <span className="text-xs font-black text-[var(--brand-red)]">MAÇ BAŞLADI</span>
+      <span className="text-xs font-black text-[var(--brand-red-text)]">MAÇ BAŞLADI</span>
     );
   }
   const totalSn = Math.floor(kalan / 1000);
@@ -296,7 +294,7 @@ function MacKarti({
               </>
             ) : (
               <>
-                <span className="k-sayi text-xl sm:text-2xl font-black text-[var(--brand-navy)]">
+                <span className="k-sayi text-xl sm:text-2xl font-black text-[var(--brand-ink)]">
                   {saat || "--:--"}
                 </span>
                 <span className="k-koz text-[8px] !text-[var(--text-muted)] mt-1">
@@ -349,7 +347,10 @@ export default function FiksturView({
   // aynı sayfalamalı sorgu modülden çağrılır.
   const reloadFixtures = useCallback(async () => {
     try {
-      const { matches: tumSatirlar, scores } = await fetchFixtureData(supabase);
+      // supabase chunk'ı yalnız gerçekten gerektiğinde iner (HomeView deseni).
+      const { matches: tumSatirlar, scores } = await fetchFixtureData(
+        await sbAsync()
+      );
       setMatches(tumSatirlar);
       const nextMap: Record<string, MatchScoreRow> = {};
       for (const r of scores) {
@@ -428,23 +429,50 @@ export default function FiksturView({
     [reloadFixtures]
   );
 
+  // Sunucu initial'ı varsa abonelik (ve supabase chunk'ı) ilk boyadan/LCP
+  // yolundan Sonra başlar (HomeView deseni, timeout en geç 3 sn).
+  // PUAN DURUMU lig genelinin TÜM maçlarına muhtaç: tasks_assignments
+  // şart. match_results skorları için abone eksikti; eklendi. Eski
+  // subscribeClubLiveUpdates 5 tablonun 3'ünü (club_messages,
+  // prayer_attendance, players) bu sayfa hiç kullanmıyordu.
   useEffect(() => {
-    if (!initial) void reloadFixtures();
-    // PUAN DURUMU lig genelinin TÜM maçlarına muhtaç: tasks_assignments
-    // şart. match_results skorları için abone eksikti; eklendi. Eski
-    // subscribeClubLiveUpdates 5 tablonun 3'ünü (club_messages,
-    // prayer_attendance, players) bu sayfa hiç kullanmıyordu.
-    const unsubscribe = subscribeClubTables({
-      supabase,
-      tables: ["tasks_assignments", "match_results"],
-      channelName: "fikstur-page-live",
-      onEvents: applyFixtureEvents,
-      onReload: () => {
-        void reloadFixtures();
-      },
-    });
+    let beklemeId: number | undefined;
+    let iptal = false;
+    let unsubscribe: (() => void) | null = null;
+
+    const aboneOl = () => {
+      void sbAsync().then((supabase) => {
+        if (iptal) return;
+        unsubscribe = subscribeClubTables({
+          supabase,
+          tables: ["tasks_assignments", "match_results"],
+          channelName: "fikstur-page-live",
+          onEvents: applyFixtureEvents,
+          onReload: () => {
+            void reloadFixtures();
+          },
+        });
+      });
+    };
+
+    if (!initial) {
+      void reloadFixtures();
+      aboneOl();
+    } else if (typeof window.requestIdleCallback === "function") {
+      beklemeId = window.requestIdleCallback(aboneOl, { timeout: 3000 });
+    } else {
+      beklemeId = window.setTimeout(aboneOl, 1200);
+    }
     return () => {
-      unsubscribe();
+      iptal = true;
+      if (beklemeId !== undefined) {
+        if (typeof window.cancelIdleCallback === "function") {
+          window.cancelIdleCallback(beklemeId);
+        } else {
+          window.clearTimeout(beklemeId);
+        }
+      }
+      unsubscribe?.();
     };
   }, [initial, reloadFixtures, applyFixtureEvents]);
 
@@ -673,7 +701,7 @@ export default function FiksturView({
             <select
               value={aktifChip}
               onChange={(e) => setSelectedGroup(e.target.value)}
-              className="appearance-none rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-extrabold text-[var(--text-primary)] min-w-[10rem] cursor-pointer"
+              className="k-secim rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-extrabold text-[var(--text-primary)] min-w-[10rem] cursor-pointer"
             >
               {ageGroups.map((grp) => (
                 <option key={grp} value={grp}>
@@ -687,7 +715,7 @@ export default function FiksturView({
             onClick={() => void reloadFixtures()}
             aria-label="Verileri yenile"
             title="Verileri yenile"
-            className="rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--brand-navy)] hover:border-[var(--brand-navy)] transition-colors cursor-pointer"
+            className="rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-[var(--brand-ink)] hover:border-[var(--brand-ink)] transition-colors cursor-pointer"
           >
             <svg
               className="w-4 h-4"
@@ -729,7 +757,7 @@ export default function FiksturView({
                   <button
                     type="button"
                     onClick={() => setTumFikstur((v) => !v)}
-                    className="px-3.5 py-1.5 rounded-xl text-[11px] font-extrabold border border-[var(--brand-navy)] text-[var(--brand-navy)] hover:bg-[var(--brand-navy)] hover:text-white transition-colors cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-xl text-[11px] font-extrabold border border-[var(--brand-ink)] text-[var(--brand-ink)] hover:bg-[var(--brand-navy-fill)] hover:text-white transition-colors cursor-pointer"
                   >
                     {tumFikstur
                       ? "Daha Az Göster"
@@ -782,7 +810,7 @@ export default function FiksturView({
                   <button
                     type="button"
                     onClick={() => setTumSonuclar((v) => !v)}
-                    className="px-3.5 py-1.5 rounded-xl text-[11px] font-extrabold border border-[var(--brand-navy)] text-[var(--brand-navy)] hover:bg-[var(--brand-navy)] hover:text-white transition-colors cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-xl text-[11px] font-extrabold border border-[var(--brand-ink)] text-[var(--brand-ink)] hover:bg-[var(--brand-navy-fill)] hover:text-white transition-colors cursor-pointer"
                   >
                     {tumSonuclar
                       ? "Daha Az Göster"

@@ -69,6 +69,73 @@ async function adminYaz(params: {
   }
 }
 
+/**
+ * K2 OKUMA GÖÇÜ (§c-2): anon anahtar prayer_sessions/prayer_attendance
+ * SELECT'ini kaybettiğinde bu rapor YALNIZ bu uçtan beslenir — adminYaz'ın
+ * GET kardeşi. GET /api/admin/prayer-sessions varsayılan olarak oturumları
+ * (created_at desc) VE katılımları TEK yanıtta döner; eskiden paralel iki
+ * select(*) olan okumalar tek ağ turuna indi. Filtreler: ?session_id=
+ * (katılımlar yalnız o oturum), ?gun=YYYY-AA-GG. Yanıt: { ok, veriler,
+ * katilimlar, toplamOturum, toplamKatilim }.
+ */
+async function yoklamaOku(filtre?: {
+  session_id?: string;
+  gun?: string;
+}): Promise<{
+  ok: boolean;
+  error?: string;
+  veriler: SessionRow[];
+  katilimlar: AttendanceRow[];
+}> {
+  try {
+    const q = new URLSearchParams();
+    if (filtre?.session_id) q.set("session_id", filtre.session_id);
+    if (filtre?.gun) q.set("gun", filtre.gun);
+    const soru = q.toString();
+    const res = await fetch(`/api/admin/prayer-sessions${soru ? `?${soru}` : ""}`, {
+      headers: await personelBasliklari(),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      error?: string;
+      veriler?: SessionRow[];
+      katilimlar?: AttendanceRow[];
+    } | null;
+    if (!res.ok || !data?.ok) {
+      return {
+        ok: false,
+        error: data?.error || `Yoklama verisi okunamadı (HTTP ${res.status}).`,
+        veriler: [],
+        katilimlar: [],
+      };
+    }
+    return {
+      ok: true,
+      veriler: data.veriler ?? [],
+      katilimlar: data.katilimlar ?? [],
+    };
+  } catch {
+    return {
+      ok: false,
+      error: "Sunucuya ulaşılamadı. Bağlantınızı kontrol edin.",
+      veriler: [],
+      katilimlar: [],
+    };
+  }
+}
+
+/**
+ * K2: Uç oturumları created_at desc verir; bu rapor kartları eskiden
+ * .order("session_date", desc) ile diziliyordu ve editör tarihi
+ * değiştirebildiği için görüntü sırası session_date'e bağlı kalmalı —
+ * dizim istemcide eski sıraya sabitlenir.
+ */
+function oturumSirala(sessions: SessionRow[]): SessionRow[] {
+  return [...sessions].sort((a, b) =>
+    String(b.session_date).localeCompare(String(a.session_date))
+  );
+}
+
 const TARIH_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
@@ -109,20 +176,24 @@ export function AttendanceReport({
   const [oturumSiniri, setOturumSiniri] = useState<number>(SATIR_PENCERE_ADIMI);
   const [rosterSiniri, setRosterSiniri] = useState<number>(SATIR_PENCERE_ADIMI);
 
+  // K2: Oturum + katılım artık TEK uç çağrısından gelir (yoklamaOku —
+  // GET /api/admin/prayer-sessions varsayılan olarak veriler+katilimlar
+  // döner); eski iki supabase select(*) kaldırıldı. players okuması REPORT
+  // SATIRLARINDA YALNIZ isim/metadata istiyor (id, full_name, age_group —
+  // PII yok) → players_halka view'ı, kolonlar AÇIK. Uç hatasında state'e
+  // dokunulmaz — eski `if (sRes.data)` davranışının birebir karşılığı.
   const loadReport = async () => {
-    const [sRes, aRes, pRes] = await Promise.all([
+    const [yoklama, pRes] = await Promise.all([
+      yoklamaOku(),
       supabase
-        .from("prayer_sessions")
-        .select("*")
-        .order("session_date", { ascending: false }),
-      supabase.from("prayer_attendance").select("*"),
-      supabase
-        .from("players")
+        .from("players_halka")
         .select("id, full_name, age_group")
         .order("full_name"),
     ]);
-    if (sRes.data) setSessions(sRes.data as SessionRow[]);
-    if (aRes.data) setAttendance(aRes.data as AttendanceRow[]);
+    if (yoklama.ok) {
+      setSessions(oturumSirala(yoklama.veriler));
+      setAttendance(yoklama.katilimlar);
+    }
     if (pRes.data) setPlayers(pRes.data as PlayerRow[]);
     setLoading(false);
   };
@@ -130,20 +201,19 @@ export function AttendanceReport({
   useEffect(() => {
     let active = true;
     (async () => {
-      const [sRes, aRes, pRes] = await Promise.all([
+      // K2: İlk açılış da tek uç çağrısı + players_halka okuması (bkz. loadReport).
+      const [yoklama, pRes] = await Promise.all([
+        yoklamaOku(),
         supabase
-          .from("prayer_sessions")
-          .select("*")
-          .order("session_date", { ascending: false }),
-        supabase.from("prayer_attendance").select("*"),
-        supabase
-          .from("players")
+          .from("players_halka")
           .select("id, full_name, age_group")
           .order("full_name"),
       ]);
       if (!active) return;
-      if (sRes.data) setSessions(sRes.data as SessionRow[]);
-      if (aRes.data) setAttendance(aRes.data as AttendanceRow[]);
+      if (yoklama.ok) {
+        setSessions(oturumSirala(yoklama.veriler));
+        setAttendance(yoklama.katilimlar);
+      }
       if (pRes.data) setPlayers(pRes.data as PlayerRow[]);
       setLoading(false);
     })();

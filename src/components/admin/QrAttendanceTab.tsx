@@ -16,6 +16,101 @@ import { useOnay } from "@/components/ui/OnayDialog";
 
 const supabase = createClient();
 
+/**
+ * K1: Tarayıcının anon anahtarla doğrudan yazması kaldırıldı — tüm yazmalar
+ * /api/admin/record personel ucundan geçer (AttendanceReport.tsx kanonik
+ * desen). E-posta ile giriş yapan yöneticinin Supabase token'ı Bearer eklenir;
+ * antrenörün HttpOnly `ikbal_staff` çerezini tarayıcı otomatik gönderir.
+ */
+async function personelBasliklari(): Promise<Record<string, string>> {
+  const basliklar: Record<string, string> = { "Content-Type": "application/json" };
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (token) basliklar.Authorization = `Bearer ${token}`;
+  return basliklar;
+}
+
+async function adminYaz(params: {
+  table: string;
+  islem: "insert" | "delete" | "sil-toplu" | "kapat-aktif";
+  veri?: Record<string, unknown>;
+  filtre?: Record<string, unknown>;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch("/api/admin/record", {
+      method: "POST",
+      headers: await personelBasliklari(),
+      body: JSON.stringify(params),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `İşlem tamamlanamadı (HTTP ${res.status}).` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Sunucuya ulaşılamadı. Bağlantınızı kontrol edin." };
+  }
+}
+
+/**
+ * K2 OKUMA GÖÇÜ (§c-2): anon anahtar prayer_sessions/prayer_attendance
+ * SELECT'ini kaybettiğinde bu sekme YALNIZ bu uçtan beslenir — adminYaz'ın
+ * GET kardeşi. GET /api/admin/prayer-sessions oturumları created_at desc
+ * döner; "sessions[0] = en yeni oturum" varsayımı (latestSession mantığı)
+ * korunur. Filtreler: ?session_id= katılımları yalnız o oturuma indirger
+ * (eski .eq("session_id", ...) kalıbının uç karşılığı), ?gun=YYYY-AA-GG
+ * yalnız o tarihin oturumlarını getirir. Yanıt: { ok, veriler, katilimlar,
+ * toplamOturum, toplamKatilim }.
+ */
+async function yoklamaOku(filtre?: {
+  session_id?: string;
+  gun?: string;
+}): Promise<{
+  ok: boolean;
+  error?: string;
+  veriler: PrayerSession[];
+  katilimlar: PrayerAttendance[];
+}> {
+  try {
+    const q = new URLSearchParams();
+    if (filtre?.session_id) q.set("session_id", filtre.session_id);
+    if (filtre?.gun) q.set("gun", filtre.gun);
+    const soru = q.toString();
+    const res = await fetch(`/api/admin/prayer-sessions${soru ? `?${soru}` : ""}`, {
+      headers: await personelBasliklari(),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      error?: string;
+      veriler?: PrayerSession[];
+      katilimlar?: PrayerAttendance[];
+    } | null;
+    if (!res.ok || !data?.ok) {
+      return {
+        ok: false,
+        error: data?.error || `Yoklama verisi okunamadı (HTTP ${res.status}).`,
+        veriler: [],
+        katilimlar: [],
+      };
+    }
+    return {
+      ok: true,
+      veriler: data.veriler ?? [],
+      katilimlar: data.katilimlar ?? [],
+    };
+  } catch {
+    return {
+      ok: false,
+      error: "Sunucuya ulaşılamadı. Bağlantınızı kontrol edin.",
+      veriler: [],
+      katilimlar: [],
+    };
+  }
+}
+
 interface QrAttendanceTabProps {
   role: UserRole;
   players: Player[];
@@ -133,25 +228,33 @@ export function QrAttendanceTab({
     const token = `IKB-QR-${Date.now().toString(36).toUpperCase()}`;
     const chosenDate = newSessionDate || new Date().toISOString().slice(0, 10);
 
-    const { error: deactErr } = await supabase
-      .from("prayer_sessions")
-      .update({ is_active: false })
-      .eq("is_active", true);
-
-    if (deactErr) {
-      onFeedback("Eski QR oturumu kapatılamadı: " + deactErr.message);
+    // K1: "tüm aktif oturumları kapat" adımı sunucunun `kapat-aktif` dalına
+    // taşındı; hedefi sunucu seçer ve eski
+    // .update({is_active:false}).eq("is_active",true) ile birebir aynıdır.
+    // Sıra korunur: önce eski kapatılır, sonra yenisi açılır (race'te en son
+    // açılan kazanır — eskisi gibi).
+    const deact = await adminYaz({ table: "prayer_sessions", islem: "kapat-aktif" });
+    if (!deact.ok) {
+      onFeedback("Eski QR oturumu kapatılamadı: " + deact.error);
       return;
     }
 
-    const { error: insErr } = await supabase.from("prayer_sessions").insert({
-      title: newSessionTitle.trim() || "Kulüp Yoklaması",
-      qr_token: token,
-      session_date: chosenDate,
-      is_active: true,
+    // K1: Aynı kolonlar (title/qr_token/session_date/is_active) uca yazılır.
+    // Uç satır döndürmez; eski kod da dönen satırı kullanmıyordu — oturum
+    // satırı realtime + onRefreshQr ile zaten ekrana düşüyor.
+    const ins = await adminYaz({
+      table: "prayer_sessions",
+      islem: "insert",
+      veri: {
+        title: newSessionTitle.trim() || "Kulüp Yoklaması",
+        qr_token: token,
+        session_date: chosenDate,
+        is_active: true,
+      },
     });
 
-    if (insErr) {
-      onFeedback("QR oluşturma hatası: " + insErr.message);
+    if (!ins.ok) {
+      onFeedback("QR oluşturma hatası: " + ins.error);
       return;
     }
 
@@ -179,14 +282,20 @@ export function QrAttendanceTab({
       return;
 
     setClosingSession(true);
-    const { error } = await supabase
-      .from("prayer_sessions")
-      .update({ is_active: false })
-      .eq("id", activeSession.id);
+    // K1: Kapatma sunucunun `kapat-aktif` dalına taşındı. Eski kod yalnız
+    // görünen oturumu .eq("id", ...) ile kapatıyordu; panel + mobil akışının
+    // değişmezliği "en fazla bir aktif oturum"dur (yeni QR açılırken tüm
+    // aktifler kapatılır), bu yüzden aktif olanı kapatmak görünen oturumu
+    // kapatmakla aynıdır — üstelik eşzamanlı iki "yeni QR" yarışında kalan
+    // ikinci aktif satır da burada temizlenir.
+    const kapatma = await adminYaz({
+      table: "prayer_sessions",
+      islem: "kapat-aktif",
+    });
     setClosingSession(false);
 
-    if (error) {
-      onFeedback("Yoklama kapatılamadı: " + error.message);
+    if (!kapatma.ok) {
+      onFeedback("Yoklama kapatılamadı: " + kapatma.error);
       return;
     }
 
@@ -216,22 +325,53 @@ export function QrAttendanceTab({
           ? prev.removedKeys
           : [...prev.removedKeys, key],
       }));
-      await supabase
-        .from("prayer_attendance")
-        .delete()
-        .eq("session_id", sessionId)
-        .eq("player_id", player.id);
+      // K1: Uç yalnız id listesiyle siliyor — satır id'leri toplandıktan sonra
+      // `sil-toplu`'ya verilir. Satır yoksa eski delete de no-op'tu; boş liste
+      // gönderilmez. Yazma başarısızsa iyimser satır geri alınır.
+      // K2: id'leri toplayan anon okuma artık yok — yoklamaOku({session_id})
+      // eski .eq("session_id", ...) kalıbının uç karşılığıdır (? katılımlar
+      // yalnız bu oturumla sınırlı); player_id filtresi istemcide kalır.
+      // Uç hata verirse hiçbir id bilinemez → silme denenmez, iyimser satır
+      // geri alınır (eski anon okuma da başarısız olsaydı aynı sonuca düşerdi).
+      const okuma = await yoklamaOku({ session_id: sessionId });
+      if (!okuma.ok) {
+        setLocalAttendanceDelta((prev) => ({
+          added: prev.added,
+          removedKeys: prev.removedKeys.filter((k) => k !== key),
+        }));
+        onFeedback("Yoklama kaydı silinemedi: " + okuma.error);
+        return;
+      }
+      const silinecekIds = okuma.katilimlar
+        .filter((a) => a.player_id === player.id)
+        .map((a) => a.id);
+      if (silinecekIds.length > 0) {
+        const sil = await adminYaz({
+          table: "prayer_attendance",
+          islem: "sil-toplu",
+          filtre: { ids: silinecekIds },
+        });
+        if (!sil.ok) {
+          setLocalAttendanceDelta((prev) => ({
+            added: prev.added,
+            removedKeys: prev.removedKeys.filter((k) => k !== key),
+          }));
+          onFeedback("Yoklama kaydı silinemedi: " + sil.error);
+          return;
+        }
+      }
       await onLogActivity(
         "Yoklama İptal",
         `${player.full_name} yoklamadan çıkarıldı.`
       );
     } else {
       const nowIso = new Date().toISOString();
+      const tempId = `temp-${sessionId}-${player.id}`;
       setLocalAttendanceDelta((prev) => ({
         added: [
           ...prev.added,
           {
-            id: `temp-${sessionId}-${player.id}`,
+            id: tempId,
             session_id: sessionId,
             player_id: player.id,
             checked_in_at: nowIso,
@@ -239,9 +379,22 @@ export function QrAttendanceTab({
         ],
         removedKeys: prev.removedKeys.filter((k) => k !== key),
       }));
-      await supabase
-        .from("prayer_attendance")
-        .insert({ session_id: sessionId, player_id: player.id });
+      // K1: Insert uca taşındı; uç satır döndürmez ama listeye eklenen satır
+      // zaten iyimser temp satırla çiziliyor, gerçek satır realtime ile gelir.
+      const ekle = await adminYaz({
+        table: "prayer_attendance",
+        islem: "insert",
+        veri: { session_id: sessionId, player_id: player.id },
+      });
+      if (!ekle.ok) {
+        // Yazma reddedildiyse iyimser satır listede kalmamalı.
+        setLocalAttendanceDelta((prev) => ({
+          added: prev.added.filter((a) => a.id !== tempId),
+          removedKeys: prev.removedKeys,
+        }));
+        onFeedback("Yoklama kaydedilemedi: " + ekle.error);
+        return;
+      }
       await onLogActivity(
         "Yoklama İşaretleme",
         `${player.full_name} Geldi olarak işaretlendi.`

@@ -91,6 +91,21 @@ const OKUMA_ISLEMLERI: Record<string, Set<string>> = {
   "/api/player/game": new Set(["siralama"]),
 };
 
+// K2 OKUMA GÖÇÜ (docs/K2-OKUMA-GOÇU.md §c): gövdesiz GET okuma uçları.
+// okumaIstegiMi YALNIZ POST gövdesindeki `islem`e baktığı için bu uçlar
+// aksi halde SIK kovanın (30/dk) içinde kalırdı; mobil StaffQr'nin 3 sn'lik
+// sessiz yenilemesi (StaffQrScreen.tsx:278-280 — docs §c-2 bu ucu böyle
+// tasarladı) 2 dakikada 429 yerdi. GET idempotent okumadır: SIK'ın
+// "yalnızca YAZMA'lar" kuralı bozulmadan GENEL'e (120/dk) indirilir.
+// BEYAZ LİSTE dar tutulur — tanınmayan GET'ler SIK kalır. Uçların kendi
+// personeliDogrula kapısı + route içi limitörleri ayrıca durur.
+const GET_OKUMA = new Set([
+  "/api/admin/requests",
+  "/api/admin/prayer-sessions",
+  "/api/admin/players",
+  "/api/admin/coaches",
+]);
+
 let genel: Ratelimit | null = null;
 let sik: Ratelimit | null = null;
 // 17.12 ÇÖKÜŞ DERSİ: env değerleri tırnaklı/bozuk yapıştırıldığında
@@ -257,7 +272,13 @@ export async function middleware(req: NextRequest) {
   const birinci = path.split("/")[2] || "";
   let katman = SIK.has(birinci) ? sik : genel;
   const okumalar = OKUMA_ISLEMLERI[path];
-  if (katman === sik && okumalar && (await okumaIstegiMi(req, okumalar))) katman = genel;
+  const okumaGet = req.method === "GET" && GET_OKUMA.has(path);
+  if (
+    katman === sik &&
+    (okumaGet || (okumalar ? await okumaIstegiMi(req, okumalar) : false))
+  ) {
+    katman = genel;
+  }
 
   const ip =
     req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||

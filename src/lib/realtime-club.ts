@@ -23,6 +23,18 @@ export interface ClubTableEvent {
  * eski "her değişiklikte tüm sorguları tekrar at" kalıbının yerine geçer.
  * Bulk senkronlarda (Corumfit yüzlerce satır yazar) tek tek upsert yerine
  * tek tam tazeleme daha ucuz olduğundan büyük toplar onReload'a düşer.
+ *
+ * K2 NOTU (docs/K2-OKUMA-GOÇU.md §e, SEÇENEK C): players/coaches/
+ * membership_requests/prayer_sessions/prayer_attendance SELECT'i anon +
+ * authenticated'dan kapanınca postgres_changes abonelikleri bu tablolarda
+ * SESİZCE OLAY ÜRETMEYİ BIRAKIR (abone rolüyle ana tabloda yetki sorgusu
+ * çalışır; view olay üretmez, kanal "SUBSCRIBED" görünmeye devam eder).
+ * Bu helper'ı kullanan tüm sayfalar refetch-tetikli olduğu için davranış
+ * kaybı yok; olayı olan KAPANMAYAN tablolar (club_messages, tasks_*,
+ * match_predictions, dues…) canlılığı taşır. Kalıcı view-uyumlu çözüm ayrı
+ * iş: tetikleyiciden pg_notify → channel.on("broadcast") (FAZ2.md §2.7
+ * SIRA 6). Bu yüzden "players" gibi kapanan tabloların abonelikleri
+ * BİLİNÇLİ olarak listede bırakıldı: revoke öncesi çalışır, sonrası zararsız.
  */
 export function subscribeClubTables(opts: {
   supabase: SupabaseClient;
@@ -94,6 +106,10 @@ export function subscribeClubTables(opts: {
   };
 }
 
+// K2 NOTU (yukarıdaki blok notu ile aynı): bu kanalın players +
+// prayer_attendance abonelikleri SELECT kapanışından sonra sessiz kalır;
+// handler saf "değişti → yeniden çek" olduğu için tek bedel tazelik
+// gecikmesidir. Bilinçli bırakıldı — bkz. docs/K2-OKUMA-GOÇU.md §e / SIRA 6.
 export function subscribeClubLiveUpdates(
   supabase: SupabaseClient,
   onAnyChange: () => void,

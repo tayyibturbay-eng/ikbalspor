@@ -155,7 +155,7 @@ export function AnnouncementCard({
 
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex items-center gap-2">
-            <span className="k-koz text-[10px] !text-[var(--brand-red)] truncate">
+            <span className="k-koz text-[10px] !text-[var(--brand-red-text)] truncate">
               {groupLabel}
             </span>
           </div>

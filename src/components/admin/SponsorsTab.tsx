@@ -8,6 +8,46 @@ import { SPRING } from "@/lib/motion";
 
 const supabase = createClient();
 
+/**
+ * K1 (SIRA 3, 20.12): tarayıcıdan doğrudan PostgREST yazmaları kapandı —
+ * insert/update/delete artık /api/admin/record üzerinden (personel yetkisi
+ * sunucuda doğrulanır; anon anahtar herkese açıktır). Okumalar bilinçli olarak
+ * anon kaldı (RLS SELECT politikaları sürüyor); storage upload'u da anon
+ * politikle çalışmaya devam eder. Desen AttendanceReport.tsx ile birebir aynı.
+ */
+async function personelBasliklari(): Promise<Record<string, string>> {
+  const basliklar: Record<string, string> = { "Content-Type": "application/json" };
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (token) basliklar.Authorization = `Bearer ${token}`;
+  return basliklar;
+}
+
+async function adminYaz(params: {
+  table: string;
+  islem: "insert" | "update" | "delete";
+  veri?: Record<string, unknown>;
+  filtre?: Record<string, unknown>;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch("/api/admin/record", {
+      method: "POST",
+      headers: await personelBasliklari(),
+      body: JSON.stringify(params),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `İşlem tamamlanamadı (HTTP ${res.status}).` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Sunucuya ulaşılamadı. Bağlantınızı kontrol edin." };
+  }
+}
+
 interface SponsorRow {
   id: string;
   title: string;
@@ -125,23 +165,34 @@ export function SponsorsTab({ onFeedback, onLogActivity }: SponsorsTabProps) {
       };
 
       if (editingId) {
-        const { error } = await supabase
-          .from("sponsors")
-          .update(payload)
-          .eq("id", editingId);
-        if (error) {
-          onFeedback("Sponsor güncellenemedi: " + error.message);
+        // K1 → /api/admin/record: update hedefi filtre.id (uuid).
+        const res = await adminYaz({
+          table: "sponsors",
+          islem: "update",
+          veri: payload,
+          filtre: { id: editingId },
+        });
+        if (!res.ok) {
+          onFeedback("Sponsor güncellenemedi: " + (res.error || "bilinmeyen hata"));
           return;
         }
         await onLogActivity("Sponsor Güncelleme", payload.title);
       } else {
-        const { error } = await supabase.from("sponsors").insert(payload);
-        if (error) {
+        // K1 → /api/admin/record: insert satır döndürmez; liste zaten
+        // fetchSponsors() ile baştan okunuyor, ek okuma gerekmez.
+        const res = await adminYaz({
+          table: "sponsors",
+          islem: "insert",
+          veri: payload,
+        });
+        if (!res.ok) {
+          // 42P01 (tablo yok) mesajı uç "…(42P01)." içinde taşır — eski
+          // kurulum-uyarısı metni korunur.
           onFeedback(
             "Sponsor eklenemedi: " +
-              (error.code === "42P01"
+              ((res.error || "").includes("42P01")
                 ? "sponsors tablosu yok — supabase/updates-2026-11-27.sql dosyasını SQL Editör'de çalıştırın."
-                : error.message)
+                : res.error || "bilinmeyen hata")
           );
           return;
         }
@@ -177,12 +228,15 @@ export function SponsorsTab({ onFeedback, onLogActivity }: SponsorsTabProps) {
 
   async function toggleActive(s: SponsorRow) {
     const next = s.is_active === false;
-    const { error } = await supabase
-      .from("sponsors")
-      .update({ is_active: next })
-      .eq("id", s.id);
-    if (error) {
-      onFeedback("Durum değiştirilemedi: " + error.message);
+    // K1 → /api/admin/record: tek kolon update.
+    const res = await adminYaz({
+      table: "sponsors",
+      islem: "update",
+      veri: { is_active: next },
+      filtre: { id: s.id },
+    });
+    if (!res.ok) {
+      onFeedback("Durum değiştirilemedi: " + (res.error || "bilinmeyen hata"));
       return;
     }
     onFeedback(
@@ -201,9 +255,14 @@ export function SponsorsTab({ onFeedback, onLogActivity }: SponsorsTabProps) {
       }))
     )
       return;
-    const { error } = await supabase.from("sponsors").delete().eq("id", s.id);
-    if (error) {
-      onFeedback("Silinemedi: " + error.message);
+    // K1 → /api/admin/record: tek satır silme, hedef filtre.id.
+    const res = await adminYaz({
+      table: "sponsors",
+      islem: "delete",
+      filtre: { id: s.id },
+    });
+    if (!res.ok) {
+      onFeedback("Silinemedi: " + (res.error || "bilinmeyen hata"));
       return;
     }
     if (editingId === s.id) {

@@ -33,6 +33,8 @@ type ExtendedTaskAssignment = TaskAssignment & {
 interface AnaSayfaFiksturProps {
   tasks: ExtendedTaskAssignment[];
   results?: ClubMatchResult[];
+  /** Özet çekimi sürerken "maç kaydı yok" yerine iskelet gösterilir. */
+  yukleniyor?: boolean;
 }
 
 /**
@@ -108,7 +110,7 @@ function TeamCrest({ name, boyut = 36 }: { name: string; boyut?: number }) {
   return (
     <div
       style={{ width: boyut, height: boyut }}
-      className="rounded-xl mx-auto bg-[var(--brand-navy)] text-white flex items-center justify-center font-black text-xs tracking-wider"
+      className="rounded-xl mx-auto bg-[var(--brand-navy-fill)] text-white flex items-center justify-center font-black text-xs tracking-wider"
     >
       {kisaKod(name)}
     </div>
@@ -121,7 +123,7 @@ function RayEtiket({ metin, ton }: { metin: string; ton: "navy" | "kirmizi" }) {
     <div className="flex items-center gap-2">
       <span
         className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-          ton === "navy" ? "bg-[var(--brand-navy)]" : "bg-[var(--brand-red-text)]"
+          ton === "navy" ? "bg-[var(--brand-navy-fill)]" : "bg-[var(--brand-red-text)]"
         }`}
       />
       <span className="k-koz text-[9px] !text-[var(--text-muted)] whitespace-nowrap">
@@ -132,7 +134,11 @@ function RayEtiket({ metin, ton }: { metin: string; ton: "navy" | "kirmizi" }) {
   );
 }
 
-export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
+export function AnaSayfaFikstur({
+  tasks,
+  results = [],
+  yukleniyor = false,
+}: AnaSayfaFiksturProps) {
   const azaltilmis = useReducedMotion();
 
   // Ana sayfa Maç Merkezi vitrini YALNIZ kulübümüzün maçlarını gösterir;
@@ -294,7 +300,7 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
               <select
                 value={aktifTakim}
                 onChange={(e) => setTakim(e.target.value)}
-                className="appearance-none rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-extrabold text-[var(--text-primary)] min-w-[10rem] cursor-pointer"
+                className="k-secim rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-extrabold text-[var(--text-primary)] min-w-[10rem] cursor-pointer"
               >
                 {yasGruplari.map((grp) => (
                   <option key={grp} value={grp}>
@@ -308,9 +314,20 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
       </div>
 
       {fikstur.length === 0 && sonuclar.length === 0 ? (
+        yukleniyor ? (
+          <div className="space-y-4" aria-hidden="true">
+            <div className="k-iskelet h-20 w-full" style={{ borderRadius: 16 }} />
+            <div className="flex gap-4 overflow-hidden">
+              <div className="k-iskelet h-24 w-64 shrink-0" style={{ borderRadius: 16 }} />
+              <div className="k-iskelet h-24 w-64 shrink-0" style={{ borderRadius: 16 }} />
+              <div className="k-iskelet h-24 w-64 shrink-0" style={{ borderRadius: 16 }} />
+            </div>
+          </div>
+        ) : (
         <div className="rounded-2xl bg-[var(--bg-surface)] border border-dashed border-[var(--border-strong)] p-8 text-center text-xs sm:text-sm font-bold text-[var(--text-secondary)]">
           Bu takım için maç kaydı bulunmuyor.
         </div>
+        )
       ) : (
         <div className="space-y-6">
           {fikstur.length > 0 ? (
@@ -333,7 +350,7 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
                         <span className="truncate text-[var(--text-secondary)]">
                           {formatShortDateTime(t.event_date, t.match_time)}
                         </span>
-                        <span className="px-2 py-0.5 rounded bg-[var(--brand-navy)] text-white shrink-0">
+                        <span className="px-2 py-0.5 rounded bg-[var(--brand-navy-fill)] text-white shrink-0">
                           FİKSTÜR
                         </span>
                       </div>
@@ -434,7 +451,7 @@ export function AnaSayfaFikstur({ tasks, results = [] }: AnaSayfaFiksturProps) {
         <span className="h-px flex-1 bg-[var(--border-strong)]" />
         <Link
           href="/mac-merkezi"
-          className="inline-flex items-center gap-2 rounded-xl bg-[var(--brand-navy)] px-6 py-3 text-xs font-black uppercase tracking-wider text-white transition-all duration-200 hover:shadow-lg hover:bg-[linear-gradient(90deg,var(--brand-navy),var(--brand-red))] cursor-pointer"
+          className="inline-flex items-center gap-2 rounded-xl bg-[var(--brand-navy-fill)] px-6 py-3 text-xs font-black uppercase tracking-wider text-white transition-all duration-200 hover:shadow-lg hover:bg-[linear-gradient(90deg,var(--brand-navy-fill),var(--brand-red))] cursor-pointer"
         >
           Maç Merkezine Git
           <svg

@@ -1,4 +1,4 @@
-﻿import { createClient } from "@/lib/supabase/client";
+﻿import { sbAsync } from "@/lib/supabase/lazy";
 import { Player } from "@/types/club";
 import { calcAgeGroupFromBirthDate } from "@/lib/age-groups";
 
@@ -203,7 +203,7 @@ export async function sendPushViaApi(
   try {
     let token = options?.accessToken;
     if (!token) {
-      const supabase = createClient();
+      const supabase = await sbAsync();
       const { data: sessionData } = await supabase.auth.getSession();
       token = sessionData.session?.access_token;
     }

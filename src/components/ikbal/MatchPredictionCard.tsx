@@ -8,12 +8,13 @@ import {
   useSyncExternalStore,
 } from "react";
 import Link from "next/link";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeClubTables } from "@/lib/realtime-club";
 import { isDateInCurrentWeek } from "@/lib/club-utils";
 import { yasGrubuKumesi } from "@/lib/club-sync";
 import { ikbalMacMi } from "@/lib/ikbal-mac";
+import { Iskelet } from "@/components/ikbal/Motion";
 import { EASE } from "@/lib/motion";
 import { OTURUM_YOK_MESAJI, sporcuIstem } from "@/lib/player-api";
 
@@ -193,6 +194,8 @@ export function MatchPredictionCard({
   playerAgeGroup,
   onRewardClaimed,
 }: MatchPredictionCardProps) {
+  const azaltilmis = useReducedMotion();
+  const [yukleniyor, setYukleniyor] = useState<boolean>(true);
   const [matches, setMatches] = useState<MatchTaskRow[]>([]);
   const [resultsByMatchTitle, setResultsByMatchTitle] = useState<
     Record<string, MatchResultRow>
@@ -216,6 +219,7 @@ export function MatchPredictionCard({
   } | null>(null);
 
   const loadData = useCallback(async () => {
+    try {
     const [mRes, pRes, plRes, rRes] = await Promise.all([
       // limit(120) eski → en eski 120 satırı getiriyordu; Corumfit lig
       // genelinin tamamını yazdığı için yaklaşan maçlar kaybolabiliyordu.
@@ -231,8 +235,9 @@ export function MatchPredictionCard({
         .select("*")
         .order("created_at", { ascending: false })
         .limit(120),
+      // K2 okuma göçü: 6 kolonun tamamı PII'siz players_halka view'ında var.
       supabase
-        .from("players")
+        .from("players_halka")
         .select(
           "id, full_name, age_group, secondary_age_group, jersey_number, welcome_bonus_claimed"
         )
@@ -275,6 +280,10 @@ export function MatchPredictionCard({
     setResultsByMatchTitle(resMap);
     setPredictions((pRes.data as PredictionRecord[] | null) || []);
     setPlayers((plRes.data as SquadPlayerRow[] | null) || []);
+    } finally {
+      // Yükleme bitmeden "maç yok / tahmin yok" YALANI gösterilmesin.
+      setYukleniyor(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -290,6 +299,12 @@ export function MatchPredictionCard({
     // subscribeClubLiveUpdates club_messages + prayer_attendance'a da
     // aboneydi, match_results'a ise hiç abone değildi — skor değişimi
     // tahmin kartını tazelemiyordu.) Burst'ler helper'da tek reload'a iner.
+    // K2/SEÇENEK C: players SELECT'i anon'dan kapanınca players olayları bu
+    // abonelikte DÜŞER (view olay üretmez). Handler zaten saf refetch'ti
+    // (onEvents → loadData); kadro değişikliği artık diğer üç tablonun
+    // olayında ya da bağlantı yenilenince (onReload) geliyor. Kalıcı çözüm:
+    // pg_notify→broadcast (FAZ2.md §2.7 SIRA 6). Abonelik revoke öncesi
+    // çalışmaya devam ettiği için BİLİNÇLİ bırakıldı.
     const unsubscribe = subscribeClubTables({
       supabase,
       tables: ["tasks_assignments", "match_predictions", "players", "match_results"],
@@ -717,7 +732,7 @@ export function MatchPredictionCard({
     <section className="k-artik p-4 sm:p-6 space-y-5 text-[var(--text-primary)] tabular-nums min-w-0">
       <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
         <div className="space-y-0.5 min-w-0 flex-1">
-          <span className="k-koz text-[10px] text-[var(--brand-red)] block">
+          <span className="k-koz text-[10px] text-[var(--brand-red-text)] block">
             Çorum İkbal Spor Kulübü • Haftalık Tahmin (Pzt–Paz)
           </span>
           <h2 className="k-posta text-lg sm:text-2xl text-[var(--text-primary)] break-words">
@@ -743,10 +758,14 @@ export function MatchPredictionCard({
       >
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 min-w-0">
           <div className="col-span-2 min-w-0">
-            <label className="k-koz text-[10px] block mb-1.5">
+            <label
+              htmlFor="tahmin-mac-secim"
+              className="k-koz text-[10px] block mb-1.5"
+            >
               Haftanın Maçları (Pazartesi – Pazar)
             </label>
             <select
+              id="tahmin-mac-secim"
               value={selectedMatch?.id || ""}
               onChange={(e) => {
                 setSelectedMatchId(e.target.value);
@@ -755,7 +774,11 @@ export function MatchPredictionCard({
               className="k-alan font-bold min-h-[42px]"
             >
               {weeklyMatches.length === 0 ? (
-                <option value="">Bu hafta (Pzt–Paz) tahmin yapılacak maç yok</option>
+                <option value="">
+                  {yukleniyor
+                    ? "Maçlar yükleniyor…"
+                    : "Bu hafta (Pzt–Paz) tahmin yapılacak maç yok"}
+                </option>
               ) : (
                 weeklyMatches.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -769,10 +792,14 @@ export function MatchPredictionCard({
           </div>
 
           <div className="min-w-0">
-            <label className="k-koz text-[10px] block mb-1.5 truncate">
+            <label
+              htmlFor="tahmin-ikbal-skor"
+              className="k-koz text-[10px] block mb-1.5 truncate"
+            >
               İkbal Spor Skor
             </label>
             <input
+              id="tahmin-ikbal-skor"
               type="number"
               min={0}
               max={30}
@@ -784,10 +811,14 @@ export function MatchPredictionCard({
           </div>
 
           <div className="min-w-0">
-            <label className="k-koz text-[10px] block mb-1.5 truncate">
+            <label
+              htmlFor="tahmin-rakip-skor"
+              className="k-koz text-[10px] block mb-1.5 truncate"
+            >
               Rakip Skor
             </label>
             <input
+              id="tahmin-rakip-skor"
               type="number"
               min={0}
               max={30}
@@ -801,39 +832,53 @@ export function MatchPredictionCard({
 
         <div className="space-y-2.5 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="k-koz text-[10px]">
+            <span
+              className="k-koz text-[10px]"
+              id="tahmin-golcu-baslik"
+            >
               Golcü Tahmini ({selectedMatch?.age_group || "Kadro"} Oyuncuları
               &amp; Çarpanlar)
-            </label>
+            </span>
             {firstScorer && (
               <button
                 type="button"
                 onClick={() => setFirstScorer("")}
-                className="text-[11px] font-extrabold text-[var(--brand-red)] hover:underline cursor-pointer"
+                className="text-[11px] font-extrabold text-[var(--brand-red-text)] hover:underline cursor-pointer"
               >
                 Seçimi Temizle ({firstScorer} • {selectedScorerMult}x)
               </button>
             )}
           </div>
 
-          {groupScorerOptions.length === 0 ? (
+          {yukleniyor ? (
+            <div className="flex flex-wrap gap-2" aria-hidden="true">
+              <Iskelet className="h-10 w-32" radius={12} />
+              <Iskelet className="h-10 w-40" radius={12} />
+              <Iskelet className="h-10 w-28" radius={12} />
+              <Iskelet className="h-10 w-36" radius={12} />
+            </div>
+          ) : groupScorerOptions.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)] p-3 text-xs text-[var(--text-secondary)]">
               Bu yaş grubunda kayıtlı oyuncu bulunamadı.
             </div>
           ) : (
-            <div className="flex flex-wrap gap-2">
+            <div
+              className="flex flex-wrap gap-2"
+              role="group"
+              aria-labelledby="tahmin-golcu-baslik"
+            >
               {groupScorerOptions.map((pl) => {
                 const selected = firstScorer === pl.full_name;
                 return (
                   <motion.button
-                    whileTap={{ scale: 0.96 }}
+                    whileTap={azaltilmis ? undefined : { scale: 0.96 }}
                     key={pl.id}
                     type="button"
                     disabled={lockedByTime || !selectedMatch}
                     onClick={() =>
                       setFirstScorer(selected ? "" : pl.full_name)
                     }
-                    className={`inline-flex items-center gap-2 min-h-[38px] px-3 py-2 rounded-xl border text-xs font-extrabold transition cursor-pointer disabled:opacity-50 max-w-full ${
+                    className={`inline-flex items-center gap-2 min-h-[40px] px-3 py-2 rounded-xl border text-xs font-extrabold transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed max-w-full ${
                       selected
                         ? "bg-[var(--brand-red)] border-[var(--brand-red)] text-white shadow-xs"
                         : "bg-[var(--bg-subtle)] border-[var(--border-strong)] text-[var(--text-primary)] hover:border-[var(--brand-navy)]"
@@ -882,9 +927,9 @@ export function MatchPredictionCard({
             <AnimatePresence initial={false}>
               {showExtraSearch && (
                 <motion.div
-                  initial={{ opacity: 0, y: -6 }}
+                  initial={azaltilmis ? false : { opacity: 0, y: -6 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
+                  exit={azaltilmis ? undefined : { opacity: 0, y: -6 }}
                   transition={{ duration: 0.2, ease: EASE.yumusak }}
                   className="mt-2 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-3 space-y-2"
                 >
@@ -915,7 +960,7 @@ export function MatchPredictionCard({
                           <button
                             type="button"
                             onClick={() => handlePickExtraScorer(op)}
-                            className="k-buton k-buton--kirmizi min-h-[32px] !py-1 !px-2.5 !text-[11px] shrink-0"
+                            className="k-buton k-buton--kirmizi min-h-[36px] !py-1 !px-2.5 !text-[11px] shrink-0"
                           >
                             + Seç
                           </button>
@@ -938,9 +983,11 @@ export function MatchPredictionCard({
         <AnimatePresence>
           {feedback && (
             <motion.div
-              initial={{ opacity: 0, y: -6 }}
+              role="status"
+              aria-live="polite"
+              initial={azaltilmis ? false : { opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
+              exit={azaltilmis ? undefined : { opacity: 0 }}
               transition={{ duration: 0.22, ease: EASE.yumusak }}
               className={`p-3.5 rounded-2xl text-xs font-extrabold ${
                 feedback.ok
@@ -966,7 +1013,7 @@ export function MatchPredictionCard({
           </div>
         ) : (
           <motion.button
-            whileTap={{ scale: 0.98 }}
+            whileTap={azaltilmis ? undefined : { scale: 0.98 }}
             type="button"
             disabled={saving || !selectedMatch}
             onClick={() => {
@@ -1006,15 +1053,21 @@ export function MatchPredictionCard({
             </button>
           </div>
         ) : null}
-        {predictions.filter(
+        {yukleniyor ? (
+          <div className="space-y-2" aria-hidden="true">
+            <Iskelet className="h-[70px]" radius={16} />
+            <Iskelet className="h-[70px]" radius={16} />
+          </div>
+        ) : predictions.filter(
           (p) =>
             !isPlayerAuthenticated ||
             effectivePlayerId === "guest" ||
             p.player_id === effectivePlayerId
         ).length === 0 ? (
-          <p className="text-xs text-[var(--text-secondary)]">
-            Henüz kayıtlı tahmin bulunmuyor.
-          </p>
+          <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)] p-3.5 text-xs text-[var(--text-secondary)]">
+            Henüz kayıtlı tahmin bulunmuyor. Bu haftanın maçını yukarıdan
+            seçip skor ve golcü tahminini yap.
+          </div>
         ) : (
           <div className="space-y-2">
             {predictions
@@ -1055,7 +1108,7 @@ export function MatchPredictionCard({
                       type="button"
                       disabled={!canClaim || claimingId === pred.id}
                       onClick={() => void handleClaimReward(pred)}
-                      className={`min-h-[36px] px-3.5 py-2 rounded-xl font-extrabold text-xs transition shrink-0 ${
+                      className={`min-h-[40px] px-3.5 py-2 rounded-xl font-extrabold text-xs transition shrink-0 ${
                         pred.reward_claimed
                           ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 cursor-default"
                           : canClaim

@@ -1,22 +1,35 @@
 import { Player } from "@/types/club";
-import { calcAgeFromBirthDate } from "@/lib/club-utils";
 
 export const MIN_SQUAD_PLAYERS = 16;
 export const MAX_SQUAD_PLAYERS = 21;
 
 export type NationalityStatus = "yerli" | "yabanci_izinli" | "yabanci_izinsiz";
 
+/**
+ * K2 (20.12): kamu sayfası /kadro-kur artık players temel tablosunu değil
+ * PII'siz players_halka view'ını okuyor; view tam doğum tarihi yerine
+ * türetilmiş dogum_yili veriyor (docs/K2-OKUMA-GOÇU.md §b-1 — TFF yaşı
+ * sezon çıpalı DOĞUM YILI kuralıdır, yıl yeterli). birth_date alanı bu
+ * tipten BİLEREK çıktı: panel roster'ları (MatchResultsTab/PlayersTab)
+ * birth_date'i §c-3 personel ucundan almaya devam ediyor.
+ */
 export type SquadPlayer = Pick<
   Player,
   | "id"
   | "player_code"
   | "full_name"
   | "age_group"
-  | "birth_date"
   | "position"
   | "jersey_number"
   | "photo_url"
 > & {
+  /** players_halka.dogum_yili — birth_date'in ilk 4 hanesi; null = bilgisiz. */
+  dogum_yili?: number | null;
+  /**
+   * View'da BİLEREK YOK (docs/K2-OKUMA-GOÇU.md §b-4): 0.5 NOTICE'ta varlığı
+   * doğrulanırsa view'a eklenir; o zamana kadar null/undefined gelir ve
+   * kural "0 maç" muamelesi görür (eski 42703 yedek dalının davranışı).
+   */
   own_category_matches_count?: number | null;
   nationality_status?: NationalityStatus | null;
   played_same_day_category?: string | null;
@@ -297,18 +310,32 @@ export function getForeignPlayerLimit(
   return null;
 }
 
+/**
+ * TFF uygunluk kontrolü — K2'den beri DOĞUM YILI (dogum_yili) üzerinden.
+ * Eski tarih kıyaslarının çoğu 1 Ocak sınırıydı (d >= "2013-01-01" ⇔
+ * dogum_yili >= 2013 → BİREBİR aynı sonuç). Tek istisna Ekim-1 kontenjan
+ * pencereleriydi (U15:2011, U13/U14:2012); yıl çeyrek ayırt edemediği için
+ * o pencereler doğum yılının tamamına gevşedi — insan onaylı kabül, bkz.
+ * docs/K2-OKUMA-GOÇU.md §b-1 (sezon çıpası 2026). Çeyrek-hassas doğrulama
+ * gerekirse /api/squad/validate ucu yazılır (ayrı iş).
+ */
 export function checkPlayerEligibility(
   player: SquadPlayer,
   categoryKey: string
 ): EligibilityResult {
   const normalized = normalizeCategoryKey(categoryKey);
-  const d = (player.birth_date || "").slice(0, 10);
+  const y =
+    typeof player.dogum_yili === "number" && Number.isFinite(player.dogum_yili)
+      ? player.dogum_yili
+      : null;
+  // own_category_matches_count view'da yok → pratikte hep 0 (bkz. SquadPlayer
+  // üstündeki not); "6+ maç" bloğu kolon view'a eklenirse yeniden anlam kazanır.
   const ownMatches = Number(player.own_category_matches_count ?? 0);
 
   if (normalized === "Çorum Süper Amatör Ligi-GENEL") {
     return { eligible: true, isQuota: false };
   }
-  if (!d) {
+  if (y === null) {
     return { eligible: false, isQuota: false, reason: "Doğum tarihi girilmemiş" };
   }
 
@@ -331,18 +358,18 @@ export function checkPlayerEligibility(
 
   switch (normalized) {
     case "Minikler": {
-      const age = calcAgeFromBirthDate(d);
-      const isTenOrUnder =
-        (age !== null && !isNaN(age) && age <= 10) ||
-        player.age_group === "Minikler";
+      // Tam yaş yerine sezon çıpası (2026): "10 ve altı" = 2016+ doğumlu.
+      // BİLİNÇLİ anlam değişimi (K2): yıl sonunda 10 yaşını sürmekte olan
+      // geç-2015 doğumluyu eski kod alıyordu; TFF kuralı doğum yılı kuralıdır.
+      const isTenOrUnder = y >= 2016 || player.age_group === "Minikler";
       return { eligible: isTenOrUnder, isQuota: false };
     }
 
     case "Çorum Süper Amatör Ligi-U19":
-      if (d >= "2008-01-01" && d <= "2011-12-31") {
+      if (y >= 2008 && y <= 2011) {
         return { eligible: true, isQuota: false };
       }
-      if (d >= "2007-01-01" && d <= "2007-12-31") {
+      if (y === 2007) {
         return {
           eligible: true,
           isQuota: true,
@@ -352,28 +379,30 @@ export function checkPlayerEligibility(
       return {
         eligible: false,
         isQuota: false,
-        reason: "U19 için 01.01.2008–31.12.2011 doğum aralığı (veya 2007 kontenjan) gerekir",
+        reason: "U19 için 2008–2011 doğum yılları (veya 2007 kontenjan) gerekir",
       };
 
     case "Çorum Süper Amatör Ligi-U17":
       return {
-        eligible: d >= "2010-01-01",
+        eligible: y >= 2010,
         isQuota: false,
-        reason: d >= "2010-01-01" ? undefined : "U17 için 01.01.2010 ve sonrası gerekir",
+        reason: y >= 2010 ? undefined : "U17 için 2010 doğum yılı ve sonrası gerekir",
       };
 
     case "Çorum Süper Amatör Ligi-U16":
       return {
-        eligible: d >= "2011-01-01",
+        eligible: y >= 2011,
         isQuota: false,
-        reason: d >= "2011-01-01" ? undefined : "U16 için 01.01.2011 ve sonrası gerekir",
+        reason: y >= 2011 ? undefined : "U16 için 2011 doğum yılı ve sonrası gerekir",
       };
 
     case "Çorum Süper Amatör Ligi-U15":
-      if (d >= "2012-01-01") {
+      if (y >= 2012) {
         return { eligible: true, isQuota: false };
       }
-      if (d >= "2011-10-01" && d <= "2011-12-31") {
+      // Eski pencere 01.10–31.12.2011'di; yıl çeyrek ayırt edemez → tüm
+      // 2011 doğumlular kontenjan sayılır (§b-1 onaylı gevşeme).
+      if (y === 2011) {
         if (ownMatches >= 6) {
           return {
             eligible: false,
@@ -384,20 +413,21 @@ export function checkPlayerEligibility(
         return {
           eligible: true,
           isQuota: true,
-          reason: "01.10.2011–31.12.2011 Kontenjan (En fazla 2 oyuncu)",
+          reason: "2011 Doğum Yılı Kontenjanı (En fazla 2 oyuncu)",
         };
       }
       return {
         eligible: false,
         isQuota: false,
-        reason: "U15 için 01.01.2012 ve sonrası (veya 01.10.2011–31.12.2011 kontenjan) gerekir",
+        reason: "U15 için 2012 ve sonrası doğum yılı (veya 2011 kontenjanı) gerekir",
       };
 
     case "Çorum Süper Amatör Ligi-U14":
-      if (d >= "2013-01-01") {
+      if (y >= 2013) {
         return { eligible: true, isQuota: false };
       }
-      if (d >= "2012-10-01" && d <= "2012-12-31") {
+      // Eski pencere 01.10–31.12.2012 → yıl kuralında tüm 2012 (§b-1).
+      if (y === 2012) {
         if (ownMatches >= 6) {
           return {
             eligible: false,
@@ -408,27 +438,28 @@ export function checkPlayerEligibility(
         return {
           eligible: true,
           isQuota: true,
-          reason: "01.10.2012–31.12.2012 Kontenjan (En fazla 2 oyuncu)",
+          reason: "2012 Doğum Yılı Kontenjanı (En fazla 2 oyuncu)",
         };
       }
       return {
         eligible: false,
         isQuota: false,
-        reason: "U14 için 01.01.2013 ve sonrası (veya 01.10.2012–31.12.2012 kontenjan) gerekir",
+        reason: "U14 için 2013 ve sonrası doğum yılı (veya 2012 kontenjanı) gerekir",
       };
 
     case "Çorum Süper Amatör Ligi-U13":
-      if (d >= "2013-01-01") return { eligible: true, isQuota: false };
-      if (d >= "2012-10-01" && d <= "2012-12-31") {
-        return { eligible: true, isQuota: true, reason: "2012 Son Çeyrek Kontenjan" };
+      if (y >= 2013) return { eligible: true, isQuota: false };
+      // Eski "2012 son çeyrek" → yıl kuralında tüm 2012 (§b-1).
+      if (y === 2012) {
+        return { eligible: true, isQuota: true, reason: "2012 Doğum Yılı Kontenjanı" };
       }
       return { eligible: false, isQuota: false };
 
     case "U12":
-      return { eligible: d >= "2014-01-01", isQuota: false };
+      return { eligible: y >= 2014, isQuota: false };
 
     case "U11":
-      return { eligible: d >= "2015-01-01", isQuota: false };
+      return { eligible: y >= 2015, isQuota: false };
 
     default:
       return { eligible: true, isQuota: false };

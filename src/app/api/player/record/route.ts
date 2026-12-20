@@ -35,7 +35,7 @@ export async function POST(req: Request) {
   const govde = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   const islem = metinTemizle(govde?.islem, 24).toLowerCase();
   if (!islem) {
-    return reddet(400, "'islem' zorunlu (yoklama | takim-yoklama | tahmin | odul-talep | hos-geldin | kart | profil | pin).");
+    return reddet(400, "'islem' zorunlu (yoklama | takim-yoklama | tahmin | odul-talep | hos-geldin | kart | profil | pin | kendi-kolonlar | kendi-yoklama | aktif-oturum).");
   }
 
   // "takim-yoklama"yı hem antrenör paneli (mobil StaffQrScreen) hem sporcu
@@ -569,6 +569,168 @@ export async function POST(req: Request) {
       return reddet(son.kod === "wrong_pin" ? 401 : 400, son.error || "PIN güncellenemedi.", son.kod);
     }
     return NextResponse.json({ ok: true });
+  }
+
+  // -----------------------------------------------------------------
+  // K2 §c-5 — KENDİ PII KOLONLARI (salt okuma): sporcu sayfaları artık anon
+  // view'dan (players_halka) okuyor; view bilinçli olarak PII taşımıyor
+  // (20261220180000_k2_gorunum_hazirlik.sql: license_no / parent_phone YOK)
+  // ve FAZ 2'de players temel tablosunun anon SELECT'i tamamen kapanacak.
+  // Sporcu kendi lisans numarasını profil sekmesinde göstermek zorunda
+  // olduğundan okuma burada, service_role istemcisiyle (dosyanın başındaki
+  // createServerSupabaseClient() servistir) yapılır. GÜVENLİK: hedef id
+  // GÖVDEDEN ALINMAZ — daima sporcuyuDogrula'ın imzalı token'dan çözdüğü
+  // sporcuKimligi'dir; istemci başkasının PII'sini isteyemez.
+  if (islem === "kendi-kolonlar") {
+    if (!sporcuKimligi) {
+      return reddet(403, "Kendi bilgileriniz için sporcu oturumu gerekir.", "player_only");
+    }
+    const kolonLimit = sinirla(`kendi-kolonlar:${sporcuKimligi}`, 30, 10 * 60 * 1000);
+    if (!kolonLimit.izinli) {
+      return sinirYaniti(kolonLimit, "Çok fazla bilgi isteği. Lütfen biraz bekleyin.");
+    }
+
+    const { data: kolonlar, error: kolonHata } = await supabase
+      .from("players")
+      .select("license_no, parent_phone")
+      .eq("id", sporcuKimligi)
+      .maybeSingle();
+
+    if (kolonHata) {
+      const sqlstate = (kolonHata as { code?: string }).code || "bilinmeyen";
+      console.error("player/record: kendi-kolonlar okunamadı", {
+        sqlstate,
+        mesaj: (kolonHata as { message?: string }).message?.slice(0, 200),
+      });
+      return reddet(502, "Bilgileriniz okunamadı. Lütfen tekrar deneyin.", `read_failed:${sqlstate}`);
+    }
+    if (!kolonlar) {
+      return reddet(404, "Sporcu kaydı bulunamadı; yönetimle görüşün.", "player_missing");
+    }
+
+    const k = kolonlar as { license_no?: string | null; parent_phone?: string | null };
+    return NextResponse.json({
+      ok: true,
+      license_no: typeof k.license_no === "string" ? k.license_no : null,
+      parent_phone: typeof k.parent_phone === "string" ? k.parent_phone : null,
+    });
+  }
+
+  // -----------------------------------------------------------------
+  // K2 §c-5 — KENDİ YOKLAMA GEÇMİŞİ (salt okuma): sporcu panelinin QR sekmesi
+  // eskiden prayer_sessions + prayer_attendance'ı publishable anahtarla ANON
+  // okuyordu ((panel)/sporcu/page.tsx eski :220-229). FAZ 2'de bu iki tablonun
+  // anon SELECT'i kapanıyor; satırların kendisi ("kim hangi oturumda") hassas
+  // sayıldığı için PII'siz view YOK — okuma burada service_role istemcisiyle
+  // yapılır. KİMLİK GÖVDEDEN ALINMAZ: katılım filtresi daima sporcuyuDogrula'ın
+  // imzalı token'ından çözülen sporcuKimligi'dir. TEMSİLCİLİK SUNUCUDA
+  // DOĞRULANIR: players satırındaki is_representative TRUE ise takım
+  // arkadaşlarının katılımları da döner (eski istemci davranışının koruması —
+  // saha görevlisi "Gelen: X kişi" sayacı); istemcinin beyanı asla okunmaz.
+  // TÜKETİLEN KOLONLAR (page.tsx + PlayerQrTab.tsx dökümü): oturumlar
+  // id/title/qr_token(QR görseli)/session_date/is_active/created_at(sıralama);
+  // katılımlar id/session_id/player_id/checked_in_at — select("*") DEĞİL.
+  // SINIRLAR: eski istemci 50 oturum + filtresiz/sınırsız katılım alıyordu;
+  // burada cömert ama SONLU tavanlar: 60 oturum, kendi geçmişi 1000 satır,
+  // temsilci 5000 satır. Sıra korunur: oturumlar created_at desc.
+  if (islem === "kendi-yoklama") {
+    if (!sporcuKimligi) {
+      return reddet(403, "Yoklama geçmişiniz için sporcu oturumu gerekir.", "player_only");
+    }
+    const yoklamaLimit = sinirla(`kendi-yoklama:${sporcuKimligi}`, 60, 10 * 60 * 1000);
+    if (!yoklamaLimit.izinli) {
+      return sinirYaniti(yoklamaLimit, "Çok fazla yoklama tazeleme isteği. Lütfen biraz bekleyin.");
+    }
+
+    // K2: temsilcilik sunucudan sorulur (players service_role okuması §g).
+    const { data: temsilSatiri } = await supabase
+      .from("players")
+      .select("id, is_representative")
+      .eq("id", sporcuKimligi)
+      .maybeSingle();
+    const temsilci = Boolean(
+      (temsilSatiri as { is_representative?: boolean | null } | null)?.is_representative
+    );
+
+    const { data: oturumVerisi, error: oturumHata } = await supabase
+      .from("prayer_sessions")
+      .select("id, title, qr_token, session_date, is_active, created_at")
+      .order("created_at", { ascending: false })
+      .limit(60);
+    if (oturumHata) {
+      const sqlstate = (oturumHata as { code?: string }).code || "bilinmeyen";
+      console.error("player/record: kendi-yoklama oturum okuması başarısız", {
+        sqlstate,
+        mesaj: (oturumHata as { message?: string }).message?.slice(0, 200),
+      });
+      return reddet(502, "Yoklama oturumları okunamadı. Lütfen tekrar deneyin.", `read_failed:${sqlstate}`);
+    }
+
+    const katilimSorgusu = temsilci
+      ? supabase
+          .from("prayer_attendance")
+          .select("id, session_id, player_id, checked_in_at")
+          .limit(5000)
+      : supabase
+          .from("prayer_attendance")
+          .select("id, session_id, player_id, checked_in_at")
+          .eq("player_id", sporcuKimligi)
+          .limit(1000);
+    const { data: katilimVerisi, error: katilimHata } = await katilimSorgusu;
+    if (katilimHata) {
+      const sqlstate = (katilimHata as { code?: string }).code || "bilinmeyen";
+      console.error("player/record: kendi-yoklama katılım okuması başarısız", {
+        sqlstate,
+        mesaj: (katilimHata as { message?: string }).message?.slice(0, 200),
+      });
+      return reddet(502, "Yoklama kayıtları okunamadı. Lütfen tekrar deneyin.", `read_failed:${sqlstate}`);
+    }
+
+    return NextResponse.json({
+      ok: true,
+      sessions: oturumVerisi ?? [],
+      attendances: katilimVerisi ?? [],
+      temsilci,
+    });
+  }
+
+  // -----------------------------------------------------------------
+  // K2 §c-5 — QR TOKEN → AKTİF OTURUM (salt okuma): PlayerQrTab'ın yoklama
+  // taraması eskiden prayer_sessions'ı anon okuyordu (PlayerQrTab.tsx
+  // :124-129 `.eq(qr_token).eq(is_active,true)`). Aynı sorgu, aynı anlam:
+  // YALNIZ aktif oturum bulunur; bulunamazsa 404 (istemci "aktif değil veya
+  // bulunamadı" mesajını korur). qr_token'ın SEMANTİĞİ DEĞİŞMEZ — mobil QR
+  // check-in'i aynı token'ı tüketir; burada yalnız okunur, üretilmez/silinmez.
+  // Çağrı sıklığı eski hâlle birebir: her tarama/manuel onayda BİR istek.
+  if (islem === "aktif-oturum") {
+    if (!sporcuKimligi) {
+      return reddet(403, "QR sorgusu için sporcu oturumu gerekir.", "player_only");
+    }
+    const aktifLimit = sinirla(`aktif-oturum:${sporcuKimligi}`, 30, 10 * 60 * 1000);
+    if (!aktifLimit.izinli) {
+      return sinirYaniti(aktifLimit, "Çok fazla QR sorgusu. Lütfen biraz bekleyin.");
+    }
+    const qrToken = metinTemizle(govde?.qrToken, 64); // "IKB-QR-…" formatı; 64 cömert tavan
+    if (!qrToken) return reddet(400, "Geçerli bir 'qrToken' gönderin.");
+
+    const { data: aktifOturum, error: aktifHata } = await supabase
+      .from("prayer_sessions")
+      .select("id, title, qr_token, session_date, is_active")
+      .eq("qr_token", qrToken)
+      .eq("is_active", true)
+      .maybeSingle();
+    if (aktifHata) {
+      const sqlstate = (aktifHata as { code?: string }).code || "bilinmeyen";
+      console.error("player/record: aktif-oturum okuması başarısız", {
+        sqlstate,
+        mesaj: (aktifHata as { message?: string }).message?.slice(0, 200),
+      });
+      return reddet(502, "QR sorgulanamadı. Lütfen tekrar deneyin.", `read_failed:${sqlstate}`);
+    }
+    if (!aktifOturum) {
+      return reddet(404, "Bu QR oturumu aktif değil veya bulunamadı.", "session_not_found");
+    }
+    return NextResponse.json({ ok: true, session: aktifOturum });
   }
 
   return reddet(400, `Bilinmeyen işlem: ${islem}`);

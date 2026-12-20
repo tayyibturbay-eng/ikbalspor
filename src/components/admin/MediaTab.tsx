@@ -9,6 +9,45 @@ import { isEnvanterMediaRow } from "@/lib/club-utils";
 
 const supabase = createClient();
 
+/**
+ * K1: club_messages yazmaları (paylaşım insert'i ve silme) artık
+ * /api/admin/record personel ucundan geçer (AttendanceReport.tsx kanonik
+ * desen). Storage upload'ları bilinçli olarak yerinde kaldı — uç yalnız
+ * tablo yazmalarını kapsar.
+ */
+async function personelBasliklari(): Promise<Record<string, string>> {
+  const basliklar: Record<string, string> = { "Content-Type": "application/json" };
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (token) basliklar.Authorization = `Bearer ${token}`;
+  return basliklar;
+}
+
+async function adminYaz(params: {
+  table: string;
+  islem: "insert" | "delete";
+  veri?: Record<string, unknown>;
+  filtre?: Record<string, unknown>;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch("/api/admin/record", {
+      method: "POST",
+      headers: await personelBasliklari(),
+      body: JSON.stringify(params),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `İşlem tamamlanamadı (HTTP ${res.status}).` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Sunucuya ulaşılamadı. Bağlantınızı kontrol edin." };
+  }
+}
+
 export type MediaCategory = "Antrenman" | "Maç Günü";
 export type MediaFilterCategory = "Tümü" | MediaCategory;
 
@@ -218,25 +257,37 @@ export function MediaTab({
 
       const createdAtIso = `${effectiveDate}T12:00:00.000Z`;
 
-      const { error } = await supabase.from("club_messages").insert({
-        body: combinedBody,
-        message_text: combinedBody,
-        age_group: `Medya • ${selectedCategory}`,
-        sender_name: author,
-        image_url: cleanUrl,
-        created_at: createdAtIso,
-      });
-
-      if (error) {
-        const fallbackInsert = await supabase.from("club_messages").insert({
+      // K1: Insert uca taşındı (tüm kolonlar TABLO_KOLONLARI.club_messages
+      // beyaz listesinde). Eski "image_url kolonu yoksa onsuz tekrar dene"
+      // basamağı aynen korundu. Uç satır döndürmez; arşiv zaten loadMediaPosts
+      // ile en baştan okunuyor, dönen satır kullanılmıyordu.
+      const ilk = await adminYaz({
+        table: "club_messages",
+        islem: "insert",
+        veri: {
           body: combinedBody,
           message_text: combinedBody,
           age_group: `Medya • ${selectedCategory}`,
           sender_name: author,
+          image_url: cleanUrl,
           created_at: createdAtIso,
+        },
+      });
+
+      if (!ilk.ok) {
+        const yedek = await adminYaz({
+          table: "club_messages",
+          islem: "insert",
+          veri: {
+            body: combinedBody,
+            message_text: combinedBody,
+            age_group: `Medya • ${selectedCategory}`,
+            sender_name: author,
+            created_at: createdAtIso,
+          },
         });
-        if (fallbackInsert.error) {
-          onFeedback("Medya paylaşılamadı: " + fallbackInsert.error.message);
+        if (!yedek.ok) {
+          onFeedback("Medya paylaşılamadı: " + yedek.error);
           return;
         }
       }
@@ -261,13 +312,16 @@ export function MediaTab({
   async function handleDeletePost(postId: string) {
     const snapshot = mediaPosts;
     setMediaPosts((prev) => prev.filter((p) => p.id !== postId));
-    const { error } = await supabase
-      .from("club_messages")
-      .delete()
-      .eq("id", postId);
-    if (error) {
+    // K1: Tek id'li silme — uçta `delete` + filtre.id karşılığı (tek satır,
+    // sil-toplu gerekmez). Optimistik kaldırma ve snapshot'a dönüş korundu.
+    const sil = await adminYaz({
+      table: "club_messages",
+      islem: "delete",
+      filtre: { id: postId },
+    });
+    if (!sil.ok) {
       setMediaPosts(snapshot);
-      onFeedback("İçerik silinemedi: " + error.message);
+      onFeedback("İçerik silinemedi: " + sil.error);
       return;
     }
     onFeedback("Medya içeriği silindi.");

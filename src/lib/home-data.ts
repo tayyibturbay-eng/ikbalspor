@@ -189,7 +189,9 @@ export async function loadHomeSummary(
       )
       .order("created_at", { ascending: false })
       .limit(30),
-    supabase.from("players").select("id", { count: "exact", head: true }),
+    // K2 okuma göçü: players temel tablosu anon SELECT'ini kaybediyor;
+    // sayaç PII'siz players_halka view'ından sayılır (count aynı sonuç).
+    supabase.from("players_halka").select("id", { count: "exact", head: true }),
   ]);
 
   let tasks: HomeTaskRow[] = [];

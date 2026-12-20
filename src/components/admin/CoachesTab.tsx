@@ -1,28 +1,171 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
+import { subscribeClubTables } from "@/lib/realtime-club";
 import { AGE_GROUPS, Coach } from "@/types/club";
 import { useOnay } from "@/components/ui/OnayDialog";
 import { SPRING } from "@/lib/motion";
 
 const supabase = createClient();
 
+/**
+ * K1 (SIRA 3, 20.12): tarayıcıdan doğrudan PostgREST yazmaları kapandı —
+ * insert/update/delete artık /api/admin/record üzerinden (personel yetkisi
+ * sunucuda doğrulanır; anon anahtar herkese açıktır).
+ *
+ * K2 §c (20.12): okumalar da uçtan — coaches SELECT'i anon/authenticated'dan
+ * alınıyor (20261220180000_k2_select_daraltma.sql); sekmenin listesi VE yeni
+ * eklenen satırın id geri-okuması artık yalnız GET /api/admin/coaches'tan
+ * besleniyor (aşağıda). Yazımlar değişmedi.
+ */
+async function personelBasliklari(): Promise<Record<string, string>> {
+  const basliklar: Record<string, string> = { "Content-Type": "application/json" };
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (token) basliklar.Authorization = `Bearer ${token}`;
+  return basliklar;
+}
+
+async function adminYaz(params: {
+  table: string;
+  islem: "insert" | "update" | "delete" | "sil-toplu" | "kapat-aktif" | "upsert";
+  veri?: Record<string, unknown>;
+  filtre?: Record<string, unknown>;
+}): Promise<{ ok: boolean; error?: string; kod?: string }> {
+  try {
+    const res = await fetch("/api/admin/record", {
+      method: "POST",
+      headers: await personelBasliklari(),
+      body: JSON.stringify(params),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      error?: string;
+      kod?: string;
+    } | null;
+    if (!res.ok || !data?.ok) {
+      return {
+        ok: false,
+        error: data?.error || `İşlem tamamlanamadı (HTTP ${res.status}).`,
+        kod: data?.kod,
+      };
+    }
+    return { ok: true, kod: data?.kod };
+  } catch {
+    return { ok: false, error: "Sunucuya ulaşılamadı. Bağlantınızı kontrol edin." };
+  }
+}
+
 interface CoachesTabProps {
-  coaches: Coach[];
+  /**
+   * K2 §c: artık YALNIZ ilk boyama (hydration) için — doğruluk kaynağı uç
+   * (GET /api/admin/coaches). Ebeveyn kendi koç okumasını göçtüğünde bu prop
+   * tamamen kaldırılabilir; opsiyonel olduğu için o güne dek tsc'yi kırmez.
+   */
+  coaches?: Coach[];
   onFeedback: (msg: string) => void;
   onLogActivity: (action: string, details: string) => Promise<void>;
-  onRefreshCoaches: () => Promise<void>;
+  /**
+   * Ebeveynin kendi koç state'ini tazeleme tetikleyicisi (Antrenörler sekme
+   * sayacı + TrainingsTab koç seçicisi). Sekmenin kendi listesi artık uçtan
+   * yenilenir; bu çağrı yalnız ebeveyn state'i için kalmaya devam eder.
+   */
+  onRefreshCoaches?: () => Promise<void>;
 }
 
 export function CoachesTab({
-  coaches,
+  coaches: propCoaches,
   onFeedback,
   onLogActivity,
   onRefreshCoaches,
 }: CoachesTabProps) {
   const { onay } = useOnay();
+
+  // K2 §c — LİSTE KAYNAĞI: coaches SELECT'i anon'dan kapanınca (FAZ2) liste
+  // yalnız GET /api/admin/coaches'tan gelir. ynlSira: hızlı ardışık
+  // yenilemelerde bayaz yanıtın listeyi ezmesini engeller.
+  const [coaches, setCoaches] = useState<Coach[]>(propCoaches ?? []);
+  const ynlSira = useRef(0);
+
+  const yenileKocler = useCallback(async (): Promise<void> => {
+    const sira = ++ynlSira.current;
+    try {
+      const res = await fetch("/api/admin/coaches", {
+        headers: await personelBasliklari(),
+        cache: "no-store",
+      });
+      const veri = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        veriler?: Coach[];
+        dusurulenKolonlar?: string[];
+      } | null;
+      if (sira !== ynlSira.current) return; // bayaz yanıtı yut
+      if (res.ok && veri?.ok && Array.isArray(veri.veriler)) {
+        setCoaches(veri.veriler);
+      } else {
+        // Eski ebeveyn-okumasının sessiz hatasıyla aynı davranış: liste
+        // olduğu gibi kalır, kullanıcı toast'la boğulmaz.
+        console.warn("K2: /api/admin/coaches okunamadı", res.status);
+      }
+    } catch (e) {
+      console.warn("K2: /api/admin/coaches ağ hatası", e);
+    }
+  }, []);
+
+  useEffect(() => {
+    void yenileKocler();
+  }, [yenileKocler]);
+
+  useEffect(() => {
+    // K2 quiet-post-FAZ2: SELECT kapanınca postgres_changes bu tabloda SESİZ
+    // kalır (abone rolü RLS'e takılır; kanal SUBSCRIBED görünmeye devam eder —
+    // bkz. realtime-club.ts K2 NOTU). Abonelik BİLİNÇLİ bırakıldı: revoke
+    // öncesi canlılık sağlar, sonrası zararsız. Handler saf "değişti → uçtan
+    // yeniden çek"tir (tek satır merge YOK; payload artık uç kolon sözleşmesi
+    // dışında olabilir). Kalıcı çözüm: pg_notify → broadcast, FAZ2.md §2.7.
+    const tetik = () => void yenileKocler();
+    return subscribeClubTables({
+      supabase,
+      tables: ["coaches"],
+      channelName: "panel-antrenor-sekmesi",
+      onEvents: tetik,
+      onReload: tetik,
+    });
+  }, [yenileKocler]);
+
+  /** K2: sekme listesi uçtan yenilenir; ebeveyn state'i için eski callback de çağrılır. */
+  async function sonraYenile(): Promise<void> {
+    await yenileKocler();
+    await onRefreshCoaches?.();
+  }
+
+  /**
+   * K2 §c: yeni eklenen antrenörün id'si — eskiden anon `coaches select(id)
+   * eq(coach_code)` idi; SELECT kapanınca uç okumasına taşındı (uç satırları
+   * id + coach_code taşır; coach_code giriş kodu olduğu için benzersizdir).
+   */
+  async function antrenorIdBul(kod: string): Promise<string | null> {
+    try {
+      const res = await fetch("/api/admin/coaches", {
+        headers: await personelBasliklari(),
+        cache: "no-store",
+      });
+      const veri = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        veriler?: { id?: unknown; coach_code?: unknown }[];
+      } | null;
+      if (!res.ok || !veri?.ok || !Array.isArray(veri.veriler)) return null;
+      const satir = veri.veriler.find(
+        (v) => String(v.coach_code ?? "").toUpperCase() === kod.toUpperCase()
+      );
+      return satir?.id != null ? String(satir.id) : null;
+    } catch {
+      return null;
+    }
+  }
+
   const [newCoach, setNewCoach] = useState({
     full_name: "",
     coach_code: "",
@@ -108,6 +251,53 @@ export function CoachesTab({
     }
   }
 
+  /**
+   * YÖNETİCİ ROLÜ YAZIMI (K1 SIRA 3 kapanışı): coaches.is_admin rol kasası
+   * kolonudur — /api/admin/record'un KANIT_KOLONLAR reddinde durur ve doğrudan
+   * PostgREST yazımı da revoke'larla kapanır. Yazım yalnız YÖNETİCİ'nin
+   * geçebildiği /api/admin/coach-role ucundan (coach-pin ile aynı kapı).
+   */
+  async function antrenorRolYaz(
+    coachId: string,
+    yeniRol: boolean
+  ): Promise<{ ok: boolean; error?: string; kod?: string }> {
+    try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      const { data: sess } = await supabase.auth.getSession();
+      const token = sess.session?.access_token;
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch("/api/admin/coach-role", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ coach_id: coachId, is_admin: yeniRol }),
+      });
+      const sonuc = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+        kod?: string;
+      } | null;
+      if (res.status === 401) {
+        return {
+          ok: false,
+          error: "Oturumunuz düşmüş — panele yeniden giriş yapın.",
+        };
+      }
+      if (!res.ok || !sonuc?.ok) {
+        return {
+          ok: false,
+          error:
+            sonuc?.error || `sunucuya ulaşılamadı (HTTP ${res.status}).`,
+          kod: sonuc?.kod,
+        };
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "ağ hatası" };
+    }
+  }
+
   async function saveCoachEdit(c: Coach) {
     if (savingEdit) return;
     if (!editForm.full_name.trim()) {
@@ -124,24 +314,48 @@ export function CoachesTab({
         // şifre değişimi aşağıdaki uçla (bcrypt hash kasa RPC'sinde) yapılır.
         phone: editForm.phone.trim() || null,
         is_active: editForm.is_active,
-        is_admin: editForm.is_admin,
+        // is_admin burada YOK: rol kasası kolonu record ucu KANIT_KOLONLAR
+        // reddinde durur; yazımı aşağıdaki yalnız-yönetici
+        // /api/admin/coach-role ucundan yapılır.
       };
-      let { error } = await supabase
-        .from("coaches")
-        .update(govde)
-        .eq("id", c.id);
-      if (error && /is_admin/.test(error.message || "")) {
-        // migration 20261219180000 henüz koşmamış: rol kolonunu düşürüp
-        // dene (PlayersTab'daki welcome_bonus_claimed kalıbının koç hali).
-        delete govde.is_admin;
-        ({ error } = await supabase
-          .from("coaches")
-          .update(govde)
-          .eq("id", c.id));
-      }
-      if (error) {
-        onFeedback("Antrenör güncellenemedi: " + error.message);
+      // K1 → /api/admin/record: normal kolonlar personel yazma ucundan.
+      // Eski gövdedeki is_admin + "/is_admin/ düşünce kolonsuz tekrar dene"
+      // retry'ı artık gerekmiyor: gövde rol kolonu taşımıyor, kolon-yok hali
+      // yalnız aşağıdaki rol ucunda doğar (migration_pending dalı).
+      const kayit = await adminYaz({
+        table: "coaches",
+        islem: "update",
+        veri: govde,
+        filtre: { id: c.id },
+      });
+      if (!kayit.ok) {
+        onFeedback("Antrenör güncellenemedi: " + kayit.error);
         return;
+      }
+
+      // K1 (yarım-kaydetme takası — KASITLI): tek atomik update ikiye
+      // bölündü (normal kolonlar → record ucu, is_admin → coach-role ucu).
+      // Rol yazısı başarısız olursa normal kolonlar GERİ ALINMAZ: kayıt
+      // güncel, rol eski kalır ve kullanıcı hangi parçanın yarım kaldığını
+      // ayrı bir uyarı toast'ıyla görür. İstemci rollback'u (eski kolon
+      // değerlerini yeniden yazmak) eşzamanlı ikinci panel yazımıyla
+      // yarışıp sessiz veri bozumu üretebileceğinden bilinçli olarak
+      // yapılmıyor; düzeltme yolu kullanıcıya tekrar "Kaydet" dedirtmek.
+      const yuklenenRol = c.is_admin !== false; // kolon yoksa undefined → yönetici
+      let rolUyarisi: string | null = null;
+      if (editForm.is_admin !== yuklenenRol) {
+        const rol = await antrenorRolYaz(c.id, editForm.is_admin);
+        if (!rol.ok) {
+          rolUyarisi =
+            rol.kod === "migration_pending" ||
+            /is_admin|42703/.test(rol.error || "")
+              ? // Eski migration fallback'inin (kolon yok → rol yazılamaz)
+                // uçtan maskeli hali: teknik hata yerine açıklayıcı metin.
+                "yönetici rolü değiştirilemedi: sunucuda 'coaches.is_admin' kolonu henüz yok (migration 20261219180000 bekleniyor)."
+              : `yönetici rolü değiştirilemedi: ${
+                  rol.error || "bilinmeyen hata"
+                }`;
+        }
       }
 
       const yeniSifre = editForm.pin.trim();
@@ -163,9 +377,12 @@ export function CoachesTab({
           editForm.coach_code.trim().toUpperCase() || c.coach_code
         }) — ${editForm.is_active ? "aktif" : "pasif"}`
       );
+      if (rolUyarisi) {
+        onFeedback(`${editForm.full_name.trim()} güncellendi, ancak ${rolUyarisi}`);
+      }
       onFeedback(`${editForm.full_name.trim()} güncellendi.`);
       setEditingId(null);
-      await onRefreshCoaches();
+      await sonraYenile();
     } finally {
       setSavingEdit(false);
     }
@@ -173,12 +390,15 @@ export function CoachesTab({
 
   async function toggleCoachActive(c: Coach) {
     const next = c.is_active === false;
-    const { error } = await supabase
-      .from("coaches")
-      .update({ is_active: next })
-      .eq("id", c.id);
-    if (error) {
-      onFeedback("Durum değiştirilemedi: " + error.message);
+    // K1 → /api/admin/record: tek kolon update, hedef filtre.id'de.
+    const res = await adminYaz({
+      table: "coaches",
+      islem: "update",
+      veri: { is_active: next },
+      filtre: { id: c.id },
+    });
+    if (!res.ok) {
+      onFeedback("Durum değiştirilemedi: " + res.error);
       return;
     }
     onFeedback(
@@ -190,7 +410,7 @@ export function CoachesTab({
       "Antrenör Durum",
       `${c.full_name} ${next ? "aktifleştirildi" : "pasife alındı"}.`
     );
-    await onRefreshCoaches();
+    await sonraYenile();
   }
 
   const visibleCoaches = coaches.filter((c) => !deletedIds.includes(c.id));
@@ -219,24 +439,27 @@ export function CoachesTab({
       `${coach.full_name} grubu "${groups.join(", ")}" olarak güncellendi.`
     );
 
-    const { error } = await supabase
-      .from("coaches")
-      .update({ assigned_groups: groups })
-      .eq("id", coach.id);
-    if (error) {
+    // K1 → /api/admin/record: optimistik seçim ancak sunucu onayıyla kalır.
+    const res = await adminYaz({
+      table: "coaches",
+      islem: "update",
+      veri: { assigned_groups: groups },
+      filtre: { id: coach.id },
+    });
+    if (!res.ok) {
       setOptimisticGroups((prev) => {
         const copy = { ...prev };
         delete copy[coach.id];
         return copy;
       });
-      onFeedback("Grup güncellenemedi: " + error.message);
+      onFeedback("Grup güncellenemedi: " + res.error);
       return;
     }
     await onLogActivity(
       "Antrenör / Temsilci Grubu",
       `${coach.full_name} grubu "${groups.join(", ")}" yapıldı.`
     );
-    await onRefreshCoaches();
+    await sonraYenile();
   }
 
   async function addCoach(e: React.FormEvent) {
@@ -254,17 +477,46 @@ export function CoachesTab({
         100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000)
       );
 
-    const { error } = await supabase.from("coaches").insert({
-      full_name: newCoach.full_name.trim(),
-      coach_code: code,
-      pin: sifre,
-      phone: newCoach.phone.trim() || null,
-      assigned_groups: groupsToSave,
-      is_active: true,
+    // K1 → /api/admin/record: `pin` KANIT kolonudur, uçtan YAZILAMAZ (ve
+    // artık boştur: giriş doğrulaması coach_credentials.pin_hash'tan yapılır,
+    // coaches.pin yalnız eski panel gösterimi). Şifre aşağıda kasa ucuna
+    // (/api/admin/coach-pin → set_coach_pin_rpc) verilir — böylece yeni
+    // antrenör gerçekten giriş yapabilir olur.
+    const kayit = await adminYaz({
+      table: "coaches",
+      islem: "insert",
+      veri: {
+        full_name: newCoach.full_name.trim(),
+        coach_code: code,
+        phone: newCoach.phone.trim() || null,
+        assigned_groups: groupsToSave,
+        is_active: true,
+      },
     });
-    if (error) {
-      onFeedback("Antrenör eklenemedi: " + error.message);
+    if (!kayit.ok) {
+      onFeedback("Antrenör eklenemedi: " + (kayit.error || "bilinmeyen hata"));
       return;
+    }
+    // K1: uç insert satırı DÖNDÜRMEZ → iş anahtarı (coach_code, giriş kodu
+    // olduğu için benzersiz kullanılır) ile yeniden okunur ve şifre kasa
+    // ucundan atanır. K2 §c: bu anon yeniden okuma artık uçtan
+    // (antrenorIdBul → GET /api/admin/coaches).
+    const yeniKocId = await antrenorIdBul(code);
+    const sifreSonuc = yeniKocId
+      ? await antrenorSifreYaz(yeniKocId, sifre)
+      : { ok: false as const, error: "yeni kayıt yeniden okunamadı" };
+    if (!sifreSonuc.ok) {
+      onFeedback(
+        `${newCoach.full_name} eklendi, ancak şifresi atanamadı (${
+          sifreSonuc.error || "?"
+        }) — "Düzenle" ile şifre verin. Kod: ${code}, Kapsam: ${groupsToSave.join(", ")}.`
+      );
+    } else {
+      onFeedback(
+        `${newCoach.full_name} eklendi (Kod: ${code}, Şifre: ${sifre}, Kapsam: ${groupsToSave.join(
+          ", "
+        )}). Şifreyi antrenörle paylaşın.`
+      );
     }
     await onLogActivity(
       "Antrenör Ekleme",
@@ -282,7 +534,7 @@ export function CoachesTab({
       phone: "",
       assigned_groups: ["Tümü"],
     });
-    await onRefreshCoaches();
+    await sonraYenile();
   }
 
   async function deleteCoach(coach: Coach) {
@@ -297,15 +549,20 @@ export function CoachesTab({
     setDeletedIds((prev) => [...prev, coach.id]);
     onFeedback(`${coach.full_name} silindi.`);
 
-    const { error } = await supabase.from("coaches").delete().eq("id", coach.id);
-    if (error) {
+    // K1 → /api/admin/record: tek satır silme, hedef filtre.id.
+    const res = await adminYaz({
+      table: "coaches",
+      islem: "delete",
+      filtre: { id: coach.id },
+    });
+    if (!res.ok) {
       setDeletedIds((prev) => prev.filter((id) => id !== coach.id));
-      onFeedback("Silme hatası, geri alındı: " + error.message);
+      onFeedback("Silme hatası, geri alındı: " + (res.error || "bilinmeyen hata"));
       return;
     }
 
     await onLogActivity("Antrenör Silme", `${coach.full_name} silindi.`);
-    await onRefreshCoaches();
+    await sonraYenile();
     setDeletedIds((prev) => prev.filter((id) => id !== coach.id));
   }
 

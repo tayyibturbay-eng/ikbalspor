@@ -9,7 +9,7 @@ import {
   useTransform,
 } from "framer-motion";
 import { SayfaBasligi } from "@/components/ikbal/SayfaBasligi";
-import { createClient } from "@/lib/supabase/client";
+import { sbAsync } from "@/lib/supabase/lazy";
 import { subscribeClubTables, type ClubTableEvent } from "@/lib/realtime-club";
 import { Iskelet } from "@/components/ikbal/Motion";
 import { EASE, SPRING } from "@/lib/motion";
@@ -20,8 +20,6 @@ import {
   type ParsedMediaCard,
 } from "@/lib/media-utils";
 import SmartImage from "@/components/ui/SmartImage";
-
-const supabase = createClient();
 
 /**
  * MEDYA GÖRÜNÜMÜ. İlk galeri sunucudan gelir (page.tsx → unstable_cache).
@@ -62,6 +60,8 @@ export default function MediaView({
   // Tam çekim yalnız bağlantı kopunca ya da sunucu ilk yükleme yoksa.
   const loadMedia = useCallback(async () => {
     try {
+      // supabase chunk'ı yalnız gerçekten gerektiğinde iner (HomeView deseni).
+      const supabase = await sbAsync();
       const res = await supabase
         .from("club_messages")
         .select("id, body, message_text, age_group, image_url, created_at")
@@ -121,25 +121,50 @@ export default function MediaView({
     [loadMedia]
   );
 
+  // Sunucu initial'ı varsa abonelik (ve supabase chunk'ı) ilk boyadan/LCP
+  // yolundan Sonra başlar (HomeView deseni, timeout en geç 3 sn).
   useEffect(() => {
     let timer: number | undefined;
+    let beklemeId: number | undefined;
+    let iptal = false;
+    let unsubscribe: (() => void) | null = null;
+
+    const aboneOl = () => {
+      void sbAsync().then((supabase) => {
+        if (iptal) return;
+        unsubscribe = subscribeClubTables({
+          supabase,
+          tables: ["club_messages"],
+          channelName: "medya-page-live",
+          onEvents: applyMediaEvents,
+          onReload: () => {
+            void loadMedia();
+          },
+        });
+      });
+    };
+
     if (!initial) {
       timer = window.setTimeout(() => {
         void loadMedia();
       }, 0);
+      aboneOl();
+    } else if (typeof window.requestIdleCallback === "function") {
+      beklemeId = window.requestIdleCallback(aboneOl, { timeout: 3000 });
+    } else {
+      beklemeId = window.setTimeout(aboneOl, 1200);
     }
-    const unsubscribe = subscribeClubTables({
-      supabase,
-      tables: ["club_messages"],
-      channelName: "medya-page-live",
-      onEvents: applyMediaEvents,
-      onReload: () => {
-        void loadMedia();
-      },
-    });
     return () => {
+      iptal = true;
       if (timer) window.clearTimeout(timer);
-      unsubscribe();
+      if (beklemeId !== undefined) {
+        if (typeof window.cancelIdleCallback === "function") {
+          window.cancelIdleCallback(beklemeId);
+        } else {
+          window.clearTimeout(beklemeId);
+        }
+      }
+      unsubscribe?.();
     };
   }, [initial, loadMedia, applyMediaEvents]);
 
@@ -148,13 +173,26 @@ export default function MediaView({
     return items.filter((i) => i.category === selectedCategory);
   }, [items, selectedCategory]);
 
+  // Mobilde tek sütun (12.20): üç ray ekrana ALT ALT bindiğinde round-robin
+  // dağılım galeriyi kronolojik sıradan çıkarıyordu (0,3,6… → 1,4,7…).
+  // md+ davranış BİREBİR aynı: 3 ray, round-robin, parallax.
+  const [tekSutun, setTekSutun] = useState(true);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 768px)");
+    const guncelle = () => setTekSutun(!mq.matches);
+    guncelle();
+    mq.addEventListener("change", guncelle);
+    return () => mq.removeEventListener("change", guncelle);
+  }, []);
+
   const columns = useMemo(() => {
+    if (tekSutun) return [filteredItems];
     const cols: ParsedMediaCard[][] = [[], [], []];
     filteredItems.forEach((item, idx) => {
       cols[idx % 3].push(item);
     });
     return cols;
-  }, [filteredItems]);
+  }, [filteredItems, tekSutun]);
 
   return (
     <div className="min-h-screen text-[var(--text-primary)] overflow-x-clip pb-16 space-y-6">
@@ -175,10 +213,10 @@ export default function MediaView({
                 key={cat}
                 type="button"
                 onClick={() => setSelectedCategory(cat)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer transition ${
+                className={`inline-flex items-center min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer transition ${
                   selectedCategory === cat
-                    ? "bg-[var(--brand-navy)] text-white border-[var(--brand-navy)]"
-                    : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-subtle)]"
+                    ? "bg-[var(--brand-navy-fill)] text-white border-[var(--brand-navy-fill)]"
+                    : "bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {cat}
@@ -205,7 +243,7 @@ export default function MediaView({
               return (
                 <motion.div
                   key={colIndex}
-                  style={azaltilmis ? undefined : { y: colScrollY }}
+                  style={azaltilmis || tekSutun ? undefined : { y: colScrollY }}
                   className="flex flex-col gap-4 will-change-transform"
                 >
                   {colItems.map((item, idx) => (
@@ -272,7 +310,7 @@ export default function MediaView({
             >
               <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-[var(--border-subtle)]">
                 <div className="min-w-0">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-[var(--brand-red)]">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-[var(--brand-red-text)]">
                     {selectedMedia.category}
                     {selectedMedia.dateStr ? ` • ${selectedMedia.dateStr}` : ""}
                   </span>
@@ -283,7 +321,7 @@ export default function MediaView({
                 <button
                   type="button"
                   onClick={() => setSelectedMedia(null)}
-                  className="px-3 py-1 bg-[var(--brand-red)] text-white text-xs font-extrabold cursor-pointer shrink-0"
+                  className="px-3 py-1 rounded-xl bg-[var(--brand-red)] hover:bg-[var(--brand-red-hover)] active:scale-95 text-white text-xs font-extrabold cursor-pointer shrink-0 transition-[background-color,transform]"
                 >
                   Kapat ×
                 </button>

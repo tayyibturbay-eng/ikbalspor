@@ -9,6 +9,51 @@ import { PlayerPicker } from "@/components/admin/PlayerPicker";
 
 const supabase = createClient();
 
+/* ------------------------------------------------------------------ */
+/*  K1: yazma sunucu üzerinden (FAZ 2)                                 */
+/*                                                                     */
+/*  Tarayıcı anon anahtarla doğrudan PostgREST'e YAZMIYOR; tüm         */
+/*  INSERT/UPDATE/DELETE çağrıları /api/admin/record vekiline gidiyor  */
+/*  (AttendanceReport.tsx kalıbı: personel çerezi tarayıcıda otomatik  */
+/*  gider, Supabase Auth token'ı varsa Bearer eklenir). OKUMALAR       */
+/*  bilinçli olarak anon istemcide kaldı. Vekil insert'te satır        */
+/*  DÖNDÜRMEZ — satırı gereken yerler yazma sonrası yeniden okumayla   */
+/*  (bilinen id kümesiyle fark) bulur; bkz. K1 notları.                */
+/* ------------------------------------------------------------------ */
+async function personelBasliklari(): Promise<Record<string, string>> {
+  const basliklar: Record<string, string> = { "Content-Type": "application/json" };
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (token) basliklar.Authorization = `Bearer ${token}`;
+  return basliklar;
+}
+
+async function adminYaz(params: {
+  table: string;
+  islem: "insert" | "update" | "delete" | "sil-toplu";
+  veri?: Record<string, unknown>;
+  filtre?: Record<string, unknown>;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch("/api/admin/record", {
+      method: "POST",
+      headers: await personelBasliklari(),
+      credentials: "include",
+      body: JSON.stringify(params),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `İşlem tamamlanamadı (HTTP ${res.status}).` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Sunucuya ulaşılamadı. Bağlantınızı kontrol edin." };
+  }
+}
+
 interface JerseySetRow {
   id: string;
   set_name: string;
@@ -474,10 +519,13 @@ export function InventoryManager({
             : item
         )
       );
-      await supabase
-        .from("jersey_sets")
-        .update({ total_count: s.toplam, available_count: s.musait })
-        .eq("id", id);
+      // K1: yazma sunucu üzerinden (eski kod da sonucu yok sayıyordu).
+      await adminYaz({
+        table: "jersey_sets",
+        islem: "update",
+        veri: { total_count: s.toplam, available_count: s.musait },
+        filtre: { id },
+      });
     } else {
       setStockItems((prev) =>
         prev.map((item) =>
@@ -486,10 +534,13 @@ export function InventoryManager({
             : item
         )
       );
-      await supabase
-        .from("equipment_stock")
-        .update({ total_count: s.toplam, available_count: s.musait })
-        .eq("id", id);
+      // K1: yazma sunucu üzerinden (eski kod da sonucu yok sayıyordu).
+      await adminYaz({
+        table: "equipment_stock",
+        islem: "update",
+        veri: { total_count: s.toplam, available_count: s.musait },
+        filtre: { id },
+      });
     }
   }
 
@@ -577,12 +628,14 @@ export function InventoryManager({
         const rawJ = localStorage.getItem("ikbal_jersey_units_v1");
         if (rawJ) {
           setJerseyUnitsMap(JSON.parse(rawJ) as Record<string, UnitDetail[]>);
-          await supabase
-            .from("club_settings")
-            .upsert(
-              { key: "ikbal_jersey_units_v1", value: rawJ },
-              { onConflict: "key" }
-            );
+          // K1: yazma sunucu üzerinden. club_settings'in PK'sı `key`; vekil bu
+          // tabloda update dalında sunucu tarafında onConflict:key upsert yapar.
+          await adminYaz({
+            table: "club_settings",
+            islem: "update",
+            veri: { value: rawJ },
+            filtre: { key: "ikbal_jersey_units_v1" },
+          });
         }
       }
 
@@ -594,12 +647,13 @@ export function InventoryManager({
         const rawS = localStorage.getItem("ikbal_stock_units_v1");
         if (rawS) {
           setStockUnitsMap(JSON.parse(rawS) as Record<string, UnitDetail[]>);
-          await supabase
-            .from("club_settings")
-            .upsert(
-              { key: "ikbal_stock_units_v1", value: rawS },
-              { onConflict: "key" }
-            );
+          // K1: yazma sunucu üzerinden (club_settings anahtarlı upsert yolu).
+          await adminYaz({
+            table: "club_settings",
+            islem: "update",
+            veri: { value: rawS },
+            filtre: { key: "ikbal_stock_units_v1" },
+          });
         }
       }
     } catch {
@@ -643,12 +697,13 @@ export function InventoryManager({
     } catch {
       // yoksay
     }
-    void supabase
-      .from("club_settings")
-      .upsert(
-        { key: "ikbal_jersey_units_v1", value: serialized },
-        { onConflict: "key" }
-      );
+    // K1: yazma sunucu üzerinden; sonucun beklenmeyen (void) semantik korundu.
+    void adminYaz({
+      table: "club_settings",
+      islem: "update",
+      veri: { value: serialized },
+      filtre: { key: "ikbal_jersey_units_v1" },
+    });
   }
 
   function saveStockUnitsMap(next: Record<string, UnitDetail[]>) {
@@ -659,12 +714,13 @@ export function InventoryManager({
     } catch {
       // yoksay
     }
-    void supabase
-      .from("club_settings")
-      .upsert(
-        { key: "ikbal_stock_units_v1", value: serialized },
-        { onConflict: "key" }
-      );
+    // K1: yazma sunucu üzerinden; sonucun beklenmeyen (void) semantik korundu.
+    void adminYaz({
+      table: "club_settings",
+      islem: "update",
+      veri: { value: serialized },
+      filtre: { key: "ikbal_stock_units_v1" },
+    });
   }
 
   const activeJerseySet = useMemo(
@@ -728,27 +784,41 @@ export function InventoryManager({
   }) {
     if (!payload.player_id) return { error: null };
 
-    const res = await supabase.from("equipment_logs").insert(payload);
-    if (!res.error) return { error: null };
+    // K1: yazma sunucu üzerinden. Vekil PostgREST'in ham hata metnini geri
+    // taşımaz; kontrol kısıtı ihlali yanıt metninde SQL kodu "(23514)" olarak
+    // görünür — eski "equipment_logs_status_check" metin kontrolü bu koda
+    // taşındı. Aday durum listesi ve deneme sırası BİREBİR korunur.
+    const res = await adminYaz({
+      table: "equipment_logs",
+      islem: "insert",
+      veri: payload,
+    });
+    if (res.ok) return { error: null };
 
-    if (res.error.message.includes("equipment_logs_status_check")) {
+    const hataMetni = res.error || "";
+    if (hataMetni.includes("23514")) {
       const candidates = STATUS_FALLBACKS[payload.status] || [
         "Teslim Edildi",
         "İade Edildi",
         "Kayıp",
       ];
       for (const candidate of candidates) {
-        const retryStatus = await supabase
-          .from("equipment_logs")
-          .insert({ ...payload, status: candidate });
-        if (!retryStatus.error) return { error: null };
+        const retryStatus = await adminYaz({
+          table: "equipment_logs",
+          islem: "insert",
+          veri: { ...payload, status: candidate },
+        });
+        if (retryStatus.ok) return { error: null };
       }
     }
 
+    // Eski şemada condition_status/item_type kolonları yoksa (42703 ya da
+    // PGRST204 "schema cache") bu iki alan düşürülüp tekrar denenir — eski
+    // davranışın vekil taşımasındaki kod tabanlı karşılığı.
     const missingCol =
-      res.error.message.includes("condition_status") ||
-      res.error.message.includes("item_type") ||
-      res.error.message.includes("schema cache");
+      hataMetni.includes("42703") ||
+      hataMetni.includes("PGRST204") ||
+      hataMetni.includes("schema cache");
 
     if (missingCol) {
       const {
@@ -758,13 +828,17 @@ export function InventoryManager({
       } = payload;
       void _c;
       void _t;
-      const retry = await supabase
-        .from("equipment_logs")
-        .insert(fallbackPayload);
-      return { error: retry.error };
+      const retry = await adminYaz({
+        table: "equipment_logs",
+        islem: "insert",
+        veri: fallbackPayload,
+      });
+      return {
+        error: retry.ok ? null : retry.error || "Kayıt sunucuya yazılamadı.",
+      };
     }
 
-    return { error: res.error };
+    return { error: hataMetni || "Kayıt sunucuya yazılamadı." };
   }
 
   async function applyLostDeductionForJersey(
@@ -783,10 +857,13 @@ export function InventoryManager({
       )
     );
 
-    await supabase
-      .from("jersey_sets")
-      .update({ available_count: nextAvail })
-      .eq("id", setRow.id);
+    // K1: yazma sunucu üzerinden (eski kod da sonucu yok sayıyordu).
+    await adminYaz({
+      table: "jersey_sets",
+      islem: "update",
+      veri: { available_count: nextAvail },
+      filtre: { id: setRow.id },
+    });
 
     await insertEquipmentLogSafe({
       player_id: selectedPlayerId || players[0]?.id || "",
@@ -828,10 +905,13 @@ export function InventoryManager({
       )
     );
 
-    await supabase
-      .from("equipment_stock")
-      .update({ available_count: nextAvail })
-      .eq("id", stockRow.id);
+    // K1: yazma sunucu üzerinden (eski kod da sonucu yok sayıyordu).
+    await adminYaz({
+      table: "equipment_stock",
+      islem: "update",
+      veri: { available_count: nextAvail },
+      filtre: { id: stockRow.id },
+    });
 
     await insertEquipmentLogSafe({
       player_id: selectedPlayerId || players[0]?.id || "",
@@ -1068,14 +1148,16 @@ export function InventoryManager({
       return;
 
     setDeletingSetId(item.id);
-    const { error } = await supabase
-      .from("jersey_sets")
-      .delete()
-      .eq("id", item.id);
+    // K1: yazma sunucu üzerinden.
+    const silme = await adminYaz({
+      table: "jersey_sets",
+      islem: "delete",
+      filtre: { id: item.id },
+    });
     setDeletingSetId(null);
 
-    if (error) {
-      notify(false, "Forma takımı silinemedi: " + error.message);
+    if (!silme.ok) {
+      notify(false, "Forma takımı silinemedi: " + (silme.error || "bilinmeyen hata"));
       return;
     }
 
@@ -1106,14 +1188,16 @@ export function InventoryManager({
       return;
 
     setDeletingStockId(item.id);
-    const { error } = await supabase
-      .from("equipment_stock")
-      .delete()
-      .eq("id", item.id);
+    // K1: yazma sunucu üzerinden.
+    const silme = await adminYaz({
+      table: "equipment_stock",
+      islem: "delete",
+      filtre: { id: item.id },
+    });
     setDeletingStockId(null);
 
-    if (error) {
-      notify(false, "Malzeme takımı silinemedi: " + error.message);
+    if (!silme.ok) {
+      notify(false, "Malzeme takımı silinemedi: " + (silme.error || "bilinmeyen hata"));
       return;
     }
 
@@ -1141,16 +1225,25 @@ export function InventoryManager({
     total_count: number;
     available_count: number;
     photo_url: string;
-  }) {
-    const firstTry = await supabase
-      .from("jersey_sets")
-      .insert(baseRow)
-      .select("*")
-      .single();
+  }): Promise<{ id: string | null; error: string | null }> {
+    // K1: yazma sunucu üzerinden. Vekil insert'te satır DÖNDÜRMEZ; eski kod
+    // `.select("*").single()` ile dönen id'yi birim haritası için kullanıyordu.
+    // Yeni satır, yazmadan sonra tablo yeniden okunup EKRANDA BİLİNEN eski id
+    // kümesiyle fark alınarak bulunur (set_name eşleşmesi öncelikli; tablo
+    // küçük — panel zaten tamamını listeliyor).
+    const oncekiIdler = new Set(jerseySets.map((j) => j.id));
 
-    if (!firstTry.error) return firstTry;
+    const ilk = await adminYaz({
+      table: "jersey_sets",
+      islem: "insert",
+      veri: { ...baseRow },
+    });
+    // Eski semantik: ilk hata hangisiyse o döner; aday denemeleri yalnız
+    // kit_type kontrol kısıtı (jersey_sets_kit_type_check → SQL 23514)
+    // reddinde devreye girer ve hepsi patlarsa İLK hata raporlanır.
+    let sonuc = ilk;
 
-    if (firstTry.error.message.includes("jersey_sets_kit_type_check")) {
+    if (!ilk.ok && (ilk.error || "").includes("23514")) {
       const candidates = [
         "home",
         "away",
@@ -1160,16 +1253,33 @@ export function InventoryManager({
         "Deplasman",
       ];
       for (const candidate of candidates) {
-        const retry = await supabase
-          .from("jersey_sets")
-          .insert({ ...baseRow, kit_type: candidate })
-          .select("*")
-          .single();
-        if (!retry.error) return retry;
+        const retry = await adminYaz({
+          table: "jersey_sets",
+          islem: "insert",
+          veri: { ...baseRow, kit_type: candidate },
+        });
+        if (retry.ok) {
+          sonuc = retry;
+          break;
+        }
       }
     }
 
-    return firstTry;
+    if (!sonuc.ok) {
+      return { id: null, error: sonuc.error || "Forma takımı sunucuya yazılamadı." };
+    }
+
+    const { data: taze } = await supabase
+      .from("jersey_sets")
+      .select("id, set_name");
+    const yeniSatirlar = (
+      (taze as Array<{ id: string; set_name: string }> | null) || []
+    ).filter((x) => !oncekiIdler.has(x.id));
+    const yeniId =
+      (yeniSatirlar.find((x) => x.set_name === baseRow.set_name) ||
+        yeniSatirlar[0])?.id ?? null;
+
+    return { id: yeniId, error: null };
   }
 
   const filteredLogs = useMemo(() => {
@@ -1279,7 +1389,7 @@ export function InventoryManager({
     const title = jerseyName.trim() || `${kitType} Forma Seti (${qty} Adet)`;
 
     setCreatingJersey(true);
-    const { data, error } = await insertJerseySetSafe({
+    const ekleme = await insertJerseySetSafe({
       set_name: title,
       kit_type: kitType,
       size_label: jerseyDefaultSize,
@@ -1291,12 +1401,15 @@ export function InventoryManager({
     });
     setCreatingJersey(false);
 
-    if (error) {
-      notify(false, "Forma eklenemedi: " + error.message);
+    if (ekleme.error) {
+      notify(false, "Forma eklenemedi: " + ekleme.error);
       return;
     }
 
-    const createdId = (data as { id?: string } | null)?.id;
+    // K1: vekil insert satırı döndürmediği için id, yeniden okumayla
+    // bulundu (bkz. insertJerseySetSafe); id çözülemezse eski "id yok"
+    // dalındaki gibi birim haritası kurmadan devam edilir.
+    const createdId = ekleme.id;
     if (createdId) {
       const autoUnits = buildDefaultUnits(
         createdId,
@@ -1328,27 +1441,42 @@ export function InventoryManager({
     const effectiveSize =
       category === "Top" ? otherSize || "Standart" : otherSize;
 
+    // K1: yazma sunucu üzerinden. Vekil insert satırı döndürmediği için yeni
+    // satır, bilinen eski id kümesiyle fark alınarak yeniden okunur — forma
+    // tarafındaki insertJerseySetSafe kalıbıyla aynı (product_name eşleşmesi
+    // öncelikli).
+    const oncekiIdler = new Set(stockItems.map((x) => x.id));
     setCreatingOther(true);
-    const { data, error } = await supabase
-      .from("equipment_stock")
-      .insert({
+    const ekleme = await adminYaz({
+      table: "equipment_stock",
+      islem: "insert",
+      veri: {
         product_name: name,
         category,
         size_label: effectiveSize,
         total_count: qty,
         available_count: qty,
         photo_url: gecerliKapakUrl(otherPhotoUrl),
-      })
-      .select("*")
-      .single();
+      },
+    });
     setCreatingOther(false);
 
-    if (error) {
-      notify(false, "Malzeme eklenemedi: " + error.message);
+    if (!ekleme.ok) {
+      notify(false, "Malzeme eklenemedi: " + (ekleme.error || "bilinmeyen hata"));
       return;
     }
 
-    const createdRow = data as StockItemRow | null;
+    const { data: taze } = await supabase
+      .from("equipment_stock")
+      .select("*")
+      .order("product_name", { ascending: true });
+    const yeniSatirlar = ((taze as StockItemRow[] | null) || []).filter(
+      (x) => !oncekiIdler.has(x.id)
+    );
+    const createdRow =
+      yeniSatirlar.find((x) => x.product_name === name) ||
+      yeniSatirlar[0] ||
+      null;
     if (createdRow?.id) {
       setSelectedStockId(createdRow.id);
       const autoStockUnits = buildDefaultUnits(
@@ -1449,14 +1577,17 @@ export function InventoryManager({
 
       if (logErr) {
         setSubmitting(false);
-        notify(false, "Kayıt oluşturulamadı: " + logErr.message);
+        notify(false, "Kayıt oluşturulamadı: " + logErr);
         return;
       }
 
-      await supabase
-        .from("jersey_sets")
-        .update({ size_label: sizeLabel })
-        .eq("id", chosenSet.id);
+      // K1: yazma sunucu üzerinden (eski kod da sonucu yok sayıyordu).
+      await adminYaz({
+        table: "jersey_sets",
+        islem: "update",
+        veri: { size_label: sizeLabel },
+        filtre: { id: chosenSet.id },
+      });
 
       const matchedIdx = setUnits.findIndex((u) => u.number === effectiveNum);
       const unitStatus: UnitDetail["status"] =
@@ -1564,14 +1695,17 @@ export function InventoryManager({
 
     if (eqErr) {
       setSubmitting(false);
-      notify(false, "Ekipman kaydı eklenemedi: " + eqErr.message);
+      notify(false, "Ekipman kaydı eklenemedi: " + eqErr);
       return;
     }
 
-    await supabase
-      .from("equipment_stock")
-      .update({ size_label: sizeLabel })
-      .eq("id", chosenStock.id);
+    // K1: yazma sunucu üzerinden (eski kod da sonucu yok sayıyordu).
+    await adminYaz({
+      table: "equipment_stock",
+      islem: "update",
+      veri: { size_label: sizeLabel },
+      filtre: { id: chosenStock.id },
+    });
 
     if (effectiveStockNum !== null) {
       const matchedIdx = stockUnits.findIndex(
@@ -1618,13 +1752,15 @@ export function InventoryManager({
 
   async function handleDeleteSingleLog(id: string) {
     setDeletingId(id);
-    const { error } = await supabase
-      .from("equipment_logs")
-      .delete()
-      .eq("id", id);
+    // K1: yazma sunucu üzerinden.
+    const silme = await adminYaz({
+      table: "equipment_logs",
+      islem: "delete",
+      filtre: { id },
+    });
     setDeletingId(null);
-    if (error) {
-      notify(false, "Kayıt silinemedi: " + error.message);
+    if (!silme.ok) {
+      notify(false, "Kayıt silinemedi: " + (silme.error || "bilinmeyen hata"));
       return;
     }
     setLogs((prev) => prev.filter((item) => item.id !== id));
@@ -1636,13 +1772,24 @@ export function InventoryManager({
   async function handleDeleteLogsBatch(ids: string[], label: string) {
     if (ids.length === 0) return;
     setClearingHistory(true);
-    const { error } = await supabase
-      .from("equipment_logs")
-      .delete()
-      .in("id", ids);
+    // K1: toplu silme vekilin "sil-toplu" dalıyla yapılır (equipment_logs
+    // TOPLU_SILME_IZIN'de). Uç çağrı başına en fazla 500 id kabul eder
+    // (MAKS_TOPLU_ID); liste parçalara bölünür — geçmiş zaten son 200 kayıtla
+    // sınırlı olduğundan pratikte tek parça gider.
+    const PARCA_BOYU = 500;
+    let silmeHatasi: string | null = null;
+    for (let i = 0; i < ids.length && !silmeHatasi; i += PARCA_BOYU) {
+      const parca = ids.slice(i, i + PARCA_BOYU);
+      const silme = await adminYaz({
+        table: "equipment_logs",
+        islem: "sil-toplu",
+        filtre: { ids: parca },
+      });
+      if (!silme.ok) silmeHatasi = silme.error || "bilinmeyen hata";
+    }
     setClearingHistory(false);
-    if (error) {
-      notify(false, "Geçmiş temizlenemedi: " + error.message);
+    if (silmeHatasi) {
+      notify(false, "Geçmiş temizlenemedi: " + silmeHatasi);
       return;
     }
     setLogs((prev) => prev.filter((item) => !ids.includes(item.id)));

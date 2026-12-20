@@ -81,6 +81,13 @@ export default function KayitPage() {
       setConsentApproved(false);
       setGuardianApproved(false);
       setCommConsent(false);
+    } catch {
+      // Ağ hatası (offline/erişilemez uç): user'ı sessiz bırakma — Hızlı
+      // Ön Kayıt formundaki gibi görünür, şefkatli bir hata bırak.
+      setFeedback({
+        type: "err",
+        text: "Bağlantı kurulamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.",
+      });
     } finally {
       setSubmitting(false);
     }
@@ -98,10 +105,11 @@ export default function KayitPage() {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="k-koz text-[10px] block mb-1">
+              <label htmlFor="kayit-sporcu" className="k-koz text-[10px] block mb-1">
                 SPORCU AD SOYAD *
               </label>
               <input
+                id="kayit-sporcu"
                 type="text"
                 required
                 placeholder="Örn: Ahmet Yılmaz"
@@ -111,10 +119,11 @@ export default function KayitPage() {
               />
             </div>
             <div>
-              <label className="k-koz text-[10px] block mb-1">
+              <label htmlFor="kayit-veli" className="k-koz text-[10px] block mb-1">
                 VELİ / YASAL TEMSİLCİ AD SOYAD *
               </label>
               <input
+                id="kayit-veli"
                 type="text"
                 required
                 placeholder="Örn: Mehmet Yılmaz"
@@ -127,10 +136,11 @@ export default function KayitPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="k-koz text-[10px] block mb-1">
+              <label htmlFor="kayit-dogum" className="k-koz text-[10px] block mb-1">
                 DOĞUM TARİHİ *
               </label>
               <input
+                id="kayit-dogum"
                 type="date"
                 required
                 value={birthDate}
@@ -139,10 +149,11 @@ export default function KayitPage() {
               />
             </div>
             <div>
-              <label className="k-koz text-[10px] block mb-1">
+              <label htmlFor="kayit-telefon" className="k-koz text-[10px] block mb-1">
                 TELEFON NUMARASI *
               </label>
               <input
+                id="kayit-telefon"
                 type="tel"
                 required
                 placeholder="05XX XXX XX XX"
@@ -154,10 +165,14 @@ export default function KayitPage() {
           </div>
 
           <div>
-            <label className="k-koz text-[10px] block mb-1">
+            <label
+              htmlFor="kayit-not"
+              className="k-koz text-[10px] block mb-1"
+            >
               BAŞVURU NOTU / SPOR GEÇMİŞİ
             </label>
             <textarea
+              id="kayit-not"
               rows={3}
               placeholder="Mevki, lisans durumu veya kulübe iletmek istediğiniz notlar..."
               value={notes}
@@ -179,7 +194,7 @@ export default function KayitPage() {
                 Veri sorumlusu Çorum İkbal Spor Kulübü tarafından; ön kayıt başvurusu kapsamında paylaşılan sporcu ve veli/yasal temsilci verileri, 6698 sayılı Kanun&apos;un 5. ve 6. maddelerine uygun olarak altyapı/takım yerleştirme, antrenman ve müsabaka organizasyonu, lisans/sağlık süreç bilgilendirmesi ve kulüp idari kayıtlarının yürütülmesi amacıyla işlenmektedir. İlgili kişiler, Kanun&apos;un 11. maddesi kapsamındaki başvuru haklarını kullanmak ve ayrıntılı veri işleme esaslarını incelemek için{" "}
                 <Link
                   href="/gizlilik-politikasi"
-                  className="underline font-extrabold text-[var(--brand-red)]"
+                  className="underline font-extrabold text-[var(--brand-red-text)]"
                 >
                   Gizlilik Politikası
                 </Link>{" "}
@@ -193,7 +208,7 @@ export default function KayitPage() {
                   type="checkbox"
                   checked={kvkkApproved}
                   onChange={(e) => setKvkkApproved(e.target.checked)}
-                  className="mt-0.5"
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--brand-red)] cursor-pointer"
                 />
                 <span>
                   6698 sayılı KVKK Aydınlatma Metni&apos;ni okudum ve kişisel verilerin işlenme şartları hakkında bilgilendirildim. *
@@ -205,7 +220,7 @@ export default function KayitPage() {
                   type="checkbox"
                   checked={consentApproved}
                   onChange={(e) => setConsentApproved(e.target.checked)}
-                  className="mt-0.5"
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--brand-red)] cursor-pointer"
                 />
                 <span>
                   Başvuru formundaki sporcu ve veli verilerinin kulüp kayıt, altyapı değerlendirme ve organizasyon süreçlerinde işlenmesine açık rıza veriyorum. *
@@ -217,7 +232,7 @@ export default function KayitPage() {
                   type="checkbox"
                   checked={guardianApproved}
                   onChange={(e) => setGuardianApproved(e.target.checked)}
-                  className="mt-0.5"
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--brand-red)] cursor-pointer"
                 />
                 <span>
                   Başvuruyu bizzat yapıyorum (18 yaş altı sporcular için veli/yasal vasi bu formu doldurur) ve verilen bilgilerin doğruluğunu beyan ederim. *
@@ -229,7 +244,7 @@ export default function KayitPage() {
                   type="checkbox"
                   checked={commConsent}
                   onChange={(e) => setCommConsent(e.target.checked)}
-                  className="mt-0.5"
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--brand-red)] cursor-pointer"
                 />
                 <span>
                   Antrenman duyuruları, seçme/deneme davetleri ve kulüp bilgilendirmeleri için telefon/mesaj ile iletişim kurulmasını onaylıyorum. (İsteğe bağlı)
@@ -240,6 +255,8 @@ export default function KayitPage() {
 
           {feedback && (
             <div
+              role="status"
+              aria-live="polite"
               className={`rounded-xl px-3.5 py-2.5 text-xs font-extrabold ${
                 feedback.type === "ok"
                   ? "k-etiket--basari"

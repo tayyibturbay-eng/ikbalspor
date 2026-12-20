@@ -2,12 +2,9 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { createClient } from "@/lib/supabase/client";
 import { Player, PrayerAttendance, PrayerSession } from "@/types/club";
 import { QRCodeSVG } from "qrcode.react";
 import { OTURUM_YOK_MESAJI, sporcuIstem } from "@/lib/player-api";
-
-const supabase = createClient();
 
 type RepPlayer = Player & {
   representative_group?: string | null;
@@ -121,17 +118,25 @@ export function PlayerQrTab({
       return;
     }
 
-    const { data: sess } = await supabase
-      .from("prayer_sessions")
-      .select("*")
-      .eq("qr_token", token)
-      .eq("is_active", true)
-      .maybeSingle();
+    // K2 §c-5: token→aktif oturum bakımı artık sunucuda (/api/player/record
+    // islem="aktif-oturum") — prayer_sessions anon SELECT'i FAZ 2'de kapanıyor.
+    // Eski hâl: `.eq("qr_token").eq("is_active", true)` anon okuması; sorgu
+    // sıklığı (her tarama/manuel onayda BİR istek) ve QR payload'ının
+    // anlamı (qr_token yalnız okunur) BİREBİR korunur — mobil check-in
+    // aynı token'ı tüketir.
+    const arama = await sporcuIstem("aktif-oturum", { qrToken: token });
+    const sess =
+      arama.ok && arama.session && typeof arama.session === "object"
+        ? (arama.session as unknown as PrayerSession)
+        : null;
 
     if (!sess) {
       setQrStatus({
         ok: false,
-        text: "Bu QR oturumu aktif değil veya bulunamadı.",
+        text:
+          arama.durum === 401
+            ? OTURUM_YOK_MESAJI
+            : arama.error || "Bu QR oturumu aktif değil veya bulunamadı.",
       });
       return;
     }

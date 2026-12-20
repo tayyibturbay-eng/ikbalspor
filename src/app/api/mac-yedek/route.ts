@@ -9,6 +9,8 @@
 
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { sureliSinir } from "@/lib/rate-limit-upstash";
+import { sinirYaniti } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,6 +36,13 @@ export async function GET(req: Request) {
   if (auth !== `Bearer ${secret}`) {
     return NextResponse.json({ ok: false, error: "Yetkisiz" }, { status: 401 });
   }
+
+  // Savunma derinliği (20.12): cron normalde günde 1 koşar; 4/saat GLOBAL tavan
+  // (IP değil — cron isteğinde kullanıcı IP'si yok) yalnızca CRON_SECRET sızsa ya
+  // da uç elle spam'lense devreye girer. middleware bu ucu MUAF listesinden
+  // BİLEREK dışarıda tuttuğu için sınır burada tutulur.
+  const rl = await sureliSinir("mac-yedek:global", 4, 60 * 60);
+  if (!rl.izinli) return sinirYaniti(rl);
 
   let supabase: ReturnType<typeof createServerSupabaseClient>;
   try {

@@ -2,9 +2,9 @@
 
 import React, { useState } from "react";
 import { SayfaBasligi } from "@/components/ikbal/SayfaBasligi";
-import { createClient } from "@/lib/supabase/client";
 
-const supabase = createClient();
+// 19.12 anon yazma kilidi: club_messages'a doğrudan anon insert yerine
+// /api/feedback üzerinden service-role yazımı (mesaj_tipi sunucuda türetilir).
 
 export default function HesapSilmePage() {
   const [nameOrCode, setNameOrCode] = useState("");
@@ -30,17 +30,27 @@ export default function HesapSilmePage() {
 
     setSubmitting(true);
     try {
-      const { error } = await supabase.from("club_messages").insert({
-        sender_name: nameOrCode.trim(),
-        age_group: "Hesap Silme Talebi",
-        body: `Hesap Silme Talebi | Tel: ${phone.trim()} | Gerekçe: ${
-          reason.trim() || "Belirtilmedi"
-        }`,
+      const res = await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tip: "hesap-silme",
+          konu: nameOrCode.trim(),
+          irtibat: phone.trim(),
+          // Gerekçe eskiden opsiyoneldi ve body'de "Belirtilmedi"ye düşüyordu;
+          // aynı metni üretmek için boş valueda istemci yedeği buraya yazar
+          // (uç 5+ karakter doğrulaması da böylece takılmaz).
+          mesaj: reason.trim() || "Belirtilmedi",
+        }),
       });
-      if (error) {
+      const sonuc = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+      } | null;
+      if (!res.ok || !sonuc?.ok) {
         setResultMsg({
           type: "err",
-          text: error.message || "Talep kaydedilemedi.",
+          text: sonuc?.error || "Talep kaydedilemedi.",
         });
         return;
       }

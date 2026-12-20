@@ -6,7 +6,7 @@ export default function GizlilikPolitikasiPage() {
       <section className="k-artik p-6 sm:p-8 space-y-6 max-w-4xl mx-auto">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border-subtle)]">
           <div>
-            <span className="k-koz text-[10px] !text-[var(--brand-red)] block">
+            <span className="k-koz text-[10px] !text-[var(--brand-red-text)] block">
               6698 SAYILI KANUN KAPSAMINDA
             </span>
             <h1 className="k-posta text-2xl sm:text-3xl text-[var(--text-primary)]">

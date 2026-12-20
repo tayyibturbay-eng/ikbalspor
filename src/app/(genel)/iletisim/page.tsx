@@ -2,9 +2,9 @@
 
 import React, { useState } from "react";
 import { SayfaBasligi } from "@/components/ikbal/SayfaBasligi";
-import { createClient } from "@/lib/supabase/client";
 
-const supabase = createClient();
+// 19.12 anon yazma kilidi: club_messages'a doğrudan anon insert yerine
+// /api/feedback üzerinden service-role yazımı (mesaj_tipi sunucuda türetilir).
 
 export default function IletisimPage() {
   const [senderName, setSenderName] = useState("");
@@ -29,15 +29,24 @@ export default function IletisimPage() {
 
     setSending(true);
     try {
-      const { error } = await supabase.from("club_messages").insert({
-        sender_name: senderName.trim(),
-        age_group: "İletişim",
-        body: `İletişim Mesajı (${phone.trim() || "Telefon yok"}): ${message.trim()}`,
+      const res = await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tip: "iletisim",
+          konu: senderName.trim(),
+          irtibat: phone.trim(),
+          mesaj: message.trim(),
+        }),
       });
-      if (error) {
+      const sonuc = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+      } | null;
+      if (!res.ok || !sonuc?.ok) {
         setStatus({
           type: "err",
-          text: error.message || "Mesaj gönderilemedi.",
+          text: sonuc?.error || "Mesaj gönderilemedi.",
         });
         return;
       }

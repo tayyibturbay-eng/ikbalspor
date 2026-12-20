@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Iskelet, Metrik, Sira, SiraOgesi, Vitrin } from "@/components/ikbal/Motion";
 import { EASE, SPRING, sekmeGecis } from "@/lib/motion";
@@ -13,6 +14,7 @@ import {
   playerMatchesAgeGroup,
 } from "@/lib/club-sync";
 import { subscribeClubTables, type ClubTableEvent } from "@/lib/realtime-club";
+import { sporcuIstem } from "@/lib/player-api";
 import {
   Due,
   EquipmentLog,
@@ -26,16 +28,54 @@ import {
 } from "@/types/club";
 import { PlayerLogin } from "@/components/sporcu/PlayerLogin";
 import { PlayerCardSection } from "@/components/sporcu/PlayerCardSection";
-import { PlayerQrTab } from "@/components/sporcu/PlayerQrTab";
-import { PlayerProgramTab } from "@/components/sporcu/PlayerProgramTab";
-import { PlayerEquipmentTab } from "@/components/sporcu/PlayerEquipmentTab";
-import { DueDisplayItem, PlayerDuesTab } from "@/components/sporcu/PlayerDuesTab";
-import { PlayerProfileTab } from "@/components/sporcu/PlayerProfileTab";
+import type { DueDisplayItem } from "@/components/sporcu/PlayerDuesTab";
 import { PlayerRewardsSection } from "@/components/sporcu/PlayerRewardsSection";
 import { PlayerPuanDurumuSection } from "@/components/sporcu/PlayerPuanDurumuSection";
 import { MatchPredictionCard } from "@/components/ikbal/MatchPredictionCard";
 import { PlayerRankingBadge } from "@/components/kadro/PlayerRankingBadge";
 import SmartImage from "@/components/ui/SmartImage";
+
+/* AĞIR SEKMELER TEMBEL YÜKLENİR (admin'in 14 sekme deseni, 19.12): sekme
+   içeriği zaten koşullu render ({activeTab===...}) — ilk açılışta chunk'ı
+   indir. En büyük kazanç QR sekmesidir: html5-qrcode yalnız o sekmede
+   gerekir ve eskiden tüm sporculara ilk yükte iniyordu. Kart (varsayılan
+   sekme) ve giriş kapısı statik kaldı — ilk boya rakip tanımaz. */
+const SekmeYukleniyor = () => (
+  <div className="k-artik p-4 space-y-3" aria-busy="true" aria-live="polite">
+    <Iskelet className="h-10 w-1/3" />
+    <Iskelet className="h-24" radius={16} />
+    <Iskelet className="h-24" radius={16} />
+  </div>
+);
+const PlayerQrTab = dynamic(
+  () => import("@/components/sporcu/PlayerQrTab").then((m) => m.PlayerQrTab),
+  { ssr: false, loading: SekmeYukleniyor }
+);
+const PlayerProgramTab = dynamic(
+  () =>
+    import("@/components/sporcu/PlayerProgramTab").then(
+      (m) => m.PlayerProgramTab
+    ),
+  { ssr: false, loading: SekmeYukleniyor }
+);
+const PlayerEquipmentTab = dynamic(
+  () =>
+    import("@/components/sporcu/PlayerEquipmentTab").then(
+      (m) => m.PlayerEquipmentTab
+    ),
+  { ssr: false, loading: SekmeYukleniyor }
+);
+const PlayerDuesTab = dynamic(
+  () => import("@/components/sporcu/PlayerDuesTab").then((m) => m.PlayerDuesTab),
+  { ssr: false, loading: SekmeYukleniyor }
+);
+const PlayerProfileTab = dynamic(
+  () =>
+    import("@/components/sporcu/PlayerProfileTab").then(
+      (m) => m.PlayerProfileTab
+    ),
+  { ssr: false, loading: SekmeYukleniyor }
+);
 
 const supabase = createClient();
 const PLAYER_SESSION_KEY = "ikbal_logged_player_id";
@@ -139,15 +179,25 @@ export default function SporcuPage() {
     }
   };
 
-  // FAZ 1 — önce sporcunun kendisi: is_representative bilgisine göre
-  // prayer_attendance sorgusu aşağıda ya FİLTRELİ (normal sporcu: yalnız
-  // kendi katılımları) ya da tam (saha görevlisi takım arkadaşlarının
-  // katılımını da göstermek zorunda) çekilir. Eski hâlde filtresiz
-  // "select *" tüm kulübün katılım tablolarını her açılışta indiriyordu.
+  // FAZ 1 — önce sporcunun kendisi: is_representative yalnız REALTIME
+  // abonelik filtresi için burada tutulur. K2: prayer_attendance'ın
+  // FİLTRELİ (normal sporcu: yalnız kendi katılımları) ya da tam (saha
+  // görevlisi takım arkadaşlarının katılımını da göstermek zorunda) çekimi
+  // artık AŞAĞIDA DEĞİL, "kendi-yoklama" ucunda SUNUCUDA kararlaştırılır —
+  // istemcinin temsilcilik beyanı okunmaz.
   const loadPlayerData = useCallback(async (playerId: string) => {
+    // K2 okuma göçü (docs/K2-OKUMA-GOÇU.md (a) son satırı): sporcu girişi
+    // Supabase oturumu DEĞİL yerel token'dır → istek anon rolündedir ve
+    // players temel tablosu anon SELECT'ini kaybediyor. Kendi satırı artık
+    // PII'siz players_halka'dan; view'ın TÜM kolonları açıkça yazılır.
+    // BİLİNEN EKSİK: license_no view'da yok → PlayerProfileTab:350
+    // "Belirtilmemiş" gösterir; sporcunun kendi PII'si §c-5 /api/player/record
+    // ucu yazılınca oradan dönecek (uç olmadan temel tabloya dönüş YOK).
     const pRes = await supabase
-      .from("players")
-      .select("*")
+      .from("players_halka")
+      .select(
+        "id, player_code, full_name, age_group, secondary_age_group, position, jersey_number, is_representative, representative_group, created_at, photo_url, avatar_url, card_theme, card_badge, card_motto, card_title, skill_points, streak_count, welcome_bonus_claimed, points, dogum_yili, stat_pac, stat_sho, stat_pas, stat_dri, stat_def, stat_phy, pace, shooting, passing, dribbling, defending, physical, goals_scored"
+      )
       .eq("id", playerId)
       .maybeSingle();
 
@@ -155,11 +205,14 @@ export default function SporcuPage() {
       setPlayer(null);
       return;
     }
-    const profile = pRes.data as SporcuProfile;
+    // unknown üzerinden: view satırı Player'ın PII alanlarını (birth_date,
+    // parent_phone, player_pin) TAŞIMAZ — SporcuProfile'ın miras aldığı tip
+    // eski tam satır şeklidir; PII'siz hâl bilinçli (bkz. query üstündeki not).
+    const profile = pRes.data as unknown as SporcuProfile;
     setPlayer(profile);
 
     // FAZ 2 — panelin kalan verileri.
-    const [dRes, tRes, trRes, sRes, aRes, tpRes, eqRes, jsRes, stRes] =
+    const [dRes, tRes, trRes, yoklamaRes, tpRes, eqRes, jsRes, stRes] =
       await Promise.all([
         supabase
           .from("dues")
@@ -177,19 +230,18 @@ export default function SporcuPage() {
           .from("trainings")
           .select("*")
           .order("created_at", { ascending: false }),
+        // K2 §c-5: prayer_sessions + prayer_attendance anon SELECT'i FAZ 2'de
+        // kapanıyor (satırların kendisi hassas — "kim hangi oturumda"; view
+        // BİLİNÇLİ yok). Okuma /api/player/record "kendi-yoklama" dalından:
+        // service_role, kimlik imzalı token'dan, TEMSİLCİLİK SUNUCUDA
+        // doğrulanır (eskiden temsilciyse TÜM tabloyu istemci indiriyordu,
+        // değilse yalnız kendi satırları — davranış sunucuda korundu).
+        // Oturumlar created_at desc gelir; eski .order + limit(50) sırası
+        // aynı (tavan 60). Hata/401 → boş liste = eski `|| []` davranışı.
+        sporcuIstem("kendi-yoklama"),
+        // K2: takım arkadaşları listesi 6 kolonuyla players_halka'da (PII yok).
         supabase
-          .from("prayer_sessions")
-          .select("*")
-          .order("created_at", { ascending: false })
-          .limit(50),
-        profile.is_representative
-          ? supabase.from("prayer_attendance").select("*")
-          : supabase
-              .from("prayer_attendance")
-              .select("*")
-              .eq("player_id", playerId),
-        supabase
-          .from("players")
+          .from("players_halka")
           .select(
             "id, full_name, age_group, secondary_age_group, position, jersey_number"
           ),
@@ -207,8 +259,18 @@ export default function SporcuPage() {
     setDues((dRes.data as Due[] | null) || []);
     setTasks((tRes.data as TaskAssignment[] | null) || []);
     setTrainings((trRes.data as Training[] | null) || []);
-    setSessions((sRes.data as PrayerSession[] | null) || []);
-    setAttendances((aRes.data as PrayerAttendance[] | null) || []);
+    // K2: sporcuIstem sonucuna göre tiplenir — yanıt ya iki diziyi taşır
+    // (kendi-yoklama) ya da hiç taşımaz (hata/401 → eski `|| []` gibi boş).
+    setSessions(
+      Array.isArray(yoklamaRes.sessions)
+        ? (yoklamaRes.sessions as unknown as PrayerSession[])
+        : []
+    );
+    setAttendances(
+      Array.isArray(yoklamaRes.attendances)
+        ? (yoklamaRes.attendances as unknown as PrayerAttendance[])
+        : []
+    );
     setTeamPlayers((tpRes.data as Player[] | null) || []);
 
     const normalizedLogs = (
@@ -287,6 +349,8 @@ export default function SporcuPage() {
           case "players":
             // Yalnız KENDİ satırımız ilgi alanımızda; kadro güncellemeleri
             // eski davranışta 10 sorgu tetikliyordu artık tetiklemesin.
+            // K2: players olayları revoke sonrası bu kanala düşmez → patch
+            // yolu sessiz kalır (zararsız); tazelik onReload/refetch'lerden.
             if (raw?.id === pid && !isDel) {
               playerPatch = raw as unknown as SporcuProfile;
             } else if (raw?.id === pid && isDel) {
@@ -392,6 +456,12 @@ export default function SporcuPage() {
     const rep = Boolean(player.is_representative);
     // DAR abone listesi: panelin beslendiği tablolar + satır filtreleri.
     // Eskiden 17 tablonun HERhangi birindeki HER satır 10 sorgu atıyordu.
+    // K2/SEÇENEK C: players ile prayer_sessions/prayer_attendance SELECT'i
+    // anon'dan kapanınca bu kanaldaki olayları DÜŞER (view olay üretmez;
+    // bkz. realtime-club.ts başındaki not). Kart/QR sekmesi geç bayatlar —
+    // bedel bilinçli: handler'lar refetch/full-reload'a dayanıyor, kalan
+    // tablolar (dues/tasks/trainings/equipment) canlı. Kalıcı çözüm:
+    // pg_notify→broadcast, FAZ2.md §2.7 SIRA 6.
     return subscribeClubTables({
       supabase,
       channelName: `web-sporcu-${pid}`,

@@ -124,6 +124,153 @@ const ActivityLogsTab = dynamic(
 const supabase = createClient();
 const ADMIN_TAB_KEY = "ikbal_admin_tab";
 
+/**
+ * K1: Denetim günlüğü yazması (logActivity) anon anahtarla doğrudan
+ * PostgREST'e gitmek yerine /api/admin/record personel ucundan geçiyor
+ * (AttendanceReport.tsx kanonik desen). E-posta ile giriş yapan yöneticinin
+ * Supabase token'ı Bearer eklenir; antrenörün HttpOnly `ikbal_staff` çerezini
+ * tarayıcı otomatik gönderir.
+ */
+async function personelBasliklari(): Promise<Record<string, string>> {
+  const basliklar: Record<string, string> = { "Content-Type": "application/json" };
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (token) basliklar.Authorization = `Bearer ${token}`;
+  return basliklar;
+}
+
+async function adminYaz(params: {
+  table: string;
+  islem: "insert";
+  veri?: Record<string, unknown>;
+  filtre?: Record<string, unknown>;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch("/api/admin/record", {
+      method: "POST",
+      headers: await personelBasliklari(),
+      body: JSON.stringify(params),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `İşlem tamamlanamadı (HTTP ${res.status}).` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Sunucuya ulaşılamadı. Bağlantınızı kontrol edin." };
+  }
+}
+
+/**
+ * K2 OKUMA GÖÇÜ (§c-2): anon anahtar prayer_sessions/prayer_attendance
+ * SELECT'ini kaybettiğinde panel kabuğu (refreshQr + loadAll ve onların
+ * beslediği "Aktif QR Oturumu" sayacı / QR sekmesi prop'ları) YALNIZ bu
+ * uçtan beslenir — adminYaz'ın GET kardeşi. GET /api/admin/prayer-sessions
+ * oturumları created_at desc döner; "sessions[0] = en yeni oturum"
+ * varsayımı korunur. Varsayılan çağrı veriler + katilimlar'ı TEK yanıtta
+ * getirir; eskiden iki ayrı supabase okuması olan tazeleme tek ağ turuna
+ * iner. Filtreler: ?session_id=, ?gun=YYYY-AA-GG (bugünlük gerekmez).
+ */
+async function yoklamaOku(filtre?: {
+  session_id?: string;
+  gun?: string;
+}): Promise<{
+  ok: boolean;
+  error?: string;
+  veriler: PrayerSession[];
+  katilimlar: PrayerAttendance[];
+}> {
+  try {
+    const q = new URLSearchParams();
+    if (filtre?.session_id) q.set("session_id", filtre.session_id);
+    if (filtre?.gun) q.set("gun", filtre.gun);
+    const soru = q.toString();
+    const res = await fetch(`/api/admin/prayer-sessions${soru ? `?${soru}` : ""}`, {
+      headers: await personelBasliklari(),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      error?: string;
+      veriler?: PrayerSession[];
+      katilimlar?: PrayerAttendance[];
+    } | null;
+    if (!res.ok || !data?.ok) {
+      return {
+        ok: false,
+        error: data?.error || `Yoklama verisi okunamadı (HTTP ${res.status}).`,
+        veriler: [],
+        katilimlar: [],
+      };
+    }
+    return {
+      ok: true,
+      veriler: data.veriler ?? [],
+      katilimlar: data.katilimlar ?? [],
+    };
+  } catch {
+    return {
+      ok: false,
+      error: "Sunucuya ulaşılamadı. Bağlantınızı kontrol edin.",
+      veriler: [],
+      katilimlar: [],
+    };
+  }
+}
+
+/**
+ * K2 OKUMA GÖÇÜ (§c-1, §c-3, §c-4): FAZ 2 SQL'i (20261220190000_k2_select_
+ * kilidi.sql) players, coaches ve membership_requests'tan anon SELECT'i de
+ * revoke ettiğinde panel kabuğu (refreshPlayers/refreshCoaches + loadAll ve
+ * onların beslediği kadro/talep/antrenör sayıları, RequestsTab prop akışı)
+ * YALNIZ bu uçlardan beslenir — yoklamaOku'nun generikleşmiş GET hali
+ * (adminYaz'ın kardeşi deseni). Yanıt: { ok, veriler, toplam?, ... }; sıra
+ * uçların içinde hazır (players: birth_date artan nulls-son, coaches:
+ * full_name artan, requests: created_at desc) — eski order() kalıplarının
+ * birebir karşılığı.
+ *
+ * `unknown` cast gerekçesi (davranış DEĞİŞMEZ): uca taşımayan kolonlar eski
+ * select("*")'te de yoktu — Player.player_pin ve Coach.pin FAZ 1.1'de
+ * tablolardan DÜŞÜRÜLDÜ (PIN'ler artık *_credentials), nationality_status /
+ * own_category_matches_count ise hem uçta hem eski okumada YOK. Tip
+ * tanımlarında player_pin/pin hâlâ ZORUNLU durduğundan tip uydurmak yerine
+ * satırlar bilinçli olarak unknown üzerinden geçirilir (bugüne kadar da
+ * satırlarda bulunmuyorlardı; okuyucular undefined görüyordu, aynı durum
+ * sürer). MembershipRequest'ta zorunlu kolon eksikliği yok — ucun
+ * koşula bağlı düşürdüğü guardian_* tipte zaten opsiyonel. is_admin
+ * migration'ı henüz koşmadıysa uç kolonu düşürür; Coach tipinde undefined =
+ * yönetici sayılır (mevcut toleransın aynısı).
+ */
+async function panelOku<T>(
+  yol: string,
+  hataBasligi: string
+): Promise<{ ok: boolean; error?: string; veriler: T[] }> {
+  try {
+    const res = await fetch(yol, { headers: await personelBasliklari() });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      error?: string;
+      veriler?: unknown[];
+    } | null;
+    if (!res.ok || !data?.ok) {
+      return {
+        ok: false,
+        error: data?.error || `${hataBasligi} (HTTP ${res.status}).`,
+        veriler: [],
+      };
+    }
+    return { ok: true, veriler: (data.veriler ?? []) as unknown as T[] };
+  } catch {
+    return {
+      ok: false,
+      error: "Sunucuya ulaşılamadı. Bağlantınızı kontrol edin.",
+      veriler: [],
+    };
+  }
+}
+
 type AdminTab =
   | "oyuncular"
   | "talepler"
@@ -475,12 +622,17 @@ function AdminPanel() {
     setSekmeIlkAcilis(false);
   }, [checkingAuth, role]);
 
+  // K2 (§c-3): players anon SELECT'i FAZ 2'de kapandı — kadro YALNIZ
+  // GET /api/admin/players ucundan gelir. Uç panelin sırasını korur
+  // (birth_date artan, boşlar en son — route.ts order'ı) ve tam satır döner:
+  // parent_phone/birth_date/license_no/tff_kisi_id/bound_device_id dahil
+  // (DuesTab'ın CSV'si parent_phone'yu bu prop'tan yiyor; view YETMEZ).
   const refreshPlayers = useCallback(async () => {
-    const { data } = await supabase
-      .from("players")
-      .select("*")
-      .order("birth_date", { ascending: true, nullsFirst: false });
-    if (data) setPlayers(data as Player[]);
+    const sonuc = await panelOku<Player>(
+      "/api/admin/players",
+      "Kadro okunamadı"
+    );
+    if (sonuc.ok) setPlayers(sonuc.veriler); // hata → state'e dokunma (eski `if (data)` gibi)
   }, []);
 
   const refreshTrainings = useCallback(async () => {
@@ -508,15 +660,20 @@ function AdminPanel() {
   }, []);
 
   // Eskiden "prayer_attendance select(*)" filtresizdi; payload tüm gün
-  // büyüyordu. Artık yalnız gösterilen oturumun (aktif; yoksa en yeni)
-  // katılımları çekilir — sekme yalnız o oturumun listesini gösteriyor.
+  // büyüyordu. Sekme yalnız gösterilen oturumun (aktif; yoksa en yeni)
+  // katılımlarını kullanıyor.
+  // K2: İki sıralı anon okuma (prayer_sessions + .in("session_id", ...)) tek
+  // uç çağrısına indi: GET /api/admin/prayer-sessions oturumları created_at
+  // desc (list[0]=en yeni) ve katılımları birlikte döner; "yalnız ilgili
+  // oturumlar" filtresi (.in kalıbının karşılığı) istemcide uygulanır. Uç
+  // katılımları checked_in_at desc + 5000 ile sınırlar — canlı oturumun
+  // satırları en yeniler olduğundan sekmenin gösterdiği küme pratikte
+  // kesilmez. (Tek tur eski iki turdan hafiftir; ?detay=yok + ?session_id
+  // iki tura çıkar, tercih edilmedi.)
   const refreshQr = useCallback(async () => {
-    const { data: sData } = await supabase
-      .from("prayer_sessions")
-      .select("id, title, qr_token, session_date, is_active, created_at")
-      .order("created_at", { ascending: false });
-    if (!sData) return; // hata → state'e dokunma (eski davranış gibi)
-    const list = sData as PrayerSession[];
+    const sonuc = await yoklamaOku();
+    if (!sonuc.ok) return; // hata → state'e dokunma (eski davranış gibi)
+    const list = sonuc.veriler;
     setSessions(list);
     const activeIds = list.filter((s) => s.is_active).map((s) => s.id);
     const relevantIds = activeIds.length
@@ -526,19 +683,20 @@ function AdminPanel() {
       setAttendance([]);
       return;
     }
-    const { data: aData } = await supabase
-      .from("prayer_attendance")
-      .select("id, session_id, player_id, checked_in_at")
-      .in("session_id", relevantIds);
-    if (aData) setAttendance(aData as PrayerAttendance[]);
+    const ilgili = new Set(relevantIds);
+    setAttendance(sonuc.katilimlar.filter((a) => ilgili.has(a.session_id)));
   }, []);
 
+  // K2 (§c-4): coaches anon SELECT'i FAZ 2'de kapandı — GET
+  // /api/admin/coaches, full_name artan sıra uçta hazır (eski .order'ın
+  // karşılığı). is_admin migration'ı henüz koşmadıysa uç kolonu düşürür;
+  // Coach tipinde undefined = yönetici sayılır — istemcide ek davranış gerekmez.
   const refreshCoaches = useCallback(async () => {
-    const { data } = await supabase
-      .from("coaches")
-      .select("*")
-      .order("full_name");
-    if (data) setCoaches(data as Coach[]);
+    const sonuc = await panelOku<Coach>(
+      "/api/admin/coaches",
+      "Antrenörler okunamadı"
+    );
+    if (sonuc.ok) setCoaches(sonuc.veriler);
   }, []);
 
   const refreshLogs = useCallback(async () => {
@@ -551,26 +709,28 @@ function AdminPanel() {
   }, []);
 
   const loadAll = useCallback(async () => {
-    const [p, r, d, t, s, a, c, tr, lg, st] = await Promise.all([
-      supabase
-        .from("players")
-        .select("*")
-        .order("birth_date", { ascending: true, nullsFirst: false }),
-      supabase
-        .from("membership_requests")
-        .select("*")
-        .order("created_at", { ascending: false }),
+    // K2 (FAZ 2, 20261220190000_k2_select_kilidi): players, coaches,
+    // membership_requests ve prayer_*'nın anon SELECT'i kapanınca bu beş
+    // select(*) yerini DÖRT uç çağrısına bıraktı — /api/admin/players
+    // (birth_date artan, boşlar en son), /api/admin/requests (created_at
+    // desc; RequestsTab'ın prop'u ve "Bekleyen Başvuru" rozeti bu state'ten
+    // beslenmeye devam eder — RequestsTab'ın kendi göçü ayrı iş),
+    // /api/admin/coaches (full_name artan) ve /api/admin/prayer-sessions
+    // (created_at desc list[0]=en yeni + TÜM katılımlar tek yanıtta; "Aktif
+    // QR Oturumu" sayacı da bu listeden hesaplanır). Sıralar uçların içinde
+    // eski order()'larla birebir. dues, tasks_assignments, trainings,
+    // activity_logs, club_settings K2 kapsamında DEĞİL — anon kalırlar
+    // (revoke edilmiyorlar).
+    const [p, r, d, t, y, c, tr, lg, st] = await Promise.all([
+      panelOku<Player>("/api/admin/players", "Kadro okunamadı"),
+      panelOku<MembershipRequest>("/api/admin/requests", "Talepler okunamadı"),
       supabase.from("dues").select("*").order("created_at", { ascending: false }),
       supabase
         .from("tasks_assignments")
         .select("*")
         .order("event_date", { ascending: true }),
-      supabase
-        .from("prayer_sessions")
-        .select("*")
-        .order("created_at", { ascending: false }),
-      supabase.from("prayer_attendance").select("*"),
-      supabase.from("coaches").select("*").order("full_name"),
+      yoklamaOku(),
+      panelOku<Coach>("/api/admin/coaches", "Antrenörler okunamadı"),
       supabase
         .from("trainings")
         .select("*")
@@ -586,13 +746,15 @@ function AdminPanel() {
         .eq("key", "monthly_fee")
         .maybeSingle(),
     ]);
-    if (p.data) setPlayers(p.data as Player[]);
-    if (r.data) setRequests(r.data as MembershipRequest[]);
+    if (p.ok) setPlayers(p.veriler);
+    if (r.ok) setRequests(r.veriler);
     if (d.data) setDues(d.data as Due[]);
     if (t.data) setTasks(t.data as TaskAssignment[]);
-    if (s.data) setSessions(s.data as PrayerSession[]);
-    if (a.data) setAttendance(a.data as PrayerAttendance[]);
-    if (c.data) setCoaches(c.data as Coach[]);
+    if (y.ok) {
+      setSessions(y.veriler);
+      setAttendance(y.katilimlar);
+    }
+    if (c.ok) setCoaches(c.veriler);
     if (tr.data) setTrainings(tr.data as Training[]);
     if (lg.data) setLogs(lg.data as ActivityLog[]);
     if (st.data?.value) setMonthlyFee(String(st.data.value));
@@ -817,6 +979,14 @@ function AdminPanel() {
     // Eskiden abone olunan match_results/match_predictions/equipment_logs/
     // jersey_sets/equipment_stock/club_messages/sponsors olayları hiçbir
     // state'i beslemeyen 10 sorguyu boşuna yeniden attırıyordu — kaldırıldı.
+    // K2 (FAZ 2, 20261220190000_k2_select_kilidi): realtime de satırı görmek
+    // için SELECT istediğinden players/membership_requests/prayer_*/coaches
+    // OLAYLARI SUSAR (migration dosyası bunu öngörür: "players/
+    // membership_requests/prayer_*/coaches kesilir"). Abonelik bilinçli kalır
+    // — dues/tasks_assignments/trainings/activity_logs/club_settings olayları
+    // çalışmaya devam eder ve kopuşta onReload → loadAll refetch tetikleyicisi
+    // iş görür; susan dört tablonun tazeliği yazma sonrası refresh*/loadAll'dan
+    // gelir. Olay tabanlı canlılığın geri gelişi SIRA 6 (broadcast) planında.
     return subscribeClubTables({
       supabase,
       channelName: `web-admin-${role}`,
@@ -848,11 +1018,28 @@ function AdminPanel() {
         : "Sistem";
     // Satırı lokal olarak başa ekleriz; realtime yankısı aynı id ile upsert
     // edeceğinden çift satır oluşmaz (eskiden insert → full loadAll döngüsü).
+    // K1: Yazma /api/admin/record ucuna taşındı; uç satır döndürmez ({ok:true})
+    // — satır iş anahtarıyla (actor+action+details, en yeni created_at) anon
+    // okumayla geri okunur. Eşzamanlı birebir kopya satırlarda hangisinin
+    // seçildiği önemsizdir: alanlar aynı, realtime yankısı id ile tekilleştirir.
+    const yaz = await adminYaz({
+      table: "activity_logs",
+      islem: "insert",
+      veri: { actor, action, details },
+    });
+    if (!yaz.ok) {
+      await refreshLogs();
+      return;
+    }
     const { data } = await supabase
       .from("activity_logs")
-      .insert({ actor, action, details })
-      .select()
-      .single();
+      .select("*")
+      .eq("actor", actor)
+      .eq("action", action)
+      .eq("details", details)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
     if (data) {
       const row = data as ActivityLog;
       setLogs((prev) => {

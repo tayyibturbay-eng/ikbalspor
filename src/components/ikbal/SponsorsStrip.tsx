@@ -6,7 +6,7 @@ export function SponsorsStrip() {
   return (
     <section className="k-artik p-6 sm:p-8 space-y-6 border-t-4 border-t-[var(--brand-red)]">
       <div className="space-y-1.5">
-        <span className="k-koz text-[10px] !text-[var(--brand-red)] block">
+        <span className="k-koz text-[10px] !text-[var(--brand-red-text)] block">
           KULÜP İŞBİRLİKLERİ
         </span>
         <h2 className="k-posta text-xl sm:text-2xl text-[var(--text-primary)]">
@@ -20,10 +20,10 @@ export function SponsorsStrip() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-strong)] p-5 space-y-2">
-          <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--brand-red)]">
+          <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--brand-red-text)]">
             Resmi Sponsorluk E-Postası
           </div>
-          <div className="text-sm sm:text-base font-black text-[#02274c] dark:text-amber-200 break-all">
+          <div className="text-sm sm:text-base font-black text-[var(--brand-ink)] break-all">
             sponsorluk@ikbalspor.com
           </div>
           <p className="text-xs text-[var(--text-secondary)] leading-relaxed">

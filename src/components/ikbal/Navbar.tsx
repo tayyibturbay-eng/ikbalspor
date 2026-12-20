@@ -140,10 +140,10 @@ export function Navbar() {
     });
   }
 
+  // /kayit artık ana menüdeki "Başvuru" çipiyle temsil ediliyor (18.12);
+  // burada kalınca iki menü öğesi aynı anda kızarıyordu.
   const isClubRouteActive =
-    pathname?.startsWith("/kulubumuz") ||
-    pathname?.startsWith("/kayit") ||
-    pathname?.startsWith("/sponsorluk");
+    pathname?.startsWith("/kulubumuz") || pathname?.startsWith("/sponsorluk");
 
   return (
     <header
@@ -303,7 +303,7 @@ export function Navbar() {
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             aria-label="Menüyü Aç/Kapat"
             aria-expanded={mobileMenuOpen}
-            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/12 border border-white/20 text-xs font-black cursor-pointer transition hover:bg-white/20 shrink-0 inline-flex items-center gap-1"
+            className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white/12 border border-white/20 text-xs font-black cursor-pointer transition hover:bg-white/20 active:bg-white/25 shrink-0 inline-flex items-center gap-1"
           >
             <span>{mobileMenuOpen ? "Kapat" : "Menü"}</span>
             <ChevronDownIcon open={mobileMenuOpen} />
@@ -325,7 +325,7 @@ export function Navbar() {
                 type="button"
                 onClick={() => setMobileClubOpen((prev) => !prev)}
                 aria-expanded={mobileClubOpen}
-                className="w-full min-h-[40px] px-3.5 py-2 rounded-xl bg-white/10 text-xs font-extrabold text-white flex items-center justify-between cursor-pointer"
+                className="w-full min-h-[40px] px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 active:bg-white/20 text-xs font-extrabold text-white flex items-center justify-between cursor-pointer transition-colors"
               >
                 <span>Kulüp</span>
                 <ChevronDownIcon open={mobileClubOpen} />

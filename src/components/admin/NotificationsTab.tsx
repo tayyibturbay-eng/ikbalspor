@@ -11,6 +11,43 @@ import { useOnay } from "@/components/ui/OnayDialog";
 const supabase = createClient();
 const DEFAULT_CLUB_LOGO_URL = "https://www.ikbalspor.com/logo-square.png";
 
+/**
+ * K1: club_messages silmeleri artık /api/admin/record personel ucundan geçer
+ * (AttendanceReport.tsx kanonik desen). Bildirim GÖNDERİMİ zaten /api/push
+ * üzerinden sunucuda yazılıyor; Storage upload'ları bilinçli olarak yerinde.
+ */
+async function personelBasliklari(): Promise<Record<string, string>> {
+  const basliklar: Record<string, string> = { "Content-Type": "application/json" };
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (token) basliklar.Authorization = `Bearer ${token}`;
+  return basliklar;
+}
+
+async function adminYaz(params: {
+  table: string;
+  islem: "delete" | "sil-toplu";
+  filtre: Record<string, unknown>;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch("/api/admin/record", {
+      method: "POST",
+      headers: await personelBasliklari(),
+      body: JSON.stringify(params),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `İşlem tamamlanamadı (HTTP ${res.status}).` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Sunucuya ulaşılamadı. Bağlantınızı kontrol edin." };
+  }
+}
+
 interface ClubMessageRow {
   id: string;
   body?: string | null;
@@ -309,10 +346,16 @@ export function NotificationsTab({
     setHistoryMessages((prev) => prev.filter((m) => m.id !== id));
     onFeedback("Bildirim silindi.");
 
-    const { error } = await supabase.from("club_messages").delete().eq("id", id);
-    if (error) {
+    // K1: Tek id'li silme uçta `delete` + filtre.id ile yapılır (sil-toplu'ya
+    // gerek yok). Optimistik kaldırma ve snapshot'a dönüş aynen korundu.
+    const sil = await adminYaz({
+      table: "club_messages",
+      islem: "delete",
+      filtre: { id },
+    });
+    if (!sil.ok) {
       setHistoryMessages(snapshot);
-      onFeedback("Bildirim silinemedi, geri alındı: " + error.message);
+      onFeedback("Bildirim silinemedi, geri alındı: " + sil.error);
       return;
     }
     await onLogActivity("Bildirim Silme", `Geçmiş bildirim silindi (#${id})`);
@@ -335,12 +378,27 @@ export function NotificationsTab({
     setHistoryMessages([]);
     onFeedback("Tüm geçmiş bildirimler temizlendi.");
 
-    const { error } = await supabase.from("club_messages").delete().in("id", ids);
+    // K1: "Tümünü temizle" uca taşındı. Uç kapağı 500 id/çağrı (MAKS_TOPLU_ID);
+    // fetchHistory son 50 kaydı yüklediği için bugün tek parça gider, ama
+    // liste büyürse diye 500'lük parçalara bölünür. İlk başarısız parçada
+    // durulur ve snapshot'a dönülür (eski davranış korunur).
+    let temizlikHatasi: string | null = null;
+    for (let i = 0; i < ids.length; i += 500) {
+      const parca = await adminYaz({
+        table: "club_messages",
+        islem: "sil-toplu",
+        filtre: { ids: ids.slice(i, i + 500) },
+      });
+      if (!parca.ok) {
+        temizlikHatasi = parca.error || null;
+        break;
+      }
+    }
     setClearingAll(false);
 
-    if (error) {
+    if (temizlikHatasi) {
       setHistoryMessages(snapshot);
-      onFeedback("Geçmiş bildirimler temizlenemedi, geri alındı: " + error.message);
+      onFeedback("Geçmiş bildirimler temizlenemedi, geri alındı: " + temizlikHatasi);
       return;
     }
 

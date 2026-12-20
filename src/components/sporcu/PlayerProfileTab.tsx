@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
 import { Player } from "@/types/club";
 import { DueDisplayItem } from "./PlayerDuesTab";
 import { aidatDonemEtiketi } from "@/lib/aidat";
+import { OTURUM_YOK_MESAJI, sporcuIstem } from "@/lib/player-api";
 import SmartImage from "@/components/ui/SmartImage";
 
 const supabase = createClient();
@@ -14,6 +15,18 @@ const supabase = createClient();
 function makeAvatarSvg(bg: string, accent: string, emoji: string): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg}"/><stop offset="100%" stop-color="${accent}"/></linearGradient></defs><rect width="120" height="120" rx="60" fill="url(#g)"/><circle cx="60" cy="60" r="54" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="3"/><text x="60" y="75" font-size="54" text-anchor="middle">${emoji}</text></svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+// data-URL'den gerçek SVG metnini geri çıkarır (hazır avatarların depolamaya
+// yüklenebilmesi için; route photo_url'e yalnız http(s)|null kabul eder).
+function avatarSvgGovdesi(dataUrl: string): string {
+  const virgul = dataUrl.indexOf(",");
+  if (virgul < 0) return "";
+  try {
+    return decodeURIComponent(dataUrl.slice(virgul + 1));
+  } catch {
+    return "";
+  }
 }
 
 const PRESET_AVATARS = [
@@ -49,25 +62,97 @@ export function PlayerProfileTab({
     null
   );
 
-  async function savePlayerPhoto(url: string | null, successText: string) {
+  // K2 §c-5: sporcu paneli artık kendi satırını anon view'dan (players_halka)
+  // okuyor ve view bilinçli olarak PII taşımıyor → player.license_no artık
+  // boş gelir. Kendi PII'miz (license_no, parent_phone) tek seferliğine,
+  // imzalı sporcu oturumuyla /api/player/record "kendi-kolonlar" dalından
+  // alınır (hedef id sunucuda token'dan çözülür; istemci id göndermez).
+  // Okuma yoksa/başarısızsa state null kalır → licence_no "Belirtilmemiş"
+  // fallback'ini göstermeye devam eder.
+  const [kendiKolonlar, setKendiKolonlar] = useState<{
+    license_no: string | null;
+    parent_phone: string | null;
+  } | null>(null);
+
+  useEffect(() => {
+    let iptal = false;
+    sporcuIstem("kendi-kolonlar").then((sonuc) => {
+      if (iptal || !sonuc.ok) return;
+      setKendiKolonlar({
+        license_no:
+          typeof sonuc.license_no === "string" && sonuc.license_no
+            ? sonuc.license_no
+            : null,
+        parent_phone:
+          typeof sonuc.parent_phone === "string" && sonuc.parent_phone
+            ? sonuc.parent_phone
+            : null,
+      });
+    });
+    return () => {
+      iptal = true;
+    };
+  }, []);
+
+  async function savePlayerPhoto(
+    url: string | null,
+    successText: string,
+    hazirAvatar?: { id: string; svg: string }
+  ) {
     setPhotoMsg(null);
     const prevPhoto = player.photo_url;
     setPlayer({ ...player, photo_url: url });
     window.dispatchEvent(new Event("ikbal-auth-changed"));
     setPhotoMsg({ ok: true, text: successText });
 
-    const { error } = await supabase
-      .from("players")
-      .update({ photo_url: url })
-      .eq("id", player.id);
+    // K1: players.photo_url artık tarayıcıdan publishable anahtarla
+    // güncellenmiyor; DB yazması /api/player/record "profil" işlemiyle,
+    // imzalı sporcu oturumuyla yapılıyor (hedef daima token sahibi).
+    // Depolama (jersey-photos) K1 kapsamı dışı — yükleme aynı kalıyor.
+    let kaliciUrl = url;
 
-    if (error) {
+    if (hazirAvatar && hazirAvatar.svg) {
+      // Sunucu whitelist'i photo_url'e yalnız http(s) | null kabul eder; hazır
+      // avatarların data-URL'i listeye girmez. Görseli depolamaya yükleyip
+      // kalıcı https adresi gönderiyoruz — görünüm eskisiyle birebir aynı.
+      const dosyaYolu = `player-avatars/${player.id}-avatar-${hazirAvatar.id}.svg`;
+      const { error: yuklemeHata } = await supabase.storage
+        .from("jersey-photos")
+        .upload(dosyaYolu, new Blob([hazirAvatar.svg], { type: "image/svg+xml" }), {
+          contentType: "image/svg+xml",
+          upsert: true,
+        });
+      if (yuklemeHata) {
+        setPlayer({ ...player, photo_url: prevPhoto });
+        window.dispatchEvent(new Event("ikbal-auth-changed"));
+        setPhotoMsg({ ok: false, text: "Yükleme hatası: " + yuklemeHata.message });
+        return;
+      }
+      const { data: pub } = supabase.storage
+        .from("jersey-photos")
+        .getPublicUrl(dosyaYolu);
+      kaliciUrl = pub.publicUrl;
+    }
+
+    const sonuc = await sporcuIstem("profil", { photo_url: kaliciUrl });
+
+    if (!sonuc.ok) {
       setPlayer({ ...player, photo_url: prevPhoto });
       window.dispatchEvent(new Event("ikbal-auth-changed"));
       setPhotoMsg({
         ok: false,
-        text: "Fotoğraf kaydedilemedi, geri alındı: " + error.message,
+        text:
+          sonuc.durum === 401
+            ? OTURUM_YOK_MESAJI
+            : "Fotoğraf kaydedilemedi, geri alındı: " +
+              (sonuc.error || "bilinmeyen hata"),
       });
+      return;
+    }
+
+    if (kaliciUrl !== url) {
+      // Yüklenen hazır avatarın kalıcı (https) adresini arayüzde de göster.
+      setPlayer({ ...player, photo_url: kaliciUrl });
     }
   }
 
@@ -243,7 +328,10 @@ export function PlayerProfileTab({
                   key={av.id}
                   type="button"
                   onClick={() =>
-                    savePlayerPhoto(av.url, `${av.label} avatarı seçildi.`)
+                    savePlayerPhoto(av.url, `${av.label} avatarı seçildi.`, {
+                      id: av.id,
+                      svg: avatarSvgGovdesi(av.url),
+                    })
                   }
                   className={`flex flex-col items-center gap-1.5 p-2.5 rounded-2xl border transition cursor-pointer ${
                     selected
@@ -291,7 +379,9 @@ export function PlayerProfileTab({
         <div className="p-4 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
           <span className="k-koz text-[10px] block mb-1">Lisans No</span>
           <span className="font-extrabold text-[var(--text-primary)]">
-            {player.license_no || "Belirtilmemiş"}
+            {/* K2 §c-5: önce sunucudan gelen kendi değerimiz; prop eski/
+                doldurulmamışsa "Belirtilmemiş" fallback'i korunur. */}
+            {kendiKolonlar?.license_no || player.license_no || "Belirtilmemiş"}
           </span>
         </div>
         <div className="p-4 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">

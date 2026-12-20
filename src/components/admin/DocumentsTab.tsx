@@ -151,8 +151,13 @@ export function DocumentsTab({ onFeedback, onLogActivity }: DocumentsTabProps) {
   const yukle = useCallback(async () => {
     const [liste, sp] = await Promise.all([
       documentsIstem<{ talepler?: DocumentRequest[]; belgeler?: PlayerDocument[] }>("liste"),
+      // K2 §a: sporcu SEÇİM listesi yalnız id/full_name/age_group istiyor
+      // (PlayerPicker + talep gönderim mesajı) — PII yok, hiç license_no/
+      // parent_phone okunmuyor → decision: players_halka view'ı yeterli,
+      // GET /api/admin/players'a GEREK YOK. Kolonlar açık yazılır; sıra ve
+      // limit(400) eskisi gibi.
       supabase
-        .from("players")
+        .from("players_halka")
         .select("id, full_name, age_group")
         .order("full_name")
         .limit(400),

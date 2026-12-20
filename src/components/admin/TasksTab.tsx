@@ -29,6 +29,60 @@ function macGoreviMi(taskType?: string | null): boolean {
 const supabase = createClient();
 const DEFAULT_FIXTURE_URL = "https://corumfit.org/index.asp?id=fikstur";
 
+/**
+ * K1 (SIRA 3, 20.12): tarayıcıdan doğrudan PostgREST yazmaları kapandı —
+ * insert/update/delete artık /api/admin/record üzerinden (personel yetkisi
+ * sunucuda doğrulanır; anon anahtar herkese açıktır). Okumalar bilinçli olarak
+ * anon kaldı (RLS SELECT politikaları sürüyor). Corumfit senkronu ve maç
+ * geri yükleme zaten sunucu uçlarında (/api/corumfit-sync, /api/mac-geri-yukle)
+ * — onlara dokunulmadı. Desen AttendanceReport.tsx ile birebir aynıdır.
+ */
+async function personelBasliklari(): Promise<Record<string, string>> {
+  const basliklar: Record<string, string> = { "Content-Type": "application/json" };
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (token) basliklar.Authorization = `Bearer ${token}`;
+  return basliklar;
+}
+
+async function adminYaz(params: {
+  table: string;
+  islem: "insert" | "update" | "delete" | "sil-toplu";
+  veri?: Record<string, unknown>;
+  filtre?: Record<string, unknown>;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch("/api/admin/record", {
+      method: "POST",
+      headers: await personelBasliklari(),
+      body: JSON.stringify(params),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `İşlem tamamlanamadı (HTTP ${res.status}).` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Sunucuya ulaşılamadı. Bağlantınızı kontrol edin." };
+  }
+}
+
+/** sil-toplu kapağı 500 id (MAKS_TOPLU_ID) — uzun listeler parçalanır. */
+async function adminSilToplu(
+  table: string,
+  ids: string[]
+): Promise<{ ok: boolean; error?: string }> {
+  for (let i = 0; i < ids.length; i += 500) {
+    const parca = ids.slice(i, i + 500);
+    const r = await adminYaz({ table, islem: "sil-toplu", filtre: { ids: parca } });
+    if (!r.ok) return { ok: false, error: r.error };
+  }
+  return { ok: true };
+}
+
 type ExtendedPushResult = Awaited<ReturnType<typeof sendPushViaApi>> & {
   total?: number;
   failed?: number;
@@ -435,20 +489,26 @@ export function TasksTab({
               .filter((p) => p.age_group === newTask.age_group)
               .map((p) => p.id);
 
-      const { error } = await supabase.from("tasks_assignments").insert({
-        title: computedTitle,
-        task_type: newTask.task_type,
-        age_group: newTask.age_group,
-        event_date: cleanDate,
-        match_time: newTask.match_time,
-        has_shuttle: newTask.has_shuttle,
-        squad_player_ids: squadIds,
-        location: finalLocation,
-        notes: newTask.notes || null,
+      // K1 → /api/admin/record: insert satır döndürmez; liste onRefreshTasks()
+      // ile baştan okunuyor, ek okuma gerekmiyor.
+      const kayit = await adminYaz({
+        table: "tasks_assignments",
+        islem: "insert",
+        veri: {
+          title: computedTitle,
+          task_type: newTask.task_type,
+          age_group: newTask.age_group,
+          event_date: cleanDate,
+          match_time: newTask.match_time,
+          has_shuttle: newTask.has_shuttle,
+          squad_player_ids: squadIds,
+          location: finalLocation,
+          notes: newTask.notes || null,
+        },
       });
 
-      if (error) {
-        onFeedback("Maç eklenemedi: " + error.message);
+      if (!kayit.ok) {
+        onFeedback("Maç eklenemedi: " + (kayit.error || "bilinmeyen hata"));
         return;
       }
 
@@ -536,13 +596,18 @@ export function TasksTab({
         patch.day_before_reminder_sent_at = null;
       }
 
-      const { error } = await supabase
-        .from("tasks_assignments")
-        .update(patch)
-        .eq("id", t.id);
+      // K1 → /api/admin/record: update hedefi filtre.id; patch kolonları
+      // (title/event_date/match_time/location/home_team/away_team +
+      // reminder sıfırlamaları) uca tanımlı beyaz listede.
+      const guncelle = await adminYaz({
+        table: "tasks_assignments",
+        islem: "update",
+        veri: patch,
+        filtre: { id: t.id },
+      });
 
-      if (error) {
-        onFeedback("Kayıt güncellenemedi: " + error.message);
+      if (!guncelle.ok) {
+        onFeedback("Kayıt güncellenemedi: " + (guncelle.error || "bilinmeyen hata"));
         return;
       }
 
@@ -576,14 +641,16 @@ export function TasksTab({
     setDeletedIds((prev) => [...prev, task.id]);
     onFeedback(`"${task.title}" silindi.`);
 
-    const { error } = await supabase
-      .from("tasks_assignments")
-      .delete()
-      .eq("id", task.id);
+    // K1 → /api/admin/record: tek satır silme, hedef filtre.id.
+    const silme = await adminYaz({
+      table: "tasks_assignments",
+      islem: "delete",
+      filtre: { id: task.id },
+    });
 
-    if (error) {
+    if (!silme.ok) {
       setDeletedIds((prev) => prev.filter((id) => id !== task.id));
-      onFeedback("Kayıt silinemedi, geri alındı: " + error.message);
+      onFeedback("Kayıt silinemedi, geri alındı: " + (silme.error || "bilinmeyen hata"));
       return;
     }
 
@@ -627,14 +694,17 @@ export function TasksTab({
     setDeletedIds((prev) => [...prev, ...ids]);
     setSeciliIds((p) => p.filter((id) => !ids.includes(id)));
 
-    const { error } = await supabase
-      .from("tasks_assignments")
-      .delete()
-      .in("id", ids);
+    // K1 → /api/admin/record "sil-toplu" (tasks_assignments izinli; >500 id
+    // parçalanır). Yarım kalan parça olasılığına karşı hata yolunda liste
+    // sunucudan yeniden okunur (eski tek-istek silme atomikti).
+    const silme = await adminSilToplu("tasks_assignments", ids);
 
-    if (error) {
+    if (!silme.ok) {
       setDeletedIds((prev) => prev.filter((id) => !ids.includes(id)));
-      onFeedback("Toplu silme başarısız, kayıtlar geri yüklendi: " + error.message);
+      onFeedback(
+        "Toplu silme başarısız, kayıtlar geri yüklendi: " + (silme.error || "bilinmeyen hata")
+      );
+      await onRefreshTasks();
     } else {
       onFeedback(`${ids.length} kayıt silindi.`);
       await onLogActivity(
@@ -664,12 +734,25 @@ export function TasksTab({
     )
       return;
     setTopluSiliyor(true);
-    const { error } = await supabase
+    // K1 → /api/admin/record "sil-toplu": uç ".not(id,is,null)" gibi koşulla
+    // SİLMEZ, yalnız gönderilen id listesini siler (≤500'lük parçalar). Bu
+    // yüzden önce salt-okunur anon select ile TÜM satır id'leri toplanır —
+    // panelde görünmeyen (İkbal-dışı) satırlar da kapsanır. Select ile silme
+    // arasına giren yeni satırlar silinmez; Corumfit yenilemesi onları yine
+    // toplar.
+    const { data: tumSatirlar, error: okumaHatasi } = await supabase
       .from("tasks_assignments")
-      .delete()
-      .not("id", "is", null);
-    if (error) {
-      onFeedback("Tüm kayıtlar silinemedi: " + error.message);
+      .select("id");
+    const tumIds = (tumSatirlar ?? [])
+      .map((r: { id?: string }) => r.id)
+      .filter((id): id is string => Boolean(id));
+    const silme =
+      tumIds.length > 0 ? await adminSilToplu("tasks_assignments", tumIds) : { ok: true };
+    if (okumaHatasi || !silme.ok) {
+      onFeedback(
+        "Tüm kayıtlar silinemedi: " +
+          (okumaHatasi?.message || silme.error || "bilinmeyen hata")
+      );
     } else {
       setSeciliIds([]);
       onFeedback("Tüm maç/görev kayıtları silindi.");
@@ -751,12 +834,18 @@ export function TasksTab({
     const msg = `${baseMsg}\nKonum Haritası: ${mapsLink}`;
 
     const remCombined = `YARIN MAÇ VAR: ${t.title}\n${msg}`;
-    await supabase.from("club_messages").insert({
-      body: remCombined,
-      message_text: remCombined,
-      age_group: t.age_group || "Tümü",
-      sender_name: "Maç Hatırlatma",
-      created_at: new Date().toISOString(),
+    // K1 → /api/admin/record: duyuru satırı (best-effort — eski kod da sonucu
+    // yok sayıyordu).
+    await adminYaz({
+      table: "club_messages",
+      islem: "insert",
+      veri: {
+        body: remCombined,
+        message_text: remCombined,
+        age_group: t.age_group || "Tümü",
+        sender_name: "Maç Hatırlatma",
+        created_at: new Date().toISOString(),
+      },
     });
     const pushRes = (await sendPushViaApi(
       ["Tümü"],
@@ -768,14 +857,15 @@ export function TasksTab({
       `${t.title} (${t.age_group}) için tüm oyunculara hatırlatma gönderildi.`
     );
 
-    try {
-      await supabase
-        .from("tasks_assignments")
-        .update({ day_before_reminder_sent_at: new Date().toISOString() })
-        .eq("id", t.id);
-    } catch {
-      // yoksay
-    }
+    // K1 → /api/admin/record: hatırlatma zaman damgası (best-effort —
+    // adminYaz hiçbir koşulda throw etmez; başarısızlık eski davranışta
+    // olduğu gibi yoksayılır).
+    await adminYaz({
+      table: "tasks_assignments",
+      islem: "update",
+      veri: { day_before_reminder_sent_at: new Date().toISOString() },
+      filtre: { id: t.id },
+    });
 
     setMatchWaPreview({
       message: msg,

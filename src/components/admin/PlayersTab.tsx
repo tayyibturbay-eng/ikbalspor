@@ -17,6 +17,131 @@ import { seciliKategori } from "@/lib/age-groups";
 const supabase = createClient();
 
 /**
+ * K1: Yetkili /api/* çağrıları için kimlik başlıkları (AttendanceReport deseni).
+ * Antrenörler HttpOnly `ikbal_staff` çerezini tarayıcı otomatik gönderir;
+ * Supabase Auth ile giriş yapan yönetici için access token Bearer eklenir.
+ */
+async function personelBasliklari(): Promise<Record<string, string>> {
+  const basliklar: Record<string, string> = { "Content-Type": "application/json" };
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (token) basliklar.Authorization = `Bearer ${token}`;
+  return basliklar;
+}
+
+/**
+ * K1: FAZ 2 — tarayıcıdan doğrudan Supabase yazmaları /api/admin/record
+ * tek kapısına taşındı (kanonik desen: AttendanceReport.tsx). Okumalar anon
+ * kalır; insert/update/delete yalnız bu yardımcidan geçer.
+ */
+async function adminYaz(params: {
+  table: string;
+  islem: "insert" | "update" | "delete";
+  veri?: Record<string, unknown>;
+  filtre?: Record<string, unknown>;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch("/api/admin/record", {
+      method: "POST",
+      headers: await personelBasliklari(),
+      body: JSON.stringify(params),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `İşlem tamamlanamadı (HTTP ${res.status}).` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Sunucuya ulaşılamadı. Bağlantınızı kontrol edin." };
+  }
+}
+
+/**
+ * K2: adminYaz'ın OKUMA kardeşi. FAZ 2 (20261220190000) players tablosuna
+ * anon/authenticated SELECT'i kapattığında tam satır (PII'li) kadro okuması
+ * YALNIZ GET /api/admin/players üzerinden yapılır (service_role; yanıt:
+ * { ok, veriler: tam satırlar — birth_date, parent_phone, license_no,
+ * bound_device_id dâhil — toplam }). PII'siz liste gereken yerler view
+ * players_halka'yı doğrudan okur; bu yardımcı yalnız PII/tam satır ihtiyacı
+ * içindir. Parametreler ucun sözleşmesiyle birebir: q (full_name/player_code/
+ * license_no/age_group/secondary_age_group araması), id (tek satır — cihaz
+ * kilidi), yas_grubu (age_group VEYA secondary_age_group eşitliği).
+ * Bu sekmede kadro listesinin KENDİSİ admin kabuğunun (admin/page.tsx) prop
+ * akışıyla gelir; buradaki tek tüketim eklemesi sonrası satır geri okumasıdır.
+ */
+async function adminOku(params: {
+  q?: string;
+  id?: string;
+  yasGrubu?: string;
+}): Promise<{
+  ok: boolean;
+  veriler: Record<string, unknown>[];
+  error?: string;
+}> {
+  try {
+    const sp = new URLSearchParams();
+    if (params.q) sp.set("q", params.q);
+    if (params.id) sp.set("id", params.id);
+    if (params.yasGrubu) sp.set("yas_grubu", params.yasGrubu);
+    const soru = sp.toString();
+    const res = await fetch(`/api/admin/players${soru ? `?${soru}` : ""}`, {
+      method: "GET",
+      headers: await personelBasliklari(),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      veriler?: Record<string, unknown>[];
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.ok) {
+      return {
+        ok: false,
+        veriler: [],
+        error: data?.error || `İşlem tamamlanamadı (HTTP ${res.status}).`,
+      };
+    }
+    return { ok: true, veriler: Array.isArray(data.veriler) ? data.veriler : [] };
+  } catch {
+    return {
+      ok: false,
+      veriler: [],
+      error: "Sunucuya ulaşılamadı. Bağlantınızı kontrol edin.",
+    };
+  }
+}
+
+/**
+ * K1: CİHAZ KİLİDİ SIFIRLAMA (players.bound_device_id := null). Jenerik
+ * /api/admin/record kapısı bu kolonu KANIT_KOLONLAR'da HER yazımda düşürür
+ * (beyaz listeye almak "cihaz bağlama" yetkisini de açardı); sıfırlama yalnız
+ * bu kolona özel /api/admin/player-device-lock ucundan yapılır.
+ */
+async function cihazKilidiSifirla(
+  playerId: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch("/api/admin/player-device-lock", {
+      method: "POST",
+      headers: await personelBasliklari(),
+      body: JSON.stringify({ player_id: playerId }),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `İşlem tamamlanamadı (HTTP ${res.status}).` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Sunucuya ulaşılamadı. Bağlantınızı kontrol edin." };
+  }
+}
+
+/**
  * PERFORMANS (pencereleme): kadro yüzlerce satıra ulaşınca tablonun tamamı
  * tek seferde DOM'a çiziliyordu. Yalnızca ÇİZİM bu ilk satır sayısıyla
  * sınırlıdır — arama/filtre TAM veri kümesinde çalışmaya devam eder,
@@ -177,32 +302,21 @@ export function PlayersTab({
 
     setYasGuncelleniyor(true);
     const basarisizlar: string[] = [];
-    // PERFORMANS (N+1 düzeltme): eskiden her sporcu için AYRI bir UPDATE
-    // gidiyordu (yüzlerce sporcuda yüzlerce sorgu). Değişimler hedef yaş
-    // grubuna göre gruplanır ve her hedef değer için TEK bir `.in("id", ...)`
-    // güncellemesi atılır; id listesi 200'lük parçalara bölünür ki istek
-    // sınırı aşılmasın. Başarısız partideki her sporcu eski davranışla
-    // birebir aynı biçimde (`ad: mesaj`) basarisizlar'a yazılır.
-    const hedefGruplari = new Map<string, Degisim[]>();
+    // K1: /api/admin/record güncellemeyi YALNIZ tek `filtre.id` uuid ile kabul
+    // eder — `.in("id", ...)` ile toplu UPDATE kapıda yok. Bu yüzden değişimler
+    // sporcuya tek tek gönderilir (eski N+1 düzeltmesinin geri alınması bilinçli
+    // ve kapı zorunluluğu). Başarısız sporcu eski davranışla birebir aynı
+    // biçimde (`ad: mesaj`) basarisizlar'a yazılır. Uç hız sınırı: 240 yazım
+    // /10 dk/IP — çok kalabalık kadrolarda son kalemler hız-sınırı hatasıyla
+    // dönebilir ve kullanıcı tekrar deneyebilir.
     for (const d of degisimler) {
-      const liste = hedefGruplari.get(d.yeni) ?? [];
-      liste.push(d);
-      hedefGruplari.set(d.yeni, liste);
-    }
-    for (const [yeni, liste] of hedefGruplari) {
-      for (let i = 0; i < liste.length; i += 200) {
-        const parti = liste.slice(i, i + 200);
-        const { error } = await supabase
-          .from("players")
-          .update({ age_group: yeni })
-          .in(
-            "id",
-            parti.map((d) => d.id)
-          );
-        if (error) {
-          for (const d of parti) basarisizlar.push(`${d.ad}: ${error.message}`);
-        }
-      }
+      const r = await adminYaz({
+        table: "players",
+        islem: "update",
+        veri: { age_group: d.yeni },
+        filtre: { id: d.id },
+      });
+      if (!r.ok) basarisizlar.push(`${d.ad}: ${r.error || "bilinmeyen hata"}`);
     }
     setYasGuncelleniyor(false);
 
@@ -490,14 +604,17 @@ export function PlayersTab({
       `${p.full_name} puanı ${nextPts} olarak güncellendi (${label}).`
     );
 
-    const { error } = await supabase
-      .from("players")
-      .update({ skill_points: nextPts })
-      .eq("id", p.id);
+    // K1: FAZ 2 yazma kapısı — iyimser artış korundu, hata kapıdan dönerse geri alınır.
+    const yazim = await adminYaz({
+      table: "players",
+      islem: "update",
+      veri: { skill_points: nextPts },
+      filtre: { id: p.id },
+    });
 
-    if (error) {
+    if (!yazim.ok) {
       setPlayers(snapshot);
-      onFeedback("Puan güncellenemedi, geri alındı: " + error.message);
+      onFeedback("Puan güncellenemedi, geri alındı: " + (yazim.error || "bilinmeyen hata"));
       return;
     }
 
@@ -518,14 +635,17 @@ export function PlayersTab({
       `${player.full_name} mevkisi "${newPosition}" olarak güncellendi.`
     );
 
-    const { error } = await supabase
-      .from("players")
-      .update({ position: newPosition })
-      .eq("id", player.id);
+    // K1: FAZ 2 yazma kapısı — iyimser güncelleme korundu, hata kapıdan dönerse geri alınır.
+    const yazim = await adminYaz({
+      table: "players",
+      islem: "update",
+      veri: { position: newPosition },
+      filtre: { id: player.id },
+    });
 
-    if (error) {
+    if (!yazim.ok) {
       setPlayers(snapshot);
-      onFeedback("Mevki güncellenemedi, geri alındı: " + error.message);
+      onFeedback("Mevki güncellenemedi, geri alındı: " + (yazim.error || "bilinmeyen hata"));
       return;
     }
 
@@ -556,14 +676,17 @@ export function PlayersTab({
       }).`
     );
 
-    const { error } = await supabase
-      .from("players")
-      .update({ secondary_age_group: cleanSecond })
-      .eq("id", player.id);
+    // K1: FAZ 2 yazma kapısı — iyimser güncelleme korundu, hata kapıdan dönerse geri alınır.
+    const yazim = await adminYaz({
+      table: "players",
+      islem: "update",
+      veri: { secondary_age_group: cleanSecond },
+      filtre: { id: player.id },
+    });
 
-    if (error) {
+    if (!yazim.ok) {
       setPlayers(snapshot);
-      onFeedback("İkinci kategori güncellenemedi: " + error.message);
+      onFeedback("İkinci kategori güncellenemedi: " + (yazim.error || "bilinmeyen hata"));
       return;
     }
 
@@ -589,14 +712,17 @@ export function PlayersTab({
     );
     onFeedback(`${player.full_name} temsilci grubu: ${nextRepGroup}`);
 
-    const { error } = await supabase
-      .from("players")
-      .update({ representative_group: nextRepGroup })
-      .eq("id", player.id);
+    // K1: FAZ 2 yazma kapısı — iyimser güncelleme korundu, hata kapıdan dönerse geri alınır.
+    const yazim = await adminYaz({
+      table: "players",
+      islem: "update",
+      veri: { representative_group: nextRepGroup },
+      filtre: { id: player.id },
+    });
 
-    if (error) {
+    if (!yazim.ok) {
       setPlayers(snapshot);
-      onFeedback("Temsilci grubu güncellenemedi: " + error.message);
+      onFeedback("Temsilci grubu güncellenemedi: " + (yazim.error || "bilinmeyen hata"));
       return;
     }
 
@@ -695,33 +821,56 @@ export function PlayersTab({
       stat_def: 20,
       stat_phy: 20,
     };
-    let { data: eklenen, error } = await supabase
-      .from("players")
-      .insert(yeniSatir)
-      .select("id")
-      .single();
-    if (error && /welcome_bonus_claimed/i.test(error.message || "")) {
-      // hoş geldin migration'ı henüz çalışmamış: alanı düşürüp tekrar dene
+    // K1: FAZ 2 yazma kapısı. Uç insert'te satır id'sini geri DÖNDÜRMEZ (yanıt
+    // yalnız {ok:true}) — eski `.select("id").single()` id'si artık insert
+    // SONRASI iş anahtarıyla anon okunarak elde edilir: player_code panelin
+    // "Oyuncu ID"sidir ve giriş kimliği olarak kullanılır; mükerrer kod
+    // ihtimaline karşı en yeni created_at'lı satır alınır (yenisi en sondur).
+    let yazim = await adminYaz({ table: "players", islem: "insert", veri: yeniSatir });
+    if (!yazim.ok && /42703/.test(yazim.error || "")) {
+      // hoş geldin migration'ı henüz çalışmamış: alanı düşürüp tekrar dene.
+      // K1: Uç ham Postgres mesajını maskeleyip yalnız hatayı koduyla
+      // ("...(42703)...") döndürdüğünden, kolon adı regex'i yerine 42703 kodu
+      // test edilir — payload'daki tek yeni kolon welcome_bonus_claimed
+      // olduğundan eski `/welcome_bonus_claimed/i` testiyle aynı anlama gelir.
       delete yeniSatir.welcome_bonus_claimed;
-      ({ data: eklenen, error } = await supabase
-        .from("players")
-        .insert(yeniSatir)
-        .select("id")
-        .single());
+      yazim = await adminYaz({ table: "players", islem: "insert", veri: yeniSatir });
+    }
+
+    let eklenenId: string | null = null;
+    if (yazim.ok) {
+      // K2: Bu geri okuma eskiden players ANA TABLO'SUNDAN yapılıyordu; FAZ 2
+      // select kilidiyle kapandığı için /api/admin/players ucundan geliyor.
+      // Ucun q filtresi 5 alanda alt-dize arar (tam player_code eşitliği yok),
+      // birebir davranış istemci tarafında tamamlanır: önce player_code'un
+      // BÜYÜK HARF tam eşitleri (autoCode zaten uppercase), sonra eski sorgunun
+      // .order("created_at", desc).limit(1) karşılığı en yeni created_at seçilir.
+      // Okuma hatası eskisi gibi eklenenId=null döndürür → iyimser satır geri
+      // alınır (rollback dalı değişmedi).
+      const geriOkuma = await adminOku({ q: autoCode });
+      const eslesenler = geriOkuma.veriler
+        .filter((v) => String(v.player_code || "").toUpperCase() === autoCode)
+        .sort(
+          (a, b) =>
+            Date.parse(String(b.created_at ?? "")) -
+            Date.parse(String(a.created_at ?? ""))
+        );
+      eklenenId = (eslesenler[0]?.id as string | undefined) ?? null;
     }
 
     setAddingPlayer(false);
 
-    if (error || !eklenen?.id) {
+    // K1: Yazma başarısızsa ya da (uç id döndürmediği için) satır geri
+    // okunamazsa eski davranış birebir korunur: iyimser satır geri alınır.
+    if (!yazim.ok || !eklenenId) {
       setPlayers(snapshot);
       onFeedback(
-        "Oyuncu eklenemedi, geri alındı: " +
-          ((error as { message?: string } | null)?.message || "bilinmeyen hata")
+        "Oyuncu eklenemedi, geri alındı: " + (yazim.error || "bilinmeyen hata")
       );
       return;
     }
 
-    const pinSonuc = await sporcuPinYaz(eklenen.id, autoPin);
+    const pinSonuc = await sporcuPinYaz(eklenenId, autoPin);
     if (!pinSonuc.ok) {
       onFeedback(
         `${cleanName} eklendi (ID: ${autoCode}) ancak PIN tanımlanamadı: ${
@@ -746,6 +895,11 @@ export function PlayersTab({
     if (!editingPlayer || savingEdit) return;
 
     const snapshot = players;
+    // K1: düzenleme öncesi cihaz kilidi değeri — kullanıcı modalda "Cihaz
+    // Kilidini Sıfırla" dediyse bunu kayıttan SONRA ayrı uçla uygulamamız
+    // gerekiyor (bound_device_id jenerik yazma kapısından geçemez).
+    const oncekiKilit =
+      snapshot.find((x) => x.id === editingPlayer.id)?.bound_device_id ?? null;
     const updatedAgeGroup =
       editingPlayer.age_group ||
       (editingPlayer.birth_date
@@ -792,9 +946,14 @@ export function PlayersTab({
 
     onFeedback(`${updatedRecord.full_name} bilgileri güncellendi.`);
 
-    const { error } = await supabase
-      .from("players")
-      .update({
+    // K1: FAZ 2 yazma kapısı. bound_device_id bilinçli olarak payload'da YOK —
+    // record ucu kimlik kolonlarını KANIT_KOLONLAR'da sessizce düşürürdü.
+    // Eski kodun bu kolondaki tek anlamlı etkisi null yazmak (kilit sıfırlama)
+    // idi; o iş artık aşağıdaki /api/admin/player-device-lock çağrısında.
+    const yazim = await adminYaz({
+      table: "players",
+      islem: "update",
+      veri: {
         full_name: updatedRecord.full_name,
         birth_date: updatedRecord.birth_date,
         age_group: updatedAgeGroup,
@@ -806,18 +965,36 @@ export function PlayersTab({
         player_code: updatedRecord.player_code,
         is_representative: isRep,
         license_no: cleanLicense,
-        bound_device_id: updatedRecord.bound_device_id,
         // skill_points BİLİNLİKLE payload'da yok (17.12): puanın tek yolu
         // satırın "+" bonus kartı / "−" butonu. Modal puanı ezmesin.
-      })
-      .eq("id", updatedRecord.id);
+      },
+      filtre: { id: updatedRecord.id },
+    });
 
     setSavingEdit(false);
 
-    if (error) {
+    if (!yazim.ok) {
       setPlayers(snapshot);
-      onFeedback("Güncelleme hatası, geri alındı: " + error.message);
+      onFeedback(
+        "Güncelleme hatası, geri alındı: " + (yazim.error || "bilinmeyen hata")
+      );
       return;
+    }
+
+    // Cihaz kilidi sıfırlama: satırda kilit VAR iken kullanıcı "Cihaz Kilidini
+    // Sıfırla"ya bastıysa (gönderilen değer null) boşaltılır. K1: jenerik kapı
+    // bu kolonu yazamadığı için sunucuya özel açılmış tek kolonluk uç kullanılır.
+    // Sıfırlama başarısız olursa diğer alanlar zaten kaydedildi — düzenleme
+    // geri ALINMAZ, PIN dalındaki gibi ayrı uyarı gösterilir.
+    if (oncekiKilit && !updatedRecord.bound_device_id) {
+      const kilitSonuc = await cihazKilidiSifirla(updatedRecord.id);
+      if (!kilitSonuc.ok) {
+        onFeedback(
+          `${updatedRecord.full_name} bilgileri güncellendi ancak cihaz kilidi sıfırlanamadı: ${
+            kilitSonuc.error || "bilinmeyen hata"
+          }`
+        );
+      }
     }
 
     const nextPin = updatedRecord.player_pin?.trim() || "";
@@ -857,10 +1034,12 @@ export function PlayersTab({
     if (editingPlayer?.id === id) setEditingPlayer(null);
     onFeedback(`${name} kadrodan silindi.`);
 
-    const { error } = await supabase.from("players").delete().eq("id", id);
-    if (error) {
+    const yazim = await adminYaz({ table: "players", islem: "delete", filtre: { id } });
+    if (!yazim.ok) {
       setPlayers(snapshot);
-      onFeedback("Oyuncu silinemedi, geri alındı: " + error.message);
+      onFeedback(
+        "Oyuncu silinemedi, geri alındı: " + (yazim.error || "bilinmeyen hata")
+      );
       return;
     }
 

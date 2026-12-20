@@ -36,7 +36,7 @@ import {
   Vitrin,
 } from "@/components/ikbal/Motion";
 import Image from "next/image";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { sbAsync } from "@/lib/supabase/lazy";
 import { subscribeClubTables, type ClubTableEvent } from "@/lib/realtime-club";
 import { ikbalMacMi } from "@/lib/ikbal-mac";
 import { ANDROID_APP_CONFIG } from "@/lib/app-release-config";
@@ -54,17 +54,11 @@ import {
 } from "@/lib/home-data";
 import SmartImage from "@/components/ui/SmartImage";
 
-// supabase-js (~246 KB) İLK YÜKTE indirilmez: işlev içindeki dinamik import
-// Turbopack'te gerçek lazy chunk üretiyor (next/dynamic ssr:false HTML'e
-// async preload ekliyor — 18.12 ölçümü). Abonelik idle'da başlayınca chunk
-// ilk boyadan sonra iner. client.ts kendi singleton'ını tutar.
-let sbVaat: Promise<SupabaseClient> | null = null;
-function sb(): Promise<SupabaseClient> {
-  if (!sbVaat) {
-    sbVaat = import("@/lib/supabase/client").then((m) => m.createClient());
-  }
-  return sbVaat;
-}
+// supabase-js (~250 KB) İLK YÜKTE indirilmez: lazy.ts üzerinden ilk gerçek
+// ihtiyaçta iner; abonelik idle'da başlayınca chunk ilk boyadan sonra iner
+// (18.12 ölçümü; 19.12'de desen lazy.ts'te tek kaynağa indirildi — aynı
+// davranış, Medya/Maç Merkezi/Bildirimler/Sponsorluk da artık bu desende).
+const sb = sbAsync;
 const CLUB_NAME = "Çorum İkbal Spor";
 
 const HERO_SLOGANLAR = [
@@ -258,10 +252,11 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
 
   // players INSERT/DELETE sporcunun sayısını değiştirir; tek minik count
   // sorgusu yeterlidir (10 sorguluk loadAll yerine).
+  // K2 okuma göçü: sayaç PII'siz players_halka view'ından sayılır.
   const refreshPlayerCount = useCallback(async () => {
     const supabase = await sb();
     const { count } = await supabase
-      .from("players")
+      .from("players_halka")
       .select("id", { count: "exact", head: true });
     if (typeof count === "number") setPlayerCount(count);
   }, []);
@@ -391,6 +386,14 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
       void sb().then((supabase) => {
         if (iptal) return;
         // DAR abone listesi: vitrinin beslendiği 4 tablo (eskiden 17 tablo).
+        // K2/SEÇENEK C: players (ve prayer_*) SELECT'i anon'dan kapanınca bu
+        // aboneliğin players olayları DÜŞER (kanal "SUBSCRIBED" kalır, olay
+        // gelmez — view olay üretmez). Burası yalnız refetch tetiğiydi:
+        // sporcu sayacı artık diğer üç tablonun olaylarında veya bağlantı
+        // yenilenince (onReload → refreshPlayerCount/loadHomeSummary) tazelenir.
+        // Kalıcı çözüm ayrı iş: pg_notify→broadcast (docs/FAZ2.md §2.7 SIRA 6,
+        // bkz. docs/K2-OKUMA-GOÇU.md §e). Abonelik bilinçli olarak bırakıldı —
+        // revoke öncesi çalışmaya devam eder, sonrası sessiz ve zararsız.
         unsubscribe = subscribeClubTables({
           supabase,
           tables: ["tasks_assignments", "match_results", "club_messages", "players"],
@@ -711,7 +714,7 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
                   <button
                     type="button"
                     onClick={() => setShowIosGuide(false)}
-                    className="text-xs font-extrabold text-[var(--brand-red-text)] cursor-pointer"
+                    className="text-xs font-extrabold text-[var(--brand-red-text)] hover:text-[var(--brand-red-text)] hover:underline cursor-pointer"
                   >
                     Kapat ✕
                   </button>
@@ -733,7 +736,7 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
                 <button
                   type="button"
                   onClick={() => setShowIosGuide(false)}
-                  className="w-full py-2.5 rounded-xl bg-[var(--brand-navy)] text-white text-xs font-black cursor-pointer"
+                  className="w-full py-2.5 rounded-xl bg-[var(--brand-navy-fill)] hover:bg-[var(--brand-navy-hover)] text-white text-xs font-black cursor-pointer transition-colors"
                 >
                   Anlaşıldı
                 </button>
@@ -748,6 +751,7 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
           <AnaSayfaFikstur
             tasks={fixtureTasksForWidget as never}
             results={matchResultsForWidget}
+            yukleniyor={ozetYukleniyor}
           />
         </Vitrin>
 
@@ -777,7 +781,7 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
                   className="k-buton k-buton--kirmizi"
                 >
                   {regTabOpen
-                    ? "Formü Kapat"
+                    ? "Formu Kapat"
                     : "Hızlı Ön Kayıt Formu"}</button>
                 <Link
                   href="/iletisim"
@@ -1045,7 +1049,7 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
                   <button
                     type="button"
                     onClick={() => setShowBetaNotice(false)}
-                    className="text-amber-300 font-extrabold shrink-0 cursor-pointer"
+                    className="text-amber-300 hover:text-amber-100 active:text-amber-200 font-extrabold shrink-0 cursor-pointer rounded transition-colors"
                   >
                     Tamam
                   </button>

@@ -22,7 +22,7 @@ export default function HataEkrani({
 
   return (
     <div className="min-h-[60vh] flex flex-col items-center justify-center gap-4 px-5 text-center">
-      <div className="text-[10px] font-black uppercase tracking-wider text-[var(--brand-red)]">
+      <div className="text-[10px] font-black uppercase tracking-wider text-[var(--brand-red-text)]">
         Çorum İkbal Spor Kulübü
       </div>
       <h1 className="text-2xl sm:text-3xl font-black text-[var(--text-primary)]">
@@ -36,13 +36,13 @@ export default function HataEkrani({
         <button
           type="button"
           onClick={reset}
-          className="px-5 py-2.5 rounded-xl bg-[var(--brand-navy)] text-white text-xs font-extrabold cursor-pointer"
+          className="px-5 py-2.5 rounded-xl bg-[var(--brand-navy)] hover:bg-[var(--brand-navy-hover)] active:scale-[0.98] text-white text-xs font-extrabold cursor-pointer transition-[background-color,transform]"
         >
           Yeniden dene
         </button>
         <a
           href="/"
-          className="px-5 py-2.5 rounded-xl border border-[var(--border-strong)] text-[var(--text-primary)] text-xs font-extrabold"
+          className="px-5 py-2.5 rounded-xl border border-[var(--border-strong)] hover:border-[var(--brand-ink)] text-[var(--text-primary)] text-xs font-extrabold transition-colors"
         >
           Ana sayfaya dön
         </a>

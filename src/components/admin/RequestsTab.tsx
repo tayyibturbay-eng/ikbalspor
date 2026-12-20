@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { createClient } from "@/lib/supabase/client";
+import { subscribeClubTables } from "@/lib/realtime-club";
 import { MembershipRequest, POSITIONS } from "@/types/club";
 import {
   calcAgeGroupFromBirthDate,
@@ -19,6 +20,8 @@ const supabase = createClient();
  * Yetkili /api/* çağrıları için kimlik başlıkları.
  * Antrenörler HttpOnly `ikbal_staff` çerezini tarayıcı otomatik gönderir;
  * Supabase Auth ile giriş yapan yönetici için access token Bearer olarak eklenir.
+ * K2 §c: başlıklar artık salt-okuma GET /api/admin/requests için de
+ * kullanılıyor (personeliDogrula aynı kapıyı doğrular).
  */
 async function personelBasliklari(): Promise<Record<string, string>> {
   const basliklar: Record<string, string> = { "Content-Type": "application/json" };
@@ -38,10 +41,21 @@ async function panoyaKopyala(metin: string): Promise<boolean> {
 }
 
 interface RequestsTabProps {
-  requests: MembershipRequest[];
+  /**
+   * K2 §c: artık YALNIZ ilk boyama (hydration) için — doğruluk kaynağı uç
+   * (GET /api/admin/requests). Ebeveyn kendi membership_requests okumasını
+   * göçtüğünde bu prop tamamen kaldırılabilir; opsiyonel olduğu için o güne
+   * dek tsc'yi kırmez.
+   */
+  requests?: MembershipRequest[];
   onFeedback: (msg: string) => void;
   onLogActivity: (action: string, details: string) => Promise<void>;
-  onRefresh: () => Promise<void>;
+  /**
+   * Ebeveynin tam tazeleme tetikleyicisi (talepler sekmesinin bekleyen rozet
+   * sayacı + diğer sekmeler). Sekmenin kendi listesi artık uçtan yenilenir;
+   * bu çağrı yalnız ebeveyn state'i için kalmaya devam eder.
+   */
+  onRefresh?: () => Promise<void>;
 }
 
 type DurumFiltresi = "bekleyen" | "onayli" | "tumu";
@@ -54,7 +68,7 @@ type OnaySonucu = {
 };
 
 export function RequestsTab({
-  requests,
+  requests: propRequests,
   onFeedback,
   onLogActivity,
   onRefresh,
@@ -81,29 +95,121 @@ export function RequestsTab({
     toplam: number;
   } | null>(null);
 
-  const bekleyenSayisi = requests.filter(
-    (r) => !deletedIds.includes(r.id) && isPendingStatus(r.status)
-  ).length;
-  const onayliSayisi = requests.filter(
-    (r) => !deletedIds.includes(r.id) && !isPendingStatus(r.status)
-  ).length;
+  // ── K2 §c — LİSTE KAYNAĞI: GET /api/admin/requests ──────────────────────
+  // membership_requests SELECT'i anon/authenticated'dan kapanınca (FAZ2)
+  // sekme verisini yalnız uçtan alır. durum ve q artık SUNUCUDA filtrelenir
+  // (uç, aşağıdaki eski istemci filtrelerinin BİREBİR muadilini yapar) —
+  // kopya istemci filtreleri kaldırıldı. Sayaçlar da uçtan: `bekleyenSayisi`
+  // durum/q filtresinden bağımsız hesaplanır, eskiden tüm listenin üstünde
+  // sayıldığı için UX aynı kalır.
+  const [talepler, setTalepler] = useState<MembershipRequest[]>(
+    propRequests ?? []
+  );
+  const [uctan, setUctan] = useState(() => {
+    const all = propRequests ?? [];
+    return {
+      toplam: all.length,
+      bekleyen: all.filter((r) => isPendingStatus(r.status)).length,
+    };
+  });
 
-  const visibleRequests = requests
-    .filter((r) => !deletedIds.includes(r.id))
-    .filter(
-      (r) =>
-        durumFiltresi === "tumu" ||
-        (durumFiltresi === "bekleyen") === isPendingStatus(r.status)
-    )
-    .filter((r) => {
-      const q = arama.trim().toLocaleLowerCase("tr-TR");
-      if (!q) return true;
-      return (
-        r.full_name.toLocaleLowerCase("tr-TR").includes(q) ||
-        (r.parent_phone || "").includes(q) ||
-        (r.age_group || "").toLocaleLowerCase("tr-TR").includes(q)
+  // Arama debounce'u: filtre artık sunucuda; her tuş için uç tetiklenmez.
+  const [aramaGec, setAramaGec] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setAramaGec(arama.trim()), 250);
+    return () => clearTimeout(t);
+  }, [arama]);
+
+  // Bayaz yanıt koruması: hızlı durum/arama değişimlerinde geç gelen yanıt
+  // listeyi ezmesin.
+  const ynlSira = useRef(0);
+  const yenile = useCallback(async (): Promise<void> => {
+    const sira = ++ynlSira.current;
+    try {
+      const p = new URLSearchParams();
+      if (durumFiltresi === "bekleyen") p.set("durum", "bekliyor");
+      else if (durumFiltresi === "onayli") p.set("durum", "onayli");
+      if (aramaGec) p.set("q", aramaGec);
+      const qs = p.toString();
+      const res = await fetch(
+        qs ? `/api/admin/requests?${qs}` : "/api/admin/requests",
+        { headers: await personelBasliklari(), cache: "no-store" }
       );
+      const veri = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        veriler?: MembershipRequest[];
+        toplam?: number;
+        bekleyenSayisi?: number;
+      } | null;
+      if (sira !== ynlSira.current) return; // bayaz yanıtı yut
+      if (res.ok && veri?.ok && Array.isArray(veri.veriler)) {
+        setTalepler(veri.veriler);
+        setUctan({
+          toplam: veri.toplam ?? veri.veriler.length,
+          bekleyen:
+            veri.bekleyenSayisi ??
+            veri.veriler.filter((r) => isPendingStatus(r.status)).length,
+        });
+      } else {
+        // Eski ebeveyn-okumasının sessiz hatasıyla aynı davranış: liste
+        // olduğu gibi kalır.
+        console.warn("K2: /api/admin/requests okunamadı", res.status);
+      }
+    } catch (e) {
+      console.warn("K2: /api/admin/requests ağ hatası", e);
+    }
+  }, [durumFiltresi, aramaGec]);
+
+  // durum/arama her değiştiğinde uçtan yeniden çek (sunucu filtreli).
+  useEffect(() => {
+    void yenile();
+  }, [yenile]);
+
+  // Realtime aboneliği Yenile'nin güncel halini görmeli (durum/arama closure'ı).
+  const yenileRef = useRef(yenile);
+  useEffect(() => {
+    yenileRef.current = yenile;
+  }, [yenile]);
+
+  useEffect(() => {
+    // K2 quiet-post-FAZ2: SELECT kapanınca postgres_changes bu tabloda SESİZ
+    // kalır (abone rolü RLS'e takılır; kanal SUBSCRIBED görünmeye devam eder —
+    // bkz. realtime-club.ts K2 NOTU). Abonelik BİLİNÇLİ bırakıldı: revoke
+    // öncesi canlılık sağlar, sonrası zararsız. Handler saf "değişti → uçtan
+    // yeniden çek"tir (tek satır merge YOK). Kalıcı çözüm: pg_notify →
+    // broadcast, FAZ2.md §2.7.
+    const tetik = () => void yenileRef.current();
+    return subscribeClubTables({
+      supabase,
+      tables: ["membership_requests"],
+      channelName: "panel-talep-sekmesi",
+      onEvents: tetik,
+      onReload: tetik,
     });
+  }, []);
+
+  /** K2: sekme listesi uçtan yenilenir; ebeveyn state'i için eski callback de çağrılır. */
+  async function sonraYenile(): Promise<void> {
+    await yenile();
+    await onRefresh?.();
+  }
+
+  // Sayaçlar uçtan gelir (durum/q filtresinden BAĞIMSIZ — eski "tüm liste
+  // üstünde say" davranışının muadili); optimistic silinenler düşülür.
+  const silinenler = talepler.filter((r) => deletedIds.includes(r.id));
+  const bekleyenSayisi = Math.max(
+    0,
+    uctan.bekleyen - silinenler.filter((r) => isPendingStatus(r.status)).length
+  );
+  const onayliSayisi = Math.max(
+    0,
+    uctan.toplam -
+      uctan.bekleyen -
+      silinenler.filter((r) => !isPendingStatus(r.status)).length
+  );
+
+  // durum/q filtresi SUNUCUDA (K2); yalnız optimistic silme gizlemesi kaldı.
+  const visibleRequests = talepler.filter((r) => !deletedIds.includes(r.id));
 
   function mevkiSec(req: MembershipRequest): string {
     return requestPositions[req.id] || req.position || "Orta Saha";
@@ -171,7 +277,7 @@ export function RequestsTab({
           ? `${req.full_name} onaylandı (ID: ${sonuc.sporcuKodu}) ancak talep durumu güncellenemedi.`
           : `${req.full_name} (${mevkiSec(req)}) onaylandı. ID: ${sonuc.sporcuKodu} | Şifre: ${sonuc.pin}`
       );
-      await onRefresh();
+      await sonraYenile();
     } finally {
       setBusyRequestId(null);
     }
@@ -180,7 +286,7 @@ export function RequestsTab({
   /** Çoklu seçimdeki BEKLEYEN talepleri tek tek (sunucu sözleşmesi aynı) onaylar. */
   async function approveSelected() {
     if (busyRequestId || topluIlerleme) return;
-    const hedefler = requests.filter(
+    const hedefler = talepler.filter(
       (r) => seciliIds.includes(r.id) && isPendingStatus(r.status)
     );
     if (hedefler.length === 0) return;
@@ -204,7 +310,7 @@ export function RequestsTab({
     }
     setTopluIlerleme(null);
     setSeciliIds([]);
-    await onRefresh();
+    await sonraYenile();
     onFeedback(
       basarili === hedefler.length
         ? `${basarili} üyelik talebi onaylandı — sporcu ID/PIN kartların üzerinde, kopyalayabilirsiniz.`
@@ -246,7 +352,7 @@ export function RequestsTab({
         "Üyelik Talebi Silme",
         `${req.full_name} talebi silindi.`
       );
-      await onRefresh();
+      await sonraYenile();
     } finally {
       setBusyRequestId(null);
     }
@@ -264,7 +370,7 @@ export function RequestsTab({
   const mesgul = busyRequestId !== null || topluIlerleme !== null;
   // Seçim arasında tekil onaylanan/silinenler olursa sayaç bayatlamasın:
   // toplu çubuk yalnız hâlâ BEKLEYEN seçili kayıtları sayar.
-  const seciliBekleyenSayisi = requests.filter(
+  const seciliBekleyenSayisi = talepler.filter(
     (r) => seciliIds.includes(r.id) && isPendingStatus(r.status)
   ).length;
 
@@ -350,7 +456,7 @@ export function RequestsTab({
 
       {visibleRequests.length === 0 ? (
         <div className="rounded-2xl bg-[var(--bg-subtle)] border border-dashed border-[var(--border-strong)] p-8 text-center text-xs font-bold text-[var(--text-secondary)]">
-          {requests.length === 0
+          {uctan.toplam === 0
             ? "Henüz üyelik talebi yok."
             : "Bu filtrede talep bulunmuyor — filtreyi 'Tümü' yapmayı deneyin."}
         </div>

@@ -2,6 +2,16 @@
   "name": "ikbalspor-web-2",
   "version": "0.1.0",
   "private": true,
+  "browserslist": [
+    "chrome >= 111",
+    "and_chr >= 111",
+    "edge >= 111",
+    "safari >= 16.4",
+    "ios_saf >= 16.4",
+    "firefox >= 128",
+    "and_ff >= 136",
+    "samsung >= 21"
+  ],
   "scripts": {
     "dev": "next dev",
     "build": "next build",

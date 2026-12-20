@@ -31,8 +31,10 @@ export function PlayerRankingBadge({
     let active = true;
 
     (async () => {
+      // K2 okuma göçü: anon players tablosunu kaybediyor; sıralama listesi
+      // 5 kolonuyla PII'siz players_halka view'ından geliyor.
       const { data } = await supabase
-        .from("players")
+        .from("players_halka")
         .select("id, full_name, age_group, photo_url, skill_points");
       if (active && data) setPlayers(data as PlayerRow[]);
     })();

@@ -55,6 +55,36 @@ async function yoneticiBonusHeaderlari(): Promise<Record<string, string>> {
   return h;
 }
 
+/**
+ * K1: activity_logs silmeleri artık /api/admin/record personel ucundan geçer
+ * (AttendanceReport.tsx kanonik desen). Bu uçtaki `yoneticiBonusHeaderlari`
+ * ile aynı kimlik mantığıdır: cookie'li personel yolu otomatik, e-posta ile
+ * giriş yapan yönetici için Supabase token'ı Bearer eklenir.
+ */
+async function adminYaz(params: {
+  table: string;
+  islem: "delete" | "sil-toplu";
+  filtre: Record<string, unknown>;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch("/api/admin/record", {
+      method: "POST",
+      headers: await yoneticiBonusHeaderlari(),
+      body: JSON.stringify(params),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `İşlem tamamlanamadı (HTTP ${res.status}).` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Sunucuya ulaşılamadı. Bağlantınızı kontrol edin." };
+  }
+}
+
 export function ActivityLogsTab({ logs, onLogsChange, role, aktifMi = true }: ActivityLogsTabProps) {
   const { onay } = useOnay();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -209,11 +239,17 @@ export function ActivityLogsTab({ logs, onLogsChange, role, aktifMi = true }: Ac
     setSelectedIds((prev) => prev.filter((x) => x !== id));
     setFeedback("İşlem kaydı silindi.");
 
-    const { error } = await supabase.from("activity_logs").delete().eq("id", id);
+    // K1: Tek satır silme uca taşındı (delete + filtre.id); iyimser kaldırma
+    // ve hata durumunda snapshot'a dönüş aynen korundu.
+    const sil = await adminYaz({
+      table: "activity_logs",
+      islem: "delete",
+      filtre: { id },
+    });
 
-    if (error) {
+    if (!sil.ok) {
       onLogsChange?.(snapshot);
-      setFeedback("İşlem kaydı silinemedi, geri alındı: " + error.message);
+      setFeedback("İşlem kaydı silinemedi, geri alındı: " + sil.error);
     }
   }
 
@@ -241,12 +277,28 @@ export function ActivityLogsTab({ logs, onLogsChange, role, aktifMi = true }: Ac
     setSelectedIds((prev) => prev.filter((x) => !ids.includes(x)));
     setFeedback(`${ids.length} adet işlem kaydı silindi (${modeLabel}).`);
 
-    const { error } = await supabase.from("activity_logs").delete().in("id", ids);
+    // K1: Toplu silme `sil-toplu`'ya taşındı. Sunucu kapağı çağrı başına 500
+    // id (MAKS_TOPLU_ID) — liste 500'lük parçalara bölünür. Panel bugüne en
+    // fazla son 200 satırı yüklediği için pratikte tek parça gider; bölme
+    // ileriye dönük korumadır. İlk başarısız parçada durulur ve snapshot'a
+    // dönülür (eski davranış: hata varsa tüm liste geri geliyordu).
+    let silmeHatasi: string | null = null;
+    for (let i = 0; i < ids.length; i += 500) {
+      const parca = await adminYaz({
+        table: "activity_logs",
+        islem: "sil-toplu",
+        filtre: { ids: ids.slice(i, i + 500) },
+      });
+      if (!parca.ok) {
+        silmeHatasi = parca.error || null;
+        break;
+      }
+    }
     setBulkDeleting(false);
 
-    if (error) {
+    if (silmeHatasi) {
       onLogsChange?.(snapshot);
-      setFeedback("Toplu silme başarısız, geri alındı: " + error.message);
+      setFeedback("Toplu silme başarısız, geri alındı: " + silmeHatasi);
     }
   }
 

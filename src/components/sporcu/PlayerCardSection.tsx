@@ -10,7 +10,11 @@ import {
   useSpring,
   useTransform,
 } from "framer-motion";
-import { createClient } from "@/lib/supabase/client";
+import {
+  OTURUM_YOK_MESAJI,
+  sporcuIstem,
+  type SporcuIstemSonucu,
+} from "@/lib/player-api";
 import { Player } from "@/types/club";
 import { EASE, SPRING } from "@/lib/motion";
 import SmartImage from "@/components/ui/SmartImage";
@@ -23,8 +27,6 @@ import {
   kartKumesi,
   otomatikUnvan,
 } from "@/lib/card-tiers";
-
-const supabase = createClient();
 
 interface PlayerCardSectionProps {
   player: Player;
@@ -239,6 +241,30 @@ export function PlayerCardSection({
       ? playerExt.card_motto
       : VARSAYILAN_MOTTO
   );
+
+  // K1: sunucudaki stat tabanı. "kart" işlemi her +1'i AYRI yazma olarak
+  // uygular ve yeni değeri döner (route.ts "kart" dalı); bu referans yalnız
+  // SUNUCUDA doğrulanmış değerleri taşır. Kaydetme yarıda hata verirse
+  // uygulanmamış +1'ler bir sonraki kaydetmede yeniden denenir,
+  // uygulanmış olanlar iki kez yazılmaz.
+  const tabanRef = useRef<{
+    id: string;
+    degerler: Record<StatKey, number>;
+  } | null>(null);
+  if (!tabanRef.current || tabanRef.current.id !== player.id) {
+    tabanRef.current = {
+      id: player.id,
+      degerler: {
+        pace: initialPace,
+        shooting: initialShooting,
+        passing: initialPassing,
+        dribbling: initialDribbling,
+        defending: initialDefending,
+        physical: initialPhysical,
+      },
+    };
+  }
+
   const [saving, setSaving] = useState<boolean>(false);
   const [sharing, setSharing] = useState<boolean>(false);
   const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
@@ -456,18 +482,64 @@ export function PlayerCardSection({
       ...(payload as Partial<Player>),
     });
 
-    const { error } = await supabase
-      .from("players")
-      .update(payload)
-      .eq("id", player.id);
+    // K1: Buradan publishable anahtarla doğrudan tarayıcıya yazılan
+    // players.update (skill_points + 6 stat + card_title + card_motto —
+    // değerlerin tamamı istemcide seçiliyordu) /api/player/record "kart"
+    // dalına taşındı: her +1 sunucuda ayrı yazılır; puan düşümü, 0/99
+    // kontrolleri ve unvan türetmesi (otomatikUnvan) artık sunucudadır.
+    // Motto da aynı dalın kimlik kısmıyla yazılır; card_title istemciden
+    // asla gönderilmez.
+    const taban = tabanRef.current!.degerler;
+    const artislar: StatKey[] = [];
+    const plan: Array<[StatKey, number]> = [
+      ["pace", pace],
+      ["shooting", shooting],
+      ["passing", passing],
+      ["dribbling", dribbling],
+      ["defending", defending],
+      ["physical", physical],
+    ];
+    for (const [alan, deger] of plan) {
+      const adet = Math.max(0, Math.trunc(deger - taban[alan]));
+      for (let i = 0; i < adet; i++) artislar.push(alan);
+    }
+
+    const hataMetni = (sonuc: SporcuIstemSonucu) =>
+      sonuc.durum === 401 ? OTURUM_YOK_MESAJI : String(sonuc.error || "bilinmeyen hata");
+
+    let hata: string | null = null;
+    let hataKodu = "";
+
+    for (const alan of artislar) {
+      const sonuc = await sporcuIstem("kart", { alan });
+      if (!sonuc.ok) {
+        hata = hataMetni(sonuc);
+        hataKodu = String(sonuc.kod || "");
+        break;
+      }
+      // Sunucunun döndürdüğü değer artık o statın gerçek tabanıdır;
+      // yarıda kalan kaydetmede yalnız uygulanmamış +1'ler yeniden denenir.
+      const guncelDeger = Number((sonuc as { deger?: unknown }).deger);
+      taban[alan] = Number.isFinite(guncelDeger) ? guncelDeger : taban[alan] + 1;
+    }
+
+    if (!hata) {
+      const kimlik = await sporcuIstem("kart", { card_motto: cleanMotto });
+      if (!kimlik.ok) {
+        hata = hataMetni(kimlik);
+        hataKodu = String(kimlik.kod || "");
+      }
+    }
 
     setSaving(false);
 
-    if (error) {
+    if (hata) {
       const schemaMissing =
-        error.message.includes("schema cache") ||
-        error.message.includes("column") ||
-        error.message.includes("does not exist");
+        hataKodu === "column_missing" ||
+        hataKodu.includes("42703") ||
+        hata.includes("schema cache") ||
+        hata.includes("column") ||
+        hata.includes("does not exist");
 
       if (schemaMissing) {
         const fallbackMsg =
@@ -477,7 +549,7 @@ export function PlayerCardSection({
         return;
       }
 
-      const msg = "Kart kaydedilemedi: " + error.message;
+      const msg = "Kart kaydedilemedi: " + hata;
       setStatusMsg({ ok: false, text: msg });
       onFeedback?.(msg);
       return;

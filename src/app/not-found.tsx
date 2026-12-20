@@ -29,6 +29,7 @@ export default function NotFound() {
             width={88}
             height={88}
             sizes="88px"
+            priority
             className="h-full w-full object-contain rounded-full"
           />
         </div>

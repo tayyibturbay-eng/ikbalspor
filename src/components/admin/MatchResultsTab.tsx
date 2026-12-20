@@ -19,6 +19,50 @@ function macGoreviMi(taskType?: string | null): boolean {
 
 const supabase = createClient();
 
+/**
+ * K1: Yetkili /api/* çağrıları için kimlik başlıkları (AttendanceReport deseni).
+ * Antrenörler HttpOnly `ikbal_staff` çerezini tarayıcı otomatik gönderir;
+ * Supabase Auth ile giriş yapan yönetici için access token Bearer eklenir.
+ */
+async function personelBasliklari(): Promise<Record<string, string>> {
+  const basliklar: Record<string, string> = { "Content-Type": "application/json" };
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (token) basliklar.Authorization = `Bearer ${token}`;
+  return basliklar;
+}
+
+/**
+ * K1: FAZ 2 — tarayıcıdan doğrudan Supabase yazmaları /api/admin/record tek
+ * kapısına taşındı (kanonik desen: AttendanceReport.tsx). Okumalar (skor
+ * hydrate, tahmin listeleri, oyuncu toplamları) anon kalır. `upsert` yalnız
+ * match_results için geçerlidir ve onConflict="match_id" sunucuda SABİTTİR.
+ */
+async function adminYaz(params: {
+  table: string;
+  islem: "insert" | "update" | "delete" | "upsert";
+  veri?: Record<string, unknown>;
+  filtre?: Record<string, unknown>;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch("/api/admin/record", {
+      method: "POST",
+      headers: await personelBasliklari(),
+      body: JSON.stringify(params),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.ok) {
+      return { ok: false, error: data?.error || `İşlem tamamlanamadı (HTTP ${res.status}).` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Sunucuya ulaşılamadı. Bağlantınızı kontrol edin." };
+  }
+}
+
 interface GoalEntry {
   player_id: string;
   player_name: string;
@@ -342,8 +386,13 @@ export function MatchResultsTab({
       const scorerNames = goalEvents.map((g) => g.player_name);
       const actualScorerText = scorerNames.join(", ");
 
-      const { error: resError } = await supabase.from("match_results").upsert(
-        {
+      // K1: FAZ 2 yazma kapısı — upsert artık /api/admin/record'da. Eski
+      // { onConflict: "match_id" } istemci argümanı kalktı; çakışma anahtarı
+      // sunucuda sabit (UPSERT_ON_CONFLICT), gövdedeki match_id UUID olmalı.
+      const skorYazim = await adminYaz({
+        table: "match_results",
+        islem: "upsert",
+        veri: {
           match_id: activeMatch.id,
           home_goals: homeGoals,
           away_goals: awayGoals,
@@ -352,11 +401,12 @@ export function MatchResultsTab({
           is_finalized: true,
           updated_at: new Date().toISOString(),
         },
-        { onConflict: "match_id" }
-      );
+      });
 
-      if (resError) {
-        onFeedback(`Maç sonucu kaydedilemedi: ${resError.message}`);
+      if (!skorYazim.ok) {
+        onFeedback(
+          `Maç sonucu kaydedilemedi: ${skorYazim.error || "bilinmeyen hata"}`
+        );
         return;
       }
 
@@ -386,17 +436,27 @@ export function MatchResultsTab({
       for (const pid of allGoalPlayerIds) {
         const deltaGoals = (nextMap.get(pid) || 0) - (prevMap.get(pid) || 0);
         if (deltaGoals === 0) continue;
+        // K2: players ANA TABLO okuması players_halka view'ına taşındı — tek
+        // tüketilen kolon goals_scored sayacı view'da var
+        // (20261220180000:122), PII gerekmez. View definer semantiğiyle AYNI
+        // tabloyu okur; delta hesabının tazelik davranışı birebir aynıdır.
         const { data: scorerRow } = await supabase
-          .from("players")
+          .from("players_halka")
           .select("goals_scored")
           .eq("id", pid)
           .maybeSingle();
         if (scorerRow && "goals_scored" in scorerRow) {
           const prevGoals = Number(scorerRow.goals_scored ?? 0);
-          await supabase
-            .from("players")
-            .update({ goals_scored: Math.max(0, prevGoals + deltaGoals) })
-            .eq("id", pid);
+          // K1: yazma /api/admin/record'dan (goals_scored kolon beyaz
+          // listesinde). Eski kodda bu güncellemenin hatası YOK sayılıyordu —
+          // ana kayıt (skor) yazıldıktan sonra gol istatistiği akışı
+          // kesmesin; burada da aynı şekilde ihmal ediliyor.
+          await adminYaz({
+            table: "players",
+            islem: "update",
+            veri: { goals_scored: Math.max(0, prevGoals + deltaGoals) },
+            filtre: { id: pid },
+          });
         }
       }
 
@@ -468,16 +528,22 @@ export function MatchResultsTab({
         );
         const deltaPoints = Math.max(0, earned - prevAwarded);
 
-        await supabase
-          .from("match_predictions")
-          .update({
+        // K1: FAZ 2 yazma kapısı. Tahmin puan matematiği (earned/deltaPoints
+        // hesabı) yukarıda AYNEN duruyor; yalnız UPDATE /api/admin/record'dan
+        // geçiyor (match_predictions beyaz listesi update-only — beş kolon da
+        // listede). Eski kodda hata yok sayılıyordu, burada da aynı.
+        await adminYaz({
+          table: "match_predictions",
+          islem: "update",
+          veri: {
             actual_home_score: homeGoals,
             actual_away_score: awayGoals,
             actual_scorer_name: actualScorerText || null,
             awarded_points: earned,
             points_earned: earned,
-          })
-          .eq("id", pred.id);
+          },
+          filtre: { id: pred.id },
+        });
 
         const targetPlayerId = String(pred.player_id || "").trim();
         if (deltaPoints > 0 && targetPlayerId) {
@@ -490,9 +556,17 @@ export function MatchResultsTab({
 
       let totalAwardedPlayers = 0;
       for (const [playerId, delta] of addedPointsByPlayer.entries()) {
+        // K2: Eski okuma select("*") ile ana tablodan tüm satırı çekiyordu ama
+        // döngü YALNIZ points ve skill_points sayaçlarını okuyor — ikisi de
+        // players_halka'da var (20261220180000:117). Kolonlar artık açıkça
+        // seçiliyor; PII hiç ağa çıkmaz. "kolon var mı" kontelleri geçerliliğini
+        // korur: view bu iki kolonla tanımlıdır (migration'da kolon düşerse
+        // view zaten oluşturulamaz), dolayısıyla view varsa anahtarlar payload'ta
+        // her zaman vardır ve eski select("*")'ın sağlıklı-şema davranışıyla
+        // birebir aynı dal yürür.
         const { data: freshPlayer } = await supabase
-          .from("players")
-          .select("*")
+          .from("players_halka")
+          .select("points, skill_points")
           .eq("id", playerId)
           .maybeSingle();
 
@@ -511,7 +585,15 @@ export function MatchResultsTab({
           updatePayload.points = delta;
         }
 
-        await supabase.from("players").update(updatePayload).eq("id", playerId);
+        // K1: puan işleme yazması da /api/admin/record'da (points ve
+        // skill_points kolon beyaz listesinde). Delta hesabı yukarıda
+        // olduğu gibi kaldı; eski koddaki gibi hata yok sayılıyor.
+        await adminYaz({
+          table: "players",
+          islem: "update",
+          veri: updatePayload,
+          filtre: { id: playerId },
+        });
       }
 
       setPreviousGoalEvents(goalEvents);

@@ -37,7 +37,7 @@ export default function ClubAboutPage() {
       <div className="max-w-6xl w-full mx-auto space-y-8">
         <Vitrin>
           <section className="k-artik p-6 sm:p-8 space-y-4">
-            <span className="k-koz text-[10px] !text-[var(--brand-red)] block">
+            <span className="k-koz text-[10px] !text-[var(--brand-red-text)] block">
               KULÜP TARİHÇESİ
             </span>
             <h2 className="k-posta text-2xl text-[var(--text-primary)]">
@@ -89,7 +89,7 @@ export default function ClubAboutPage() {
               className="k-artik border-t-4 border-t-[var(--brand-red)] p-6 sm:p-7 h-full flex flex-col justify-between space-y-3"
             >
               <div className="space-y-3">
-                <span className="k-koz text-[10px] !text-[var(--brand-red)] block">
+                <span className="k-koz text-[10px] !text-[var(--brand-red-text)] block">
                   MİSYONUMUZ
                 </span>
                 <h3 className="k-posta text-xl sm:text-2xl text-[var(--text-primary)]">
@@ -109,7 +109,7 @@ export default function ClubAboutPage() {
         <Vitrin>
           <section className="k-artik p-6 sm:p-8 space-y-5">
             <div className="space-y-1">
-              <span className="k-koz text-[10px] !text-[var(--brand-red)] block">
+              <span className="k-koz text-[10px] !text-[var(--brand-red-text)] block">
                 RESMİ BİLGİLER
               </span>
               <h2 className="k-posta text-2xl text-[var(--text-primary)]">

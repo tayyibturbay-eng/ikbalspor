@@ -64,3 +64,39 @@ Kod hazır olduğunda sırayla:
 5. Rol tablosu (`staff_roles`) kur; `admin_reset_*` RPC'lerini ve RLS'i ona bağla.
 6. Web paneli hâlâ birçok tabloya anon anahtarla yazıyor (eğitim, aidat, envanter, yoklama).
    Kalıcı çözüm: bu işlemleri `personeliDogrula` ile korunan API rotalarına taşımak.
+
+## 20.12 — Kalıcı hız sayacı (Upstash) + hesap kilidi
+
+**Ne değişti (FAZ 2 §2.5.1 / §2.5.2 / §2.6.1):**
+- **Kalıcı sayaç:** `src/lib/rate-limit.ts` bellek içi `Map` kullanmaya devam eder
+  (bazı route'lar onu çağırır), ama PIN brute-force'un dayandığı `pin-login` ve
+  cron'u koruyan `mac-yedek` artık `src/lib/rate-limit-upstash.ts` içindeki
+  `sureliSinir(anahtar, limit, pencereSaniye)` helper'ını kullanır. Env varsa sayaç
+  Upstash Redis'te durur → tüm Lambda örnekleri TEK sayacı görür (eskiden her Lambda
+  ayrı sayıyordu, sınır sembolikti).
+  - `pin-login`: aynı limitler korundu — kod+IP başına **8 / 15 dk**, IP başına **40 / saat** (sporcu ve antrenör ayrı kovalar).
+  - `mac-yedek`: ek olarak **4 / saat GLOBAL** tavan (IP değil; cron'da kullanıcı IP'si yok) — CRON_SECRET'e savunma derinliği.
+- **Hesap kilidi (§2.5.2):** `player_credentials` ve `coach_credentials` tablolarına
+  `failed_attempts` (int, default 0) ve `locked_until` (timestamptz) eklendi. Aynı
+  hesap üst üste **5 hatalı** denemeden sonra **15 dk** girişe kapanır; **başarılı
+  girişte sayaç sıfırlanır**. Kilitli hesap doğru PIN girse bile reddedilir; yanıt
+  `wrong_pin` kod ailesinde kalır (mesaj: "Çok fazla deneme — 15 dk bekleyin") —
+  mobil istemciler bozulmaz. Zorlama `/api/auth/pin-login` route'undadır (service-role).
+- **Giriş denemesi kaydı (§2.6.1):** her deneme (başarılı + hatalı) `login_attempts`
+  tablosuna yazılır (`ts, rol, hedef, ip, ok`). Bu tablo **RLS AÇIK + POLİTİKA BİLEREK
+  YOK** → yalnız service role (sunucu) okur/yazar; istemci erişemez.
+
+**Çalıştırılması ŞART olan SQL:**
+`supabase/migrations/20261220150000_hesap_kilidi.sql` Supabase SQL panelinde
+çalıştırılmalı. İdempotenttir ("add column if not exists" + "create table if not
+exists"), HER ZAMAN güvenle tekrar koşar. Kod tarafı kolonları bulamazsa giriş
+yine çalışır (fail-open), yani deploy ile SQL arasındaki sıraya gerek yok — ama
+kilit ancak SQL koşulduktan sonra aktifleşir.
+
+**Fail-open / Upstash durumu:** `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN`
+Vercel env'ine (Production) eklenene kadar **middleware de bu helper'lar da fail-open**
+çalışır: sayaç bellek içi `sinirla`ya düşer (bugünkü zayıf davranış sürer), Upstash'a
+ulaşılamazsa yine bellek içine düşer ve **asla kullanıcıyı kilitlemez / throw etmez**.
+Vercel'de iki değişken tanımlanınca kalıcı sayaç kendiliğinden etkinleşir; ayrıca
+middleware de (zaten Upstash tabanlı) oturum/IP kovalarını kalıcı saymaya devam eder.
+`.env.example` iki değişkeni ve fail-open notunu içerir.

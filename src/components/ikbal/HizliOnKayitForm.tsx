@@ -107,19 +107,29 @@ export default function HizliOnKayitForm() {
       setAcikRizaOnay(false);
       setVeliYasalOnay(false);
       setIletisimOnay(false);
+    } catch {
+      // Ağ hatası (offline/erişilemez uç): butona basıp hiçbir şey görmemek
+      // yerine görünür, şefkatli bir hata bırak (kayit sayfasıyla aynı söz).
+      setPreRegFeedback({
+        type: "err",
+        text: "Bağlantı kurulamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.",
+      });
     } finally {
       setPreRegSaving(false);
     }
   }
 
   return (
+    // height/marginTop animasyonu kaldırıldı: ev kuralı yalnız transform +
+    // opacity (bkz. globals.css "ANİMASYON TANIMLARI"); yükseklik açılışı
+    // yerine hafif yukarı kayma + soluk alma veriliyor, boşluk statik mt-6.
     <motion.form
       onSubmit={handleQuickPreRegister}
-      initial={azaltilmis ? false : { opacity: 0, height: 0, marginTop: 0 }}
-      animate={{ opacity: 1, height: "auto", marginTop: 24 }}
-      exit={azaltilmis ? undefined : { opacity: 0, height: 0, marginTop: 0 }}
+      initial={azaltilmis ? false : { opacity: 0, y: -8 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={azaltilmis ? undefined : { opacity: 0, y: -8 }}
       transition={SPRING.yumusak}
-      className="overflow-hidden text-left max-w-2xl mx-auto"
+      className="text-left max-w-2xl mx-auto mt-6"
     >
       <div className="rounded-3xl bg-white/10 border border-white/15 backdrop-blur-md p-5 sm:p-7 space-y-3.5">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

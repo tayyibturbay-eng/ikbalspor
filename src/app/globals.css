@@ -29,6 +29,11 @@
   --brand-ink: #02274c;
   --brand-navy-hover: #13315c;
   --brand-navy-soft: rgba(11, 37, 69, 0.08);
+  /* DOLGU mavisi: buton/çip/rozet zemini. Açık temada --brand-navy ile
+     birebir aynı (#02274c — açık görünüm DEĞİŞMEZ); koyu temada #02274c
+     yüzeylerde (#0d1626) ~1.1:1'e düşüp şekli yuttuğu için tek tema
+     duyarlı hali burada tutulur. METİN için bu değil, --brand-ink kullanılır. */
+  --brand-navy-fill: #02274c;
   --brand-red-hover: #991b1b;
   --brand-red-soft: rgba(185, 28, 28, 0.08);
   /* Metin kırmızısı: koyu temada #a60514 #0d1626 üstünde ~2.3:1'e düşer;
@@ -79,6 +84,11 @@ html[data-theme="dark"] {
   --brand-navy-soft: rgba(148, 184, 226, 0.14);
   --brand-red-soft: rgba(248, 113, 113, 0.14);
   --brand-red-text: #fda4af;
+  /* Koyu temada dolgu mavisi: #0d1626 yüzeyinde ayrışan, beyaz metni ≥4.5:1
+     taşıyan açık lacivert; hover bunun bir tık açığı (yön açık tema ile aynı
+     mantıkta kalır — koyuda hover koyulaşmaz, aydınlanır). */
+  --brand-navy-fill: #1d4f91;
+  --brand-navy-hover: #2a5da8;
 
   --bg-canvas: #060b14;
   --bg-surface: #0d1626;
@@ -451,7 +461,7 @@ body {
     white-space: nowrap;
     overflow: hidden;
     color: #fff;
-    background: var(--brand-navy);
+    background: var(--brand-navy-fill);
     transition:
       transform 0.25s cubic-bezier(0.32, 0.72, 0, 1),
       box-shadow 0.3s ease,
@@ -509,8 +519,8 @@ body {
   }
 
   .k-buton--lacivert {
-    background: var(--brand-navy);
-    border-color: color-mix(in srgb, var(--brand-navy) 70%, #fff);
+    background: var(--brand-navy-fill);
+    border-color: color-mix(in srgb, var(--brand-navy-fill) 70%, #fff);
   }
 
   .k-buton--lacivert:hover {
@@ -562,7 +572,9 @@ body {
   }
 
   .k-alan:focus {
-    border-color: var(--brand-navy);
+    /* koyu temada #02274c çerçeve yüzeyde kayboluyor — --brand-ink açıkta
+       birebir aynı renk, koyuda okunur odak halkası verir. */
+    border-color: var(--brand-ink);
     background: var(--bg-surface);
     box-shadow: 0 0 0 3px var(--brand-navy-soft);
   }
@@ -576,6 +588,13 @@ body {
     min-height: 4.5rem;
   }
 
+  /* Kilitli alan "düzenlenebilir" numarası yapmasın — k-buton:disabled'ın
+     girdi karşılığı (maç saati kilitli tahmin kutuları, pasif formlar). */
+  .k-alan:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
   /* 18.12 (kullanıcı: "koyu temada formasyon ve oyun planı kutusunun
      içindekiler belirsizleşiyor"): Windows/Chrome native <option> listesini
      KODUKLAMA beyaz zemine boyar; koyu temadaki açık renk metin o beyazda
@@ -584,6 +603,29 @@ body {
   select.k-alan optgroup {
     background-color: var(--bg-surface);
     color: var(--text-primary);
+  }
+
+  /* Aynı koruma tüm yerel select'ler için (Maç Merkezi / ana sayfa fikstür
+     takım seçicileri k-alan taşımıyor): koyu temada Windows/Chrome seçenek
+     listesini beyaza boyayıp açık metni yutmasın. Eleman seçicisi olduğu için
+     option'a verilen herhangi bir sınıf yardımcı sınıfı yine kazanır. */
+  select option,
+  select optgroup {
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
+  }
+
+  /* — Seçim: appearance-none kutulara görünen chevron (affordance) —
+     Takım/diziliş seçicileri appearance-none kullanıp okunu hiç
+     çizmiyordu; düz metin kutusundan farksız görünüyordu. */
+  .k-secim {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-inline-end: 2.25rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' stroke='%238b98ad' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 0.75rem 0.5rem;
   }
 
   /* — Etiket: rozet ailesi (varyantlar bağımsız da çalışır) — */
@@ -714,6 +756,10 @@ body {
   .k-perde > span {
     display: block;
     animation: k-perde-acis 0.25s ease-out both;
+    /* HomeView hero iki satırı --perde-gecikme ile kademeli açıyordu ama CSS
+       değişkeni hiç tüketmiyordu — iki satır aynı anda beliriyordu. Şimdi
+       satır bazlı gecikme gerçekten uygulanıyor (variable verilmeyince 0s). */
+    animation-delay: var(--perde-gecikme, 0s);
   }
 
   /* — Kılçık: tablo / satır listesi satırı — */
@@ -766,7 +812,7 @@ body {
   }
 
   .k-kilcik:hover .k-kilcik-no {
-    color: var(--brand-red);
+    color: var(--brand-red-text);
   }
 
   /* — Tel ayracı — */
