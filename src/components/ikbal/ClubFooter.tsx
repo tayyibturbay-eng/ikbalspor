@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { KayitBandi } from "@/components/ikbal/Motion";
+import { KayitBandi } from "@/components/ikbal/KayitBandi";
 
 const KULUP_LINKS = [
   { href: "/kulubumuz", label: "Kulübümüz" },

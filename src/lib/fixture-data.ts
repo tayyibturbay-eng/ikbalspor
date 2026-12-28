@@ -1,5 +1,17 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+/**
+ * 28.12 kolon projeksiyonu: select("*") yerine aşağıdaki kolon listesi
+ * çekiliyor (cekFixtureData). LISTENEN YERLER: MacMerkeziView (kart + puan
+ * durumu), PlayerPuanDurumuSection ve ikbalMacMi(). `opponent` bilerek
+ * listede YOK — tasks_assignments'ta öyle bir kolon yok (select("*")'ta
+ * undefined geliyordu; kolon listesinde sorgu 42703 patlar; home-data.ts
+ * :165'teki aynı tuzak). Tip'te durma sebebi savunmacı `|| opponent`
+ * zincirlerinin mobil ikizlerle aynı şekli koruması.
+ */
+export const FIXTURE_SELECT =
+  "id,title,task_type,age_group,lig_grubu,event_date,match_time,location,home_team,away_team,home_goals,away_goals,score,week";
+
 export interface FixtureRow {
   id: string;
   title?: string | null;
@@ -111,23 +123,56 @@ export function fetchFixtureData(
  * eksik hesaplanmasın. Liste tarafında ikbalMacMi() süzgeci çalışır.
  * Eskiden burada bir .limit(120) vardı — sezon ilerledikçe maç kesme
  * riski taşıyordu; sayfalamalı çekim o riski kapatır.
+ *
+ * 28.12 iki onarım: (1) select("*") → FIXTURE_SELECT kolon projeksiyonu;
+ * (2) sayfalar SERİ beklemeden çekiliyor — 0. sayfa gelir, dolu (500) ise
+ * kalan sayfalar (500..4500) Promise.all ile PARALEL istenir ve kısa
+ * dönen ilk sayfada biriktirme durdurulur. Turların toplam süresi tek
+ * sayfa süresine iner; sıralama event_date,id olduğu için paralel sonuçlar
+ * sırayla biriktirilir (dizin sırası = sayfa sırası). 28.12'de event_date
+ * penceresi BİLEREK eklenmedi — sezon sınırı yok, eski limit(120) tuzağına
+ * dönüş olur (yukarıdaki not).
  */
+const SAYFA_BOYU = 500;
+const MAKS_SAYFA_SAYISI = 10; // 500 × 10 = 5000 satır tavanı (eski davranışla aynı)
+
+async function fixtureSayfasi(
+  supabase: SupabaseClient,
+  from: number
+): Promise<FixtureRow[] | null> {
+  const { data, error } = await supabase
+    .from("tasks_assignments")
+    .select(FIXTURE_SELECT)
+    .order("event_date", { ascending: true })
+    .order("id", { ascending: true })
+    .range(from, from + SAYFA_BOYU - 1);
+  if (error || !data) return null;
+  return data as FixtureRow[];
+}
+
 async function cekFixtureData(
   supabase: SupabaseClient
 ): Promise<FixtureData> {
   const [tumSatirlar, scoresRes] = await Promise.all([
     (async () => {
       const birikim: FixtureRow[] = [];
-      for (let from = 0; from < 5000; from += 500) {
-        const { data, error } = await supabase
-          .from("tasks_assignments")
-          .select("*")
-          .order("event_date", { ascending: true })
-          .order("id", { ascending: true })
-          .range(from, from + 499);
-        if (error || !data) break;
-        birikim.push(...(data as FixtureRow[]));
-        if (data.length < 500) break;
+      const ilk = await fixtureSayfasi(supabase, 0);
+      if (ilk) {
+        birikim.push(...ilk);
+        if (ilk.length === SAYFA_BOYU) {
+          // Sayfa 0 dolu: kalan sayfalar paralel; kısa dönen ilk sayfada dur.
+          const kalanlar = await Promise.all(
+            Array.from(
+              { length: MAKS_SAYFA_SAYISI - 1 },
+              (_, i) => fixtureSayfasi(supabase, (i + 1) * SAYFA_BOYU)
+            )
+          );
+          for (const sayfa of kalanlar) {
+            if (!sayfa) break; // hata: eski seri döngü gibi birikeni döndürür
+            birikim.push(...sayfa);
+            if (sayfa.length < SAYFA_BOYU) break;
+          }
+        }
       }
       return birikim;
     })(),

@@ -1,6 +1,13 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  Suspense,
+  useCallback,
+  useEffect,
+  use,
+  useMemo,
+  useState,
+} from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -198,32 +205,36 @@ function AppleLogo({ className = "w-6 h-6" }: { className?: string }) {
 }
 
 /**
- * Ana sayfa GÖRÜNÜMÜ. Verinin İLK kaynağı sunucudur (page.tsx → unstable_cache);
- * bu bileşen initial ile hydrate edilir, boş iskelet göstermez.
- * Realtime yalnız dar bir abone listesidir (tasks_assignments, match_results,
- * club_messages, players) ve gelen payload'I doğrudan state'e uygular;
- * tam yeniden-çekme yalnızca bağlantı kopunca yapılır.
- * initial yoksa (sunucu çekimi başarısız) eski istemci davranışına düşer.
+ * Ana sayfa GÖRÜNÜMÜ (28.12 streaming). Verinin İLK kaynağı sunucudur
+ * (page.tsx → unstable_cache) ama artık PROMISE olarak geçer: hero, slogan
+ * bandı ve statik bölümler Supabase'i BEKLEMEDEN akar; yalnız veri isteyen
+ * üç bölüm (Rakamlar / Fikstür / Duyuru) kendi <Suspense> sınırında use()
+ * ile çözülür. HomeView'ın kendisi askıya DÜŞMEZ — promise yalnız sınır
+ * çocuklarında use() ile okunur; paylaşılan state ve TEK realtime
+ * aboneliği burada yaşar. Sunucu çekimi patlarsa (promise=null) boundary
+ * çocukları iskelette kalır ve eski istemci tam-çekim yolu devreye girer.
  */
-export default function HomeView({ initial }: { initial?: HomeSummary | null }) {
-  const [allTasks, setAllTasks] = useState<HomeTaskRow[]>(
-    () => initial?.tasks ?? []
-  );
+export default function HomeView({
+  initialPromise,
+}: {
+  initialPromise: Promise<HomeSummary | null>;
+}) {
+  const [allTasks, setAllTasks] = useState<HomeTaskRow[]>([]);
   const [matchResultsMap, setMatchResultsMap] = useState<
     Record<string, MatchResultRecord>
-  >(() => initial?.resultsMap ?? {});
+  >({});
   const [recentAnnouncements, setRecentAnnouncements] = useState<
     AnnouncementItem[]
-  >(() => initial?.announcements ?? []);
-  const [recentMedia, setRecentMedia] = useState<HomeMediaPreview[]>(
-    () => initial?.media ?? []
-  );
-  const [playerCount, setPlayerCount] = useState<number>(
-    () => initial?.playerCount ?? 0
-  );
+  >([]);
+  const [recentMedia, setRecentMedia] = useState<HomeMediaPreview[]>([]);
+  const [playerCount, setPlayerCount] = useState<number>(0);
   const [showIosGuide, setShowIosGuide] = useState<boolean>(false);
   const [showBetaNotice, setShowBetaNotice] = useState<boolean>(false);
-  const [ozetYukleniyor, setOzetYukleniyor] = useState<boolean>(!initial);
+  const [ozetYukleniyor, setOzetYukleniyor] = useState<boolean>(true);
+  // Sunucu sözü (ya da istemci tam çekimi) state'e bir kez işlendi mi?
+  // Sınır çocukları bu bayrakla canlı state mi sunucu verisi mi gösterdiğine
+  // karar verir; realtime merge'leri yalnız canlı state üzerinden akar.
+  const [canliMi, setCanliMi] = useState<boolean>(false);
   const [heroLogoSrc, setHeroLogoSrc] = useState("/logo.png");
   const azaltilmis = useReducedMotion();
 
@@ -238,6 +249,7 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
     setRecentMedia(s.media);
     setPlayerCount(s.playerCount);
     setOzetYukleniyor(false);
+    setCanliMi(true);
   }, []);
 
   // Tam tazeleme YALNIZ bağlantı kopunca (onReload) ya da sunucu ilk
@@ -406,19 +418,39 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
       });
     };
 
-    if (!initial) {
-      // Sunucu ilk çekimi yok: lazy chunk indirmesiyle yarışmadan doldur.
+    // 28.12 streaming: sunucu sözü BURADA beklenir (HomeView askıya düşmez;
+    // use() yalnız Suspense çocuklarında). Veri varsa state'e tohumlanır ve
+    // abonelik boşluk zamanında başlar; sunucu çekimi patlamışsa (null)
+    // eski istemci yolu: lazy chunk indirmesiyle yarışmadan tam çekim.
+    const istemciYolu = () => {
       timer = window.setTimeout(() => {
         void reloadOzet();
       }, 0);
       aboneOl();
-    } else if (typeof window.requestIdleCallback === "function") {
-      // Boşluk zamanı: supabase chunk'i (~246 KB) ilk boya/LCP yoluna değil,
-      // sonrasına iner; en geç 3 sn içinde bağlanılır.
-      beklemeId = window.requestIdleCallback(aboneOl, { timeout: 3000 });
-    } else {
-      beklemeId = window.setTimeout(aboneOl, 1200);
-    }
+    };
+
+    initialPromise.then(
+      (server) => {
+        if (iptal) return;
+        if (server) {
+          applySummary(server);
+          // Boşluk zamanı: supabase chunk'i (~246 KB) ilk boya/LCP yoluna değil,
+          // sonrasına iner; en geç 3 sn içinde bağlanılır.
+          if (typeof window.requestIdleCallback === "function") {
+            beklemeId = window.requestIdleCallback(aboneOl, { timeout: 3000 });
+          } else {
+            beklemeId = window.setTimeout(aboneOl, 1200);
+          }
+        } else {
+          istemciYolu();
+        }
+      },
+      () => {
+        // Söz reddedilirse (unstable_cache sarmalayıcısı zırhlı; savunma)
+        // aynı eski düşüş: tam istemci çekimi + hemen abonelik.
+        if (!iptal) istemciYolu();
+      }
+    );
 
     return () => {
       iptal = true;
@@ -432,7 +464,7 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
       }
       unsubscribe?.();
     };
-  }, [initial, reloadOzet, applyHomeEvents]);
+  }, [initialPromise, applySummary, reloadOzet, applyHomeEvents]);
 
   useEffect(() => {
     if (!showIosGuide) return;
@@ -442,44 +474,6 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
     window.addEventListener("keydown", tusTuza);
     return () => window.removeEventListener("keydown", tusTuza);
   }, [showIosGuide]);
-
-  const fixtureTasksForWidget = useMemo(
-    () =>
-      allTasks.map((t) => ({
-        ...t,
-        task_type: t.task_type || "mac",
-      })),
-    [allTasks]
-  );
-
-  const matchResultsForWidget = useMemo<ClubMatchResult[]>(() => {
-    const list: ClubMatchResult[] = [];
-    for (const row of allTasks) {
-      const rec = matchResultsMap[row.id];
-      if (
-        rec &&
-        rec.home_goals !== null &&
-        rec.home_goals !== undefined &&
-        rec.away_goals !== null &&
-        rec.away_goals !== undefined
-      ) {
-        const sides = splitMatchSides(row);
-        list.push({
-          id: row.id,
-          title: row.title,
-          home_team: row.home_team || sides.left,
-          away_team: row.away_team || sides.right,
-          home_score: Number(rec.home_goals),
-          away_score: Number(rec.away_goals),
-          match_date: row.event_date,
-          age_group: row.age_group,
-          location: row.location,
-          created_at: row.created_at,
-        });
-      }
-    }
-    return list;
-  }, [allTasks, matchResultsMap]);
 
   const isPlayStoreLive =
     ANDROID_APP_CONFIG.isPublished && Boolean(ANDROID_APP_CONFIG.playStoreUrl);
@@ -514,7 +508,7 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
           width={320}
           height={320}
           sizes="(min-width: 640px) 320px, 256px"
-          priority
+          fetchPriority="low"
           onError={() => {
             if (heroLogoSrc !== "/logo-square.png") {
               setHeroLogoSrc("/logo-square.png");
@@ -523,7 +517,10 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
           className="k-sarkac pointer-events-none absolute -bottom-16 -left-10 w-64 sm:w-80 h-auto opacity-[0.06] select-none"
         />
 
-        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 pt-10 sm:pt-12 pb-14 sm:pb-16">
+        {/* 28.12 çift girinti onarımı: sayfa zaten KulupGenelKapsayici içinde
+            (max-w-7xl + px-4/sm:px-6). Hero artık kendi yatay girintisini
+            tekrar ETMİYOR — yalnız dikey ritmini (pt/pb) korur. */}
+        <div className="relative z-10 pt-10 sm:pt-12 pb-14 sm:pb-16">
           <div className="space-y-6">
             <motion.div
               initial={azaltilmis ? false : { opacity: 0, y: 14 }}
@@ -647,41 +644,16 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
       </div>
 
       <div className="space-y-10 k-sayi">
-        {/* 2. RAKAMLARLA İKBAL */}
-        <Vitrin>
-          <Olcek className="k-artik overflow-hidden">
-            <div className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 divide-[var(--border-subtle)]">
-              <div className="p-5 sm:p-7 space-y-1.5">
-                <span className="k-koz text-[10px]">Kayıtlı Sporcu</span>
-                <div className="k-buyukyazi text-4xl sm:text-5xl text-[var(--text-primary)]">
-                  {ozetYukleniyor ? (
-                    <Iskelet className="h-10 w-20" radius={10} />
-                  ) : (
-                    <Sayac deger={playerCount} />
-                  )}
-                </div>
-              </div>
-              <div className="p-5 sm:p-7 space-y-1.5">
-                <span className="k-koz text-[10px]">Kuruluş</span>
-                <div className="k-buyukyazi text-4xl sm:text-5xl text-[var(--brand-red-text)]">
-                  <Sayac deger={2024} />
-                </div>
-              </div>
-              <div className="p-5 sm:p-7 space-y-1.5">
-                <span className="k-koz text-[10px]">Yaş Piramidi</span>
-                <div className="k-posta text-2xl sm:text-3xl text-[var(--text-primary)] pt-1.5">
-                  Minikler → SAL
-                </div>
-              </div>
-              <div className="p-5 sm:p-7 space-y-1.5">
-                <span className="k-koz text-[10px]">Ana Tesis</span>
-                <div className="k-posta text-2xl sm:text-3xl text-[var(--text-primary)] pt-1.5">
-                  Nazmi Avluca
-                </div>
-              </div>
-            </div>
-          </Olcek>
-        </Vitrin>
+        {/* 2. RAKAMLARLA İKBAL — 28.12: yalnız sporcu sayısı veri ister;
+            bölüm kendi Suspense sınırında çözülür, iskeleti alta bırakır. */}
+        <Suspense fallback={<RakamlarIskeleti />}>
+          <RakamlarVitrini
+            initialPromise={initialPromise}
+            canliMi={canliMi}
+            playerCount={playerCount}
+            yukleniyor={ozetYukleniyor}
+          />
+        </Suspense>
 
 
         <AnimatePresence>
@@ -746,14 +718,16 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
         </AnimatePresence>
 
 
-        {/* 6. FİKSTÜR */}
-        <Vitrin>
-          <AnaSayfaFikstur
-            tasks={fixtureTasksForWidget as never}
-            results={matchResultsForWidget}
+        {/* 6. FİKSTÜR — skor rayları veri ister; kendi sınırında çözülür. */}
+        <Suspense fallback={<FiksturIskeleti />}>
+          <FiksturVitrini
+            initialPromise={initialPromise}
+            canliMi={canliMi}
+            allTasks={allTasks}
+            matchResultsMap={matchResultsMap}
             yukleniyor={ozetYukleniyor}
           />
-        </Vitrin>
+        </Suspense>
 
         {/* 8. KAPANIŞ ÇAĞRISI */}
         <Vitrin>
@@ -803,117 +777,16 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
           </section>
         </Vitrin>
 
-        {/* 7. DUYURU */}
-        <Vitrin>
-          <section className="k-artik text-[var(--text-primary)] p-6 sm:p-7 space-y-6">
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
-                <BolumBasligi
-                  koz="Kulüp Gündemi • Son Duyurular"
-                  baslik="Son Kulüp Duyuruları"
-                />
-                <div className="flex items-center gap-3">
-                  <span className="k-etiket k-etiket--lacivert">
-                    {ozetYukleniyor
-                      ? "Yükleniyor…"
-                      : `${recentAnnouncements.length} Güncel`}
-                  </span>
-                  <Link
-                    href="/bildirimler"
-                    className="k-altcizgi text-xs font-extrabold text-[var(--brand-red-text)]"
-                  >
-                    Duyurular →
-                  </Link>
-                </div>
-              </div>
-
-              {ozetYukleniyor ? (
-                <div className="space-y-3">
-                  {[1, 2, 3].map((n) => (
-                    <Iskelet key={n} className="h-16 w-full" radius={14} />
-                  ))}
-                </div>
-              ) : recentAnnouncements.length === 0 ? (
-                <div className="rounded-2xl bg-[var(--bg-subtle)] border border-dashed border-[var(--border-strong)] p-6 text-center text-xs font-bold text-[var(--text-secondary)]">
-                  Henüz genel kulüp duyurusu paylaşılmadı.
-                </div>
-              ) : (
-                <Sira className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {recentAnnouncements.map((ann) => {
-                    const sentDate = formatDateOnlyTR(
-                      (ann as { created_at?: string | null }).created_at
-                    );
-                    return (
-                      <SiraOgesi key={ann.id}>
-                        <div className="space-y-1">
-                          <AnnouncementCard announcement={ann} compact />
-                          {sentDate && (
-                            <div className="px-1 text-[11px] font-bold text-[var(--text-secondary)] k-sayi">
-                              Gönderim Tarihi: {sentDate}
-                            </div>
-                          )}
-                        </div>
-                      </SiraOgesi>
-                    );
-                  })}
-                </Sira>
-              )}
-            </div>
-
-            <div className="space-y-3 pt-3 border-t border-[var(--border-subtle)]">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="k-koz text-xs !text-[var(--brand-ink)]">
-                  Son Medya Paylaşımları
-                </h3>
-                <Link
-                  href="/medya"
-                  className="k-altcizgi text-xs font-extrabold text-[var(--brand-red-text)]"
-                >
-                  Tümü →
-                </Link>
-              </div>
-
-              {ozetYukleniyor ? (
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                  {[1, 2, 3, 4].map((n) => (
-                    <Iskelet key={n} className="h-28 w-full" radius={14} />
-                  ))}
-                </div>
-              ) : recentMedia.length === 0 ? (
-                <div className="rounded-2xl bg-[var(--bg-subtle)] border border-dashed border-[var(--border-strong)] p-5 text-center text-xs font-bold text-[var(--text-secondary)]">
-                  Henüz medya görseli paylaşılmadı.
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                  {recentMedia.slice(0, 4).map((item) => (
-                    <Link
-                      key={item.id}
-                      href="/medya"
-                      className="group rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] overflow-hidden hover:border-[var(--brand-navy)] hover:-translate-y-1 transition-[border-color,transform] duration-300"
-                    >
-                      <SmartImage
-                        src={item.imageUrl}
-                        alt={item.title}
-                        width={480}
-                        height={224}
-                        sizes="(min-width: 1024px) 300px, 45vw"
-                        className="w-full h-28 object-cover bg-slate-900 group-hover:scale-105 transition duration-300"
-                      />
-                      <div className="p-2.5 space-y-0.5">
-                        <div className="text-[10px] font-black text-[var(--brand-red-text)] truncate">
-                          {item.category}
-                        </div>
-                        <div className="text-xs font-extrabold text-[var(--text-primary)] truncate">
-                          {item.title}
-                        </div>
-                      </div>
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </div>
-          </section>
-        </Vitrin>
+        {/* 7. DUYURU + medya şeridi — veri ister; kendi sınırında çözülür. */}
+        <Suspense fallback={<DuyuruIskeleti />}>
+          <DuyuruVitrini
+            initialPromise={initialPromise}
+            canliMi={canliMi}
+            recentAnnouncements={recentAnnouncements}
+            recentMedia={recentMedia}
+            yukleniyor={ozetYukleniyor}
+          />
+        </Suspense>
 
         {/* 4. NEDEN İKBAL? */}
         <Vitrin>
@@ -1059,6 +932,312 @@ export default function HomeView({ initial }: { initial?: HomeSummary | null }) 
           </section>
         </Vitrin>
 
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  28.12 VERİ SINIRLARI — Suspense altındaki üç bölüm.                */
+/*                                                                     */
+/*  Hepsi AYNI promise'u use() ile okur (React aynı sözü paylaştırır). */
+/*  Tohumlanma öncesi (canliMi=false) sunucu verisi çizilir; realtime  */
+/*  olayları üst state aktığı için tohumlamadan sonra canlı state      */
+/*  çizilir — iki veri aynı olduğu için ekranda tek kare değişmez.     */
+/*  Sunucu çekimi patlarsa (promise=null) `yukleniyor` true kalır ve   */
+/*  bölüm iskelette bekler; HomeView'ın istemci tam-çekim yolu         */
+/*  (reloadOzet) state'i doldurup canliMi'yi yakar.                    */
+/* ------------------------------------------------------------------ */
+
+function RakamlarVitrini({
+  initialPromise,
+  canliMi,
+  playerCount,
+  yukleniyor,
+}: {
+  initialPromise: Promise<HomeSummary | null>;
+  canliMi: boolean;
+  playerCount: number;
+  yukleniyor: boolean;
+}) {
+  const server = use(initialPromise);
+  const skelet = yukleniyor && !server;
+  const deger = canliMi ? playerCount : server?.playerCount ?? 0;
+  return (
+    <Vitrin>
+      <Olcek className="k-artik overflow-hidden">
+        <div className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 divide-[var(--border-subtle)]">
+          <div className="p-5 sm:p-7 space-y-1.5">
+            <span className="k-koz text-[10px]">Kayıtlı Sporcu</span>
+            <div className="k-buyukyazi text-4xl sm:text-5xl text-[var(--text-primary)]">
+              {skelet ? (
+                <Iskelet className="h-10 w-20" radius={10} />
+              ) : (
+                <Sayac deger={deger} />
+              )}
+            </div>
+          </div>
+          <div className="p-5 sm:p-7 space-y-1.5">
+            <span className="k-koz text-[10px]">Kuruluş</span>
+            <div className="k-buyukyazi text-4xl sm:text-5xl text-[var(--brand-red-text)]">
+              <Sayac deger={2024} />
+            </div>
+          </div>
+          <div className="p-5 sm:p-7 space-y-1.5">
+            <span className="k-koz text-[10px]">Yaş Piramidi</span>
+            <div className="k-posta text-2xl sm:text-3xl text-[var(--text-primary)] pt-1.5">
+              Minikler → SAL
+            </div>
+          </div>
+          <div className="p-5 sm:p-7 space-y-1.5">
+            <span className="k-koz text-[10px]">Ana Tesis</span>
+            <div className="k-posta text-2xl sm:text-3xl text-[var(--text-primary)] pt-1.5">
+              Nazmi Avluca
+            </div>
+          </div>
+        </div>
+      </Olcek>
+    </Vitrin>
+  );
+}
+
+function FiksturVitrini({
+  initialPromise,
+  canliMi,
+  allTasks,
+  matchResultsMap,
+  yukleniyor,
+}: {
+  initialPromise: Promise<HomeSummary | null>;
+  canliMi: boolean;
+  allTasks: HomeTaskRow[];
+  matchResultsMap: Record<string, MatchResultRecord>;
+  yukleniyor: boolean;
+}) {
+  const server = use(initialPromise);
+  const tasks = canliMi ? allTasks : server?.tasks ?? [];
+  const resultsMap = canliMi ? matchResultsMap : server?.resultsMap ?? {};
+
+  const fixtureTasksForWidget = useMemo(
+    () =>
+      tasks.map((t) => ({
+        ...t,
+        task_type: t.task_type || "mac",
+      })),
+    [tasks]
+  );
+
+  const matchResultsForWidget = useMemo<ClubMatchResult[]>(() => {
+    const list: ClubMatchResult[] = [];
+    for (const row of tasks) {
+      const rec = resultsMap[row.id];
+      if (
+        rec &&
+        rec.home_goals !== null &&
+        rec.home_goals !== undefined &&
+        rec.away_goals !== null &&
+        rec.away_goals !== undefined
+      ) {
+        const sides = splitMatchSides(row);
+        list.push({
+          id: row.id,
+          title: row.title,
+          home_team: row.home_team || sides.left,
+          away_team: row.away_team || sides.right,
+          home_score: Number(rec.home_goals),
+          away_score: Number(rec.away_goals),
+          match_date: row.event_date,
+          age_group: row.age_group,
+          location: row.location,
+          created_at: row.created_at,
+        });
+      }
+    }
+    return list;
+  }, [tasks, resultsMap]);
+
+  return (
+    <Vitrin>
+      <AnaSayfaFikstur
+        tasks={fixtureTasksForWidget as never}
+        results={matchResultsForWidget}
+        yukleniyor={yukleniyor && !server}
+      />
+    </Vitrin>
+  );
+}
+
+function DuyuruVitrini({
+  initialPromise,
+  canliMi,
+  recentAnnouncements,
+  recentMedia,
+  yukleniyor,
+}: {
+  initialPromise: Promise<HomeSummary | null>;
+  canliMi: boolean;
+  recentAnnouncements: AnnouncementItem[];
+  recentMedia: HomeMediaPreview[];
+  yukleniyor: boolean;
+}) {
+  const server = use(initialPromise);
+  const skelet = yukleniyor && !server;
+  const duyurular = canliMi ? recentAnnouncements : server?.announcements ?? [];
+  const medya = canliMi ? recentMedia : server?.media ?? [];
+
+  return (
+    <Vitrin>
+      <section className="k-artik text-[var(--text-primary)] p-6 sm:p-7 space-y-6">
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
+            <BolumBasligi
+              koz="Kulüp Gündemi • Son Duyurular"
+              baslik="Son Kulüp Duyuruları"
+            />
+            <div className="flex items-center gap-3">
+              <span className="k-etiket k-etiket--lacivert">
+                {skelet ? "Yükleniyor…" : `${duyurular.length} Güncel`}
+              </span>
+              <Link
+                href="/bildirimler"
+                className="k-altcizgi text-xs font-extrabold text-[var(--brand-red-text)]"
+              >
+                Duyurular →
+              </Link>
+            </div>
+          </div>
+
+          {skelet ? (
+            <div className="space-y-3">
+              {[1, 2, 3].map((n) => (
+                <Iskelet key={n} className="h-16 w-full" radius={14} />
+              ))}
+            </div>
+          ) : duyurular.length === 0 ? (
+            <div className="rounded-2xl bg-[var(--bg-subtle)] border border-dashed border-[var(--border-strong)] p-6 text-center text-xs font-bold text-[var(--text-secondary)]">
+              Henüz genel kulüp duyurusu paylaşılmadı.
+            </div>
+          ) : (
+            <Sira className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {duyurular.map((ann) => {
+                const sentDate = formatDateOnlyTR(
+                  (ann as { created_at?: string | null }).created_at
+                );
+                return (
+                  <SiraOgesi key={ann.id}>
+                    <div className="space-y-1">
+                      <AnnouncementCard announcement={ann} compact />
+                      {sentDate && (
+                        <div className="px-1 text-[11px] font-bold text-[var(--text-secondary)] k-sayi">
+                          Gönderim Tarihi: {sentDate}
+                        </div>
+                      )}
+                    </div>
+                  </SiraOgesi>
+                );
+              })}
+            </Sira>
+          )}
+        </div>
+
+        <div className="space-y-3 pt-3 border-t border-[var(--border-subtle)]">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="k-koz text-xs !text-[var(--brand-ink)]">
+              Son Medya Paylaşımları
+            </h3>
+            <Link
+              href="/medya"
+              className="k-altcizgi text-xs font-extrabold text-[var(--brand-red-text)]"
+            >
+              Tümü →
+            </Link>
+          </div>
+
+          {skelet ? (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              {[1, 2, 3, 4].map((n) => (
+                <Iskelet key={n} className="h-28 w-full" radius={14} />
+              ))}
+            </div>
+          ) : medya.length === 0 ? (
+            <div className="rounded-2xl bg-[var(--bg-subtle)] border border-dashed border-[var(--border-strong)] p-5 text-center text-xs font-bold text-[var(--text-secondary)]">
+              Henüz medya görseli paylaşılmadı.
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              {medya.slice(0, 4).map((item) => (
+                <Link
+                  key={item.id}
+                  href="/medya"
+                  className="group rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] overflow-hidden hover:border-[var(--brand-navy)] hover:-translate-y-1 transition-[border-color,transform] duration-300"
+                >
+                  <SmartImage
+                    src={item.imageUrl}
+                    alt={item.title}
+                    width={480}
+                    height={224}
+                    sizes="(min-width: 1024px) 300px, 45vw"
+                    className="w-full h-28 object-cover bg-slate-900 group-hover:scale-105 transition duration-300"
+                  />
+                  <div className="p-2.5 space-y-0.5">
+                    <div className="text-[10px] font-black text-[var(--brand-red-text)] truncate">
+                      {item.category}
+                    </div>
+                    <div className="text-xs font-extrabold text-[var(--text-primary)] truncate">
+                      {item.title}
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+    </Vitrin>
+  );
+}
+
+/* Sınır iskeletleri — k-iskelet ile gerçek bölümlerin yüksekliklerini
+   taklit eder (boya değişiminde yerleşim sıçraması olmaz). */
+
+function RakamlarIskeleti() {
+  return (
+    <div className="k-artik overflow-hidden">
+      <div className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 divide-[var(--border-subtle)]">
+        {[1, 2, 3, 4].map((n) => (
+          <div key={n} className="p-5 sm:p-7 space-y-3">
+            <Iskelet className="h-3 w-20" radius={6} />
+            <Iskelet className="h-10 w-24" radius={10} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function FiksturIskeleti() {
+  return (
+    <div className="space-y-3">
+      {[1, 2, 3].map((n) => (
+        <Iskelet key={n} className="h-20 w-full" radius={16} />
+      ))}
+    </div>
+  );
+}
+
+function DuyuruIskeleti() {
+  return (
+    <div className="k-artik text-[var(--text-primary)] p-6 sm:p-7 space-y-6">
+      <div className="space-y-3">
+        <Iskelet className="h-8 w-72 max-w-full" radius={10} />
+        {[1, 2, 3].map((n) => (
+          <Iskelet key={n} className="h-16 w-full" radius={14} />
+        ))}
+      </div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-[var(--border-subtle)]">
+        {[1, 2, 3, 4].map((n) => (
+          <Iskelet key={n} className="h-28 w-full" radius={14} />
+        ))}
       </div>
     </div>
   );

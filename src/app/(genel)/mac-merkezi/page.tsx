@@ -19,7 +19,9 @@ const getFixtureData = unstable_cache(
   { revalidate: 45 }
 );
 
-export default async function FiksturPage() {
-  const initial = await getFixtureData();
-  return <FiksturView initial={initial} />;
+// 28.12 streaming: await burada HTML'İ ENGELLEMİYOR — promise RSC'den client
+// bileşene geçirilir; hero (SayfaBasligi) anında akar, veri çözülünce
+// Suspense sınırının içi dolar (HomeView/page.tsx ile aynı desen).
+export default function FiksturPage() {
+  return <FiksturView initialPromise={getFixtureData()} />;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, use, useMemo, useState } from "react";
 import { Iskelet, Vitrin } from "@/components/ikbal/Motion";
 import { SayfaBasligi } from "@/components/ikbal/SayfaBasligi";
 import { sbAsync } from "@/lib/supabase/lazy";
@@ -322,15 +322,81 @@ function MacKarti({
 }
 
 /**
- * FİKSTÜR GÖRÜNÜMÜ. İlk veri sunucudan gelir (page.tsx → unstable_cache);
- * realtime yalnız tasks_assignments + match_results'e abonedir ve payload'ı
- * doğrudan state'e işler. Tam yeniden-çekme yalnız bağlantı kopunca.
+ * MAÇ MERKEZİ KABUĞU (28.12 streaming). Sayfa artık Supabase'i BEKLEMİYOR:
+ * page.tsx promise'i RSC'den geçirir, hero (SayfaBasligi) anında akar;
+ * fikstür/sonuçlar/puan durumu ağacı Suspense sınırının içinde use() ile
+ * çözülür (HomeView ile aynı desen). initial=null (sunucu çekimi patladı)
+ * FiksturVerileri içindeki eski istemci yolunu çalıştırır.
  */
 export default function FiksturView({
-  initial,
+  initialPromise,
 }: {
-  initial?: FixtureData | null;
+  initialPromise: Promise<FixtureData | null>;
 }) {
+  return (
+    <div className="bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors tabular-nums">
+      {/* MAÇ MERKEZİ hero (18.12): özel lacivert gradyan bandı KALDIRILDI —
+          kullanıcı "bu kutucuk diğer sayfalardan farklı bir temada, aynı hale
+          getir" dedi. Artık tüm genel sayfaların kullandığı ortak <SayfaBasligi>
+          (k-sahne teması, yuvarlak köşe, kırmızı çizgi) + onda gömülü breadcrumb. */}
+      <div className="mb-6">
+        <SayfaBasligi
+          rozet="Skorbord • Fikstür • Puan Durumu"
+          baslik="Maç Merkezi"
+          aciklama="Tüm yaş gruplarının fikstürü, maç sonuçları ve puan durumu tek ekranda."
+        />
+      </div>
+      <Suspense fallback={<FiksturIskeleti />}>
+        <FiksturVerileri initialPromise={initialPromise} />
+      </Suspense>
+    </div>
+  );
+}
+
+/** Sınır iskeleti: filtre çubuğu + iki kolon — gerçek yerleşimin silüeti. */
+function FiksturIskeleti() {
+  return (
+    <>
+      <div className="bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)]">
+        <div className="max-w-6xl w-full mx-auto px-4 py-4 flex flex-wrap items-center gap-3">
+          <Iskelet className="h-9 w-40" radius={12} />
+          <Iskelet className="h-9 w-9" radius={12} />
+          <Iskelet className="h-7 w-28 ml-auto" radius={12} />
+        </div>
+      </div>
+      <Vitrin className="max-w-6xl w-full mx-auto py-8">
+        <div className="grid xl:grid-cols-[minmax(0,1fr)_23rem] gap-6 items-start">
+          <div className="space-y-4">
+            <Iskelet className="h-6 w-40" radius={8} />
+            {[1, 2, 3].map((n) => (
+              <Iskelet key={n} className="h-24 w-full" radius={16} />
+            ))}
+          </div>
+          <div className="k-artik p-4 sm:p-5 space-y-3">
+            <Iskelet className="h-5 w-32" radius={8} />
+            {[1, 2, 3, 4, 5].map((n) => (
+              <Iskelet key={n} className="h-9 w-full" radius={12} />
+            ))}
+          </div>
+        </div>
+      </Vitrin>
+    </>
+  );
+}
+
+/**
+ * FİKSTÜR GÖRÜNÜMÜ. İlk veri sunucudan gelir (page.tsx → unstable_cache;
+ * use() ile bu sınırın içinde çözülür); realtime yalnız tasks_assignments +
+ * match_results'e abonedir ve payload'ı doğrudan state'e işler. Tam
+ * yeniden-çekme yalnız bağlantı kopunca.
+ */
+function FiksturVerileri({
+  initialPromise,
+}: {
+  initialPromise: Promise<FixtureData | null>;
+}) {
+  // Sunucu sözü burada çözülür: çözülmeden önce yukarıdaki iskelet görünür.
+  const initial = use(initialPromise);
   const [matches, setMatches] = useState<FixtureRow[]>(
     () => initial?.matches ?? []
   );
@@ -683,19 +749,7 @@ export default function FiksturView({
   const aktifSonucMacId = yeniSecim(sonucMaclari, seciliSonucMac);
 
   return (
-    <div className="bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors tabular-nums">
-      {/* MAÇ MERKEZİ hero (18.12): özel lacivert gradyan bandı KALDIRILDI —
-          kullanıcı "bu kutucuk diğer sayfalardan farklı bir temada, aynı hale
-          getir" dedi. Artık tüm genel sayfaların kullandığı ortak <SayfaBasligi>
-          (k-sahne teması, yuvarlak köşe, kırmızı çizgi) + onda gömülü breadcrumb. */}
-      <div className="mb-6">
-        <SayfaBasligi
-          rozet="Skorbord • Fikstür • Puan Durumu"
-          baslik="Maç Merkezi"
-          aciklama="Tüm yaş gruplarının fikstürü, maç sonuçları ve puan durumu tek ekranda."
-        />
-      </div>
-
+    <>
       {/* TAKIM FİLTRESİ — Takım = yaş grubu (mevcut selectedGroup durumuna
           bağlı). SEZON SEÇİCİ 18.12'de kaldırıldı (kullanıcı: "sezon seçme
           işini hem mobilden hem webden kaldır") — DB'de sezon kolonu yoktu,
@@ -1074,6 +1128,6 @@ export default function FiksturView({
           </aside>
         </div>
       </Vitrin>
-    </div>
+    </>
   );
 }

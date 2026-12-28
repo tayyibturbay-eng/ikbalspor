@@ -21,7 +21,11 @@ const getHomeSummary = unstable_cache(
   { revalidate: 45 }
 );
 
-export default async function HomePage() {
-  const initial = await getHomeSummary();
-  return <HomeView initial={initial} />;
+// 28.12 streaming: await BURADA tüm HTML'i blokluyordu (repoda loading.tsx
+// yoktu). Artık promise RSC'den client bileşene geçirilir; hero + statik
+// bölümler Supabase çözülmeden akar, veri isteyen bölümler HomeView içinde
+// kendi Suspense sınırlarında use() ile dolar. unstable_cache ve try/catch
+// (hata → null) aynen duruyor.
+export default function HomePage() {
+  return <HomeView initialPromise={getHomeSummary()} />;
 }
