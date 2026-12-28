@@ -1,17 +1,28 @@
 import Link from "next/link";
+import { SayfaBasligi } from "@/components/ikbal/SayfaBasligi";
 
 export default function GizlilikPolitikasiPage() {
   return (
-    <div className="space-y-6 tabular-nums">
+    <div className="space-y-8 tabular-nums">
+      {/* 28.12: ortak SayfaBasligi (k-sahne bandı + breadcrumb) bu sayfada
+          eksikti; diğer tüm halka açık sayfalarla aynı ritim (space-y-8). */}
+      <SayfaBasligi
+        rozet="Kurumsal • KVKK Bilgilendirmesi"
+        baslik="Gizlilik ve KVKK"
+        aciklama="Çorum İkbal Spor Kulübü gizlilik politikası ve 6698 sayılı Kanun kapsamındaki aydınlatma metni."
+      />
+
       <section className="k-artik p-6 sm:p-8 space-y-6 max-w-4xl mx-auto">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border-subtle)]">
           <div>
             <span className="k-koz text-[10px] !text-[var(--brand-red-text)] block">
               6698 SAYILI KANUN KAPSAMINDA
             </span>
-            <h1 className="k-posta text-2xl sm:text-3xl text-[var(--text-primary)]">
+            {/* SayfaBasligi sayfanın tek h1'ini taşıyor — burası h2'ye
+                indirildi (görsel sınıflar birebir aynı, erişilebilirlik). */}
+            <h2 className="k-posta text-2xl sm:text-3xl text-[var(--text-primary)]">
               Gizlilik Politikası ve KVKK Aydınlatma Metni
-            </h1>
+            </h2>
           </div>
           <Link
             href="/"

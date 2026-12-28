@@ -10,19 +10,12 @@ import {
   type AnnouncementItem,
 } from "@/lib/announcements";
 import { BolumBasligi, Iskelet, Sira, SiraOgesi, Vitrin } from "@/components/ikbal/Motion";
-
-function formatDateTR(raw?: string | null): string {
-  if (!raw) return "";
-  const dt = new Date(raw);
-  if (!Number.isNaN(dt.getTime())) {
-    return dt.toLocaleDateString("tr-TR", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-    });
-  }
-  return raw.slice(0, 10);
-}
+import { SayfaBasligi } from "@/components/ikbal/SayfaBasligi";
+// 28.12 TZ onarımı: buradaki yerel formatDateTR, timeZone verilmeden
+// toLocaleDateString çağırıyordu — sunucu (UTC) ile istemci (TR) farklı gün
+// basıp hydration mismatch üretiyordu. Ana sayfanın tek kaynağı artık burada:
+// formatDateOnlyTR Europe/Istanbul sabitli, birebir aynı GG.AA.YYYY çıktısı.
+import { formatDateOnlyTR } from "@/lib/home-data";
 
 /**
  * BİLDİRİMLER GÖRÜNÜMÜ. İlk liste sunucudan gelir (page.tsx → unstable_cache);
@@ -144,7 +137,17 @@ export default function BildirimlerView({
   }, [initial, loadAllAnnouncements, applyAnnouncementEvents]);
 
   return (
-    <div className="space-y-6 tabular-nums">
+    <div className="space-y-8 tabular-nums">
+      {/* 28.12: diğer tüm halka açık sayfaların ortak başlığı (k-sahne bandı +
+          breadcrumb) bu sayfada eksikti. Navbar'da /bildirimler için ayrı
+          etiket yok; ana sayfadaki "Duyurular →" bağlantısıyla birebir aynı
+          sözcük kullanıldı. */}
+      <SayfaBasligi
+        rozet="Kulüp Gündemi • Duyuru Akışı"
+        baslik="Duyurular"
+        aciklama="Kulüpten yayınlanan tüm duyuru ve bildirimlerin güncel akışı — fikstür değişiklikleri, sınav ve etkinlik haberleri tek listede."
+      />
+
       <Vitrin className="k-artik p-5 sm:p-7 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
           <BolumBasligi
@@ -172,7 +175,7 @@ export default function BildirimlerView({
         ) : (
           <Sira className="space-y-3.5">
             {announcements.map((item) => {
-              const dateText = formatDateTR(
+              const dateText = formatDateOnlyTR(
                 (item as AnnouncementItem & { created_at?: string | null })
                   .created_at
               );

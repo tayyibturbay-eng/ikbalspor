@@ -6,13 +6,16 @@ import { SayfaBasligi } from "@/components/ikbal/SayfaBasligi";
 import { Sira, SiraOgesi, Vitrin } from "@/components/ikbal/Motion";
 import { SPRING } from "@/lib/motion";
 
+/* Token'ların VİTRİN değerleri — buradaki hex'ler bilinçli sabit:
+   --brand-navy / --brand-red değişirse BURASI da güncellenmeli
+   (getComputedStyle pahalılığına girilmedi, tek yorumlu sözleşme yeterli). */
 const CLUB_COLORS = [
   { name: "İkbal Mavisi", hex: "#02274c" },
   { name: "İkbal Kırmızısı", hex: "#a60514" },
 ] as const;
 
 const CARBON_WEAVE_STYLE: React.CSSProperties = {
-  backgroundColor: "#091526",
+  backgroundColor: "var(--stage-weave-bg)",
   backgroundImage: [
     "radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 0)",
     "radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 0)",
@@ -122,7 +125,7 @@ export default function ClubAboutPage() {
                 <motion.div
                   whileHover={azaltilmis ? undefined : { y: -2, scale: 1.01 }}
                   transition={SPRING.yumusak}
-                  className="rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-4 space-y-1 h-full"
+                  className="k-artik--yumusuk rounded-2xl border p-4 space-y-1 h-full"
                 >
                   <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
                     Kulübün Adı
@@ -137,7 +140,7 @@ export default function ClubAboutPage() {
                 <motion.div
                   whileHover={azaltilmis ? undefined : { y: -2, scale: 1.01 }}
                   transition={SPRING.yumusak}
-                  className="rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-4 space-y-1 h-full"
+                  className="k-artik--yumusuk rounded-2xl border p-4 space-y-1 h-full"
                 >
                   <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
                     Kuruluş Yılı
@@ -152,7 +155,7 @@ export default function ClubAboutPage() {
                 <motion.div
                   whileHover={azaltilmis ? undefined : { y: -2, scale: 1.01 }}
                   transition={SPRING.yumusak}
-                  className="rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-4 h-full flex flex-col justify-between gap-3"
+                  className="k-artik--yumusuk rounded-2xl border p-4 h-full flex flex-col justify-between gap-3"
                 >
                   <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
                     Renkler
@@ -186,7 +189,7 @@ export default function ClubAboutPage() {
                 <motion.div
                   whileHover={azaltilmis ? undefined : { y: -2, scale: 1.01 }}
                   transition={SPRING.yumusak}
-                  className="rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-4 space-y-1 h-full"
+                  className="k-artik--yumusuk rounded-2xl border p-4 space-y-1 h-full"
                 >
                   <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
                     Başkan
@@ -201,7 +204,7 @@ export default function ClubAboutPage() {
                 <motion.div
                   whileHover={azaltilmis ? undefined : { y: -2, scale: 1.01 }}
                   transition={SPRING.yumusak}
-                  className="rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-4 space-y-1 h-full"
+                  className="k-artik--yumusuk rounded-2xl border p-4 space-y-1 h-full"
                 >
                   <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
                     Stadı

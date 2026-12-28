@@ -84,7 +84,7 @@ export function ClubFooter() {
       </div>
 
       {/* overflow-hidden: -right-8 filigran 390px genişlikte taşma yapmasın (18.12 ölçümü) */}
-      <div className="relative overflow-hidden max-w-7xl mx-auto px-4 sm:px-6 pt-8 sm:pt-10 pb-6 space-y-6 sm:space-y-7">
+      <div className="relative overflow-hidden max-w-7xl k-kapsayic pt-8 sm:pt-10 pb-6 space-y-6 sm:space-y-7">
         <Image
           src="/logo-square.png"
           alt=""

@@ -116,6 +116,33 @@ html[data-theme="dark"] {
 }
 
 /* ------------------------------------------------------------------ */
+/*  SAHNE SABİTLERİ (28.12 token turu)                                 */
+/*  k-sahne her iki temada da koyu kalır (değişmez tasarım kararı);     */
+/*  bu yüzden sahne üstündeki çip/rozet/buton zeminleri TEMA DUYARLI    */
+/*  DEĞİL — tek tanım, html.dark altında override YOK. Değerler eski    */
+/*  hex'lerle birebir aynı: görsel hiçbir fark yok, amaç tek kaynak.    */
+/* ------------------------------------------------------------------ */
+
+:root {
+  /* Hero sezon çipi zemini (HomeView) */
+  --stage-chip-bg: #16365f;
+  /* Beta rozet zemini — kehribar tonlu koyu (HomeView uygulama bölümü) */
+  --stage-badge-beta-bg: #2a2414;
+  /* Play Store buton zemini + "yakında" uyarı kutusu; hover bir tık açığı */
+  --stage-store-bg: #07162b;
+  --stage-store-bg-hover: #0d2240;
+  /* iOS "Ana Ekrana Ekle" butonu; hover bir tık açığı */
+  --stage-ios-bg: #183b66;
+  --stage-ios-bg-hover: #204b80;
+  /* Kadro Kur skorboard paneli (sahne üstü koyu çip, /90 ile kullanılır) */
+  --stage-panel-bg: #07182d;
+  /* Sürükleme hayaleti + dolu mevki yuvası (kadro-kur, /95 ile kullanılır) */
+  --stage-float-bg: #0a1f3a;
+  /* Kulübümüz alıntı bandının karbon dokusunun zemini */
+  --stage-weave-bg: #091526;
+}
+
+/* ------------------------------------------------------------------ */
 /*  TEMEL KATMAN                                                       */
 /* ------------------------------------------------------------------ */
 
@@ -928,6 +955,22 @@ body {
   .k-sayi {
     font-variant-numeric: tabular-nums;
     font-feature-settings: "tnum";
+  }
+
+  /* — Kapsayıcı: standart dış boşluk ritmi (mx-auto + px-4 sm:px-6) —
+     28.12: KulupGenelKapsayici ve ClubFooter aynı sınıfları elle yazıyordu;
+     tek kaynak burası. max-BİLİNÇLİ olarak burada değil — içerik genişliği
+     (max-w-6xl/7xl) sayfanın kendi kararı. Koyu tema override'ı yok,
+     ölçüleri Tailwind'in px-4 / sm:px-6 değerleriyle birebir aynı. */
+  .k-kapsayic {
+    margin-inline: auto;
+    padding-inline: 1rem;
+  }
+
+  @media (min-width: 40rem) {
+    .k-kapsayic {
+      padding-inline: 1.5rem;
+    }
   }
 }
 

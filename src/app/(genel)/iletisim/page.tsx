@@ -72,7 +72,7 @@ export default function IletisimPage() {
 
       <section className="k-artik p-6 sm:p-8 max-w-6xl mx-auto">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-5 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-5 space-y-3 text-xs sm:text-sm">
+          <div className="lg:col-span-5 k-artik--yumusuk rounded-2xl border p-5 space-y-3 text-xs sm:text-sm">
             <div className="font-black text-base text-[var(--text-primary)]">
               Çorum İkbal Spor Kulübü
             </div>
@@ -86,7 +86,7 @@ export default function IletisimPage() {
 
           <form
             onSubmit={handleSubmit}
-            className="lg:col-span-7 space-y-3.5 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-5"
+            className="lg:col-span-7 space-y-3.5 k-artik--yumusuk rounded-2xl border p-5"
           >
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>

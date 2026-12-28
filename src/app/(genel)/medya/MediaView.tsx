@@ -195,14 +195,18 @@ export default function MediaView({
   }, [filteredItems, tekSutun]);
 
   return (
-    <div className="min-h-screen text-[var(--text-primary)] overflow-x-clip pb-16 space-y-6">
+    <div className="min-h-screen text-[var(--text-primary)] overflow-x-clip pb-16 space-y-8">
       <SayfaBasligi
         rozet="Çorum İkbal Spor Kulübü • Medya Akışı"
         baslik="Kulüp Medya Arşivi"
         aciklama="Antrenman, maç günü ve kulüp kareleri."
       />
 
-      <div className="max-w-7xl w-full mx-auto px-3 sm:px-4 space-y-4">
+      {/* 28.12 girinti ritmi: sayfa zaten KulupGenelKapsayici içinde
+          (px-4 sm:px-6). Eski px-3 sm:px-4 çift girinti yapıp galeriyi
+          başlık bandından içeri kaçırıyordu — özel padding düşürüldü,
+          kenar boşluğu kapsayıcıdan gelir (Hero'nun 28.12 onarımıyla aynı). */}
+      <div className="max-w-7xl w-full mx-auto space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="k-koz text-xs">
             GÖRSELLER ({filteredItems.length})

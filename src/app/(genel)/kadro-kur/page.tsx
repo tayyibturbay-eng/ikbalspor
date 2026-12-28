@@ -75,7 +75,10 @@ const LINE_META: Record<
   Defans: {
     short: "DF",
     dot: "bg-slate-100",
-    saha: "bg-white/95 text-[#02274c] border-white",
+    /* Zemin her temada beyaz kalır → metin de tema-duyarlı DEĞİL; --brand-navy
+       iki temada da #02274c (birebir aynı boya). --brand-ink KULLANILMADI:
+       koyu temada açık maviye döner ve beyaz madalyonda okunmaz olur. */
+    saha: "bg-white/95 text-[var(--brand-navy)] border-white",
     havuz: "bg-[var(--brand-navy-fill)] text-white",
   },
   "Orta Saha": {
@@ -747,7 +750,7 @@ export default function SquadBuilderPage() {
       }}
       onPointerMove={handleCounterPointerMove}
       onPointerLeave={() => setCounterHovered(false)}
-      className="relative overflow-hidden w-full sm:w-auto sm:min-w-[320px] px-4 sm:px-5 py-3.5 rounded-2xl bg-[#07182d]/90 border border-white/20 shadow-md select-none"
+      className="relative overflow-hidden w-full sm:w-auto sm:min-w-[320px] px-4 sm:px-5 py-3.5 rounded-2xl bg-[var(--stage-panel-bg)]/90 border border-white/20 shadow-md select-none"
     >
       {!azaltilmis && (
         <>
@@ -855,13 +858,15 @@ export default function SquadBuilderPage() {
     </div>
   );
 
+  // 28.12 bölüm ritmi: genel kural — ana sayfa dışındaki halka açık
+  // detay sayfaları space-y-8 (kulübümüz/sponsorluk/iletişim ile birebir).
   return (
-    <div className="bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors tabular-nums space-y-6">
+    <div className="bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors tabular-nums space-y-8">
       {/* Sürükleme hayaleti: forma kartı görünümünde sabit şablon */}
       <div
         ref={dragGhostRef}
         aria-hidden="true"
-        className="pointer-events-none fixed -left-[9999px] -top-[9999px] z-[9999] w-44 rounded-2xl bg-[#0a1f3a] text-white border-2 border-amber-300 px-3 py-2.5 shadow-2xl"
+        className="pointer-events-none fixed -left-[9999px] -top-[9999px] z-[9999] w-44 rounded-2xl bg-[var(--stage-float-bg)] text-white border-2 border-amber-300 px-3 py-2.5 shadow-2xl"
       >
         <div className="flex items-center gap-2">
           <span className="w-7 h-7 shrink-0 rounded-full bg-[var(--brand-red)] border border-rose-300/60 grid place-items-center text-[11px] font-black k-sayi">
@@ -888,7 +893,7 @@ export default function SquadBuilderPage() {
         sagIcerik={counterBadge}
       />
 
-      <div className="max-w-7xl w-full mx-auto space-y-6">
+      <div className="max-w-7xl w-full mx-auto space-y-8">
         <Vitrin>
           <div className="k-artik p-4 sm:p-5 space-y-3.5">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
@@ -1242,7 +1247,7 @@ export default function SquadBuilderPage() {
                               "bg-amber-400 text-slate-950 border-white shadow-lg";
                           } else if (slot.player) {
                             slotColorClass =
-                              "bg-[#0a1f3a]/95 text-white border-white/45 shadow-md";
+                              "bg-[var(--stage-float-bg)]/95 text-white border-white/45 shadow-md";
                           }
 
                           const playerLine = slot.player
@@ -1452,7 +1457,7 @@ export default function SquadBuilderPage() {
                           )
                         }
                         onDragEnd={finishPlayerDrag}
-                        className="inline-flex items-center gap-2 pl-1 pr-1.5 py-1 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs font-bold cursor-grab active:cursor-grabbing hover:border-[var(--border-strong)] transition-colors"
+                        className="inline-flex items-center gap-2 pl-1 pr-1.5 py-1 k-artik--yumusuk rounded-full border text-xs font-bold cursor-grab active:cursor-grabbing hover:border-[var(--border-strong)] transition-colors"
                       >
                         <span
                           className={`w-6 h-6 shrink-0 rounded-full grid place-items-center text-[10px] font-black k-sayi border border-[var(--border-strong)] ${
@@ -1517,7 +1522,7 @@ export default function SquadBuilderPage() {
             {!isPlayerLoggedIn && (
               <form
                 onSubmit={handleCreateCustomProfile}
-                className="rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-3.5 space-y-2.5"
+                className="k-artik--yumusuk rounded-2xl border p-3.5 space-y-2.5"
               >
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <input

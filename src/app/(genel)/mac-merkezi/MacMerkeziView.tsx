@@ -358,7 +358,10 @@ function FiksturIskeleti() {
   return (
     <>
       <div className="bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)]">
-        <div className="max-w-6xl w-full mx-auto px-4 py-4 flex flex-wrap items-center gap-3">
+        {/* 28.12 girinti ritmi: sayfa KulupGenelKapsayici içinde (px-4 sm:px-6);
+            çubuğun kendi px-4'ü çift girinti yapıp filtre barını alt kolonlardan
+            kaydırıyordu — düşürüldü (gerçek çubukla birebir aynı kalacak). */}
+        <div className="max-w-6xl w-full mx-auto py-4 flex flex-wrap items-center gap-3">
           <Iskelet className="h-9 w-40" radius={12} />
           <Iskelet className="h-9 w-9" radius={12} />
           <Iskelet className="h-7 w-28 ml-auto" radius={12} />
@@ -755,7 +758,9 @@ function FiksturVerileri({
           işini hem mobilden hem webden kaldır") — DB'de sezon kolonu yoktu,
           tek seçeneekli kutu yalnız yer kaplıyordu. */}
       <div className="bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)]">
-        <div className="max-w-6xl w-full mx-auto px-4 py-4 flex flex-wrap items-end gap-3">
+        {/* 28.12: iskeletin filtresiyle aynı — özel px-4 düştü, girinti
+            kapsayıcıdan (px-4 sm:px-6) gelir. */}
+        <div className="max-w-6xl w-full mx-auto py-4 flex flex-wrap items-end gap-3">
           <label className="flex flex-col gap-1">
             <span className="k-koz text-[9px] !text-[var(--text-muted)]">Takım</span>
             <select

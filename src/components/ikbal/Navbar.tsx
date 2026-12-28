@@ -235,7 +235,11 @@ export function Navbar() {
 
             {clubMenuOpen && (
               <div className="absolute left-0 pt-2 w-60 z-50">
-                <div className="rounded-2xl k-cam !bg-[#02274c]/95 border-2 border-[var(--brand-red)] shadow-2xl p-2 space-y-1">
+                {/* 28.12: !bg-[#02274c]/95 yerine token — navbar zemini her iki
+                    temada da --brand-navy (sabit #02274c), beyaz metinli cam
+                    menü lacivertin üstünde yüzer; utility artık k-cam'ı
+                    !important'sız kendi katmanından yener (birebir aynı boya). */}
+                <div className="rounded-2xl k-cam bg-[var(--brand-navy)]/95 border-2 border-[var(--brand-red)] shadow-2xl p-2 space-y-1">
                   {CLUB_DROPDOWN_ITEMS.map((item) => (
                     <Link
                       key={item.label}

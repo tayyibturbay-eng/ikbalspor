@@ -134,7 +134,7 @@ export function AnnouncementCard({
       <motion.article
         whileHover={azaltilmis ? undefined : { x: 2 }}
         transition={SPRING.keskin}
-        className="flex items-center gap-3.5 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-3.5 transition hover:border-[var(--brand-red)]/50"
+        className="flex items-center gap-3.5 k-artik--yumusuk rounded-2xl border p-3.5 transition hover:border-[var(--brand-red)]/50"
       >
         <div className="shrink-0 w-14 h-14 rounded-2xl overflow-hidden bg-[var(--brand-red)] border-2 border-[var(--brand-red)] shadow-xs">
           <SmartImage

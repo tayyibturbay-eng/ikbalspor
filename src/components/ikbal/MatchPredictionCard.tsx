@@ -931,7 +931,7 @@ export function MatchPredictionCard({
                   animate={{ opacity: 1, y: 0 }}
                   exit={azaltilmis ? undefined : { opacity: 0, y: -6 }}
                   transition={{ duration: 0.2, ease: EASE.yumusak }}
-                  className="mt-2 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-3 space-y-2"
+                  className="mt-2 k-artik--yumusuk rounded-2xl border p-3 space-y-2"
                 >
                   <input
                     type="text"
@@ -1088,7 +1088,7 @@ export function MatchPredictionCard({
                 return (
                   <div
                     key={pred.id}
-                    className="p-3.5 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs min-w-0"
+                    className="p-3.5 k-artik--yumusuk rounded-2xl border flex flex-wrap items-center justify-between gap-2 text-xs min-w-0"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="font-extrabold text-[var(--text-primary)] break-words">

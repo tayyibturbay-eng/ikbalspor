@@ -526,7 +526,7 @@ export default function HomeView({
               initial={azaltilmis ? false : { opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, ease: EASE.posta }}
-              className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-[#16365f] border border-amber-300/35 text-[11px] font-extrabold uppercase tracking-wider text-amber-200"
+              className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-[var(--stage-chip-bg)] border border-amber-300/35 text-[11px] font-extrabold uppercase tracking-wider text-amber-200"
             >
               <span className="relative flex w-2 h-2">
                 <span
@@ -837,7 +837,7 @@ export default function HomeView({
             <div className="relative z-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-8">
               <div className="space-y-3 max-w-2xl">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#2a2414] border border-amber-300/60 text-amber-200 text-[11px] font-black uppercase tracking-wider">
+                  <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--stage-badge-beta-bg)] border border-amber-300/60 text-amber-200 text-[11px] font-black uppercase tracking-wider">
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-300" />
                     {ANDROID_APP_CONFIG.badgeText}
                   </span>
@@ -860,7 +860,7 @@ export default function HomeView({
                     href={ANDROID_APP_CONFIG.playStoreUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="h-14 min-w-[220px] flex items-center gap-3.5 px-4 rounded-2xl bg-[#07162b] hover:bg-[#0d2240] border border-white/25 text-white shadow-md transition-[background-color,transform] hover:-translate-y-0.5"
+                    className="h-14 min-w-[220px] flex items-center gap-3.5 px-4 rounded-2xl bg-[var(--stage-store-bg)] hover:bg-[var(--stage-store-bg-hover)] border border-white/25 text-white shadow-md transition-[background-color,transform] hover:-translate-y-0.5"
                   >
                     <GooglePlayLogo className="w-6 h-6 shrink-0" />
                     <div className="text-left leading-tight min-w-0">
@@ -877,7 +877,7 @@ export default function HomeView({
                     type="button"
                     onClick={() => setShowBetaNotice((prev) => !prev)}
                     aria-expanded={showBetaNotice}
-                    className="h-14 min-w-[220px] flex items-center gap-3.5 px-4 rounded-2xl bg-[#07162b] hover:bg-[#0d2240] border border-white/25 text-white shadow-md cursor-pointer transition-[background-color,transform] hover:-translate-y-0.5"
+                    className="h-14 min-w-[220px] flex items-center gap-3.5 px-4 rounded-2xl bg-[var(--stage-store-bg)] hover:bg-[var(--stage-store-bg-hover)] border border-white/25 text-white shadow-md cursor-pointer transition-[background-color,transform] hover:-translate-y-0.5"
                   >
                     <GooglePlayLogo className="w-6 h-6 shrink-0" />
                     <div className="text-left leading-tight min-w-0">
@@ -894,7 +894,7 @@ export default function HomeView({
                 <button
                   type="button"
                   onClick={() => setShowIosGuide(true)}
-                  className="h-14 min-w-[220px] flex items-center gap-3.5 px-4 rounded-2xl bg-[#183b66] hover:bg-[#204b80] border border-white/25 text-white shadow-md cursor-pointer transition-[background-color,transform] hover:-translate-y-0.5"
+                  className="h-14 min-w-[220px] flex items-center gap-3.5 px-4 rounded-2xl bg-[var(--stage-ios-bg)] hover:bg-[var(--stage-ios-bg-hover)] border border-white/25 text-white shadow-md cursor-pointer transition-[background-color,transform] hover:-translate-y-0.5"
                 >
                   <AppleLogo className="w-6 h-6 text-white shrink-0" />
                   <div className="text-left leading-tight min-w-0">
@@ -916,7 +916,7 @@ export default function HomeView({
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -6 }}
                   transition={{ duration: 0.2, ease: EASE.yumusak }}
-                  className="relative z-10 mt-5 rounded-2xl bg-[#07162b] border border-white/20 px-4 py-3 text-xs text-slate-100 flex items-center justify-between gap-3"
+                  className="relative z-10 mt-5 rounded-2xl bg-[var(--stage-store-bg)] border border-white/20 px-4 py-3 text-xs text-slate-100 flex items-center justify-between gap-3"
                 >
                   <span>{ANDROID_APP_CONFIG.comingSoonNotice}</span>
                   <button
@@ -1169,7 +1169,11 @@ function DuyuruVitrini({
                 <Link
                   key={item.id}
                   href="/medya"
-                  className="group rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] overflow-hidden hover:border-[var(--brand-navy)] hover:-translate-y-1 transition-[border-color,transform] duration-300"
+                  /* 28.12: ham yüzey tarifinin (bg-subtle + border-subtle) yerini
+                     .k-artik--yumusuk aldı — sınıf tek başına yalnız zemin +
+                     kenarlık rengi + gölgesiz verir; radius/taşma burada
+                     rounded-2xl + overflow-hidden ile korundu (birebir aynı boya). */
+                  className="group k-artik--yumusuk rounded-2xl border overflow-hidden hover:border-[var(--brand-navy)] hover:-translate-y-1 transition-[border-color,transform] duration-300"
                 >
                   <SmartImage
                     src={item.imageUrl}
