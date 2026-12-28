@@ -12,6 +12,7 @@ import { createClient } from "@/lib/supabase/client";
 import { AGE_GROUPS, Due, Player } from "@/types/club";
 import { EASE, SPRING } from "@/lib/motion";
 import { aidatDonemEtiketi, simdininDonemi } from "@/lib/aidat";
+import { ayKayitAyindanSonraMi } from "@/lib/aidat-yukumlugu";
 import { sendPushViaApi } from "@/lib/club-utils";
 import { useOnay } from "@/components/ui/OnayDialog";
 import { PlayerPicker } from "@/components/admin/PlayerPicker";
@@ -670,11 +671,12 @@ export function DuesTab({
     e.preventDefault();
     if (!reminderText.trim() || sendingReminder) return;
 
-    const unpaidTargets = players.filter((p) => {
-      const groupOk =
-        reminderGroup === "Tümü" || p.age_group === reminderGroup;
-      return groupOk && !isPlayerPaidForSelectedMonth(p);
-    });
+    // Tek kaynak odemeyenSporcular (kayıt ayı süzgeci dahil — 28.12: Aralık
+    // kaydı Ekim/Kasım hatırlatması almaz). Eskiden burada bağımsız
+    // sayılıyordu ve kayıt öncesi dönemler "ödenmemiş" sayılıyordu.
+    const unpaidTargets = odemeyenSporcular.filter(
+      (p) => reminderGroup === "Tümü" || p.age_group === reminderGroup
+    );
 
     const seciliEtiket = aidatDonemEtiketi(selectedMonth);
     if (unpaidTargets.length === 0) {
@@ -788,9 +790,22 @@ export function DuesTab({
     );
   }
 
+  /**
+   * Seçili dönemin "ödeme bekleyen" TEK KAYNAĞI: hatırlatma hedefleri,
+   * ödemeyenler CSV'si ve WhatsApp metni buradan beslenir.
+   * 28.12 DÜZELTME (ürün kuralı: "aidatlar kayıt olduğu ay itibarıyla
+   * ödenmeli"): kayıt ayından önceki dönemler yükümlülük DEĞİL — Aralık'ta
+   * kaydedilen sporcu Ekim/Kasım listesine (ve hatırlatma push'una) artık
+   * girmez. Ödenmiş SAYIMI (isPlayerPaidForSelectedMonth) değişmedi.
+   */
   const odemeyenSporcular = useMemo(
-    () => players.filter((p) => !isPlayerPaidForSelectedMonth(p)),
-    [players, isPlayerPaidForSelectedMonth]
+    () =>
+      players.filter(
+        (p) =>
+          ayKayitAyindanSonraMi(p.created_at, selectedMonth) &&
+          !isPlayerPaidForSelectedMonth(p)
+      ),
+    [players, isPlayerPaidForSelectedMonth, selectedMonth]
   );
 
   function csvAlan(v: unknown): string {
@@ -1200,7 +1215,9 @@ export function DuesTab({
           <p className="text-xs text-[var(--text-secondary)]">
             Hatırlatma mesajları yalnızca {seciliEtiket} dönemi aidatını
             ödememiş sporculara gönderilir; ödemesini yapmış sporculara
-            bildirim gitmez.
+            bildirim gitmez. Kulübe {seciliEtiket} döneminden sonra kayıt
+            olan sporcular bu dönemin aidatından sorumlu sayılmaz ve
+            listeye dahil edilmez.
           </p>
         </div>
 

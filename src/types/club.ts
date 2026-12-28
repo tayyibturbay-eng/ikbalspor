@@ -3,6 +3,13 @@ export type UserRole = "none" | "admin" | "coach";
 export type Player = {
   id: string;
   full_name: string;
+  /**
+   * Kayıt anı (DB satırının oluştuğu an — başvuru onayı veya panelden
+   * ekleme). Aidat yükümlülüğü bu AYDAN başlar ("aidatlar kayıt olduğu ay
+   * itibarıyla ödenmeli" — bkz. lib/aidat-yukumlugu.ts). Okuyucular:
+   * /api/admin/players (KOLONLAR_GUVENLI) ve players_halka.
+   */
+  created_at?: string | null;
   age_group: string;
   secondary_age_group?: string | null;
   representative_group?: string | null;

@@ -907,6 +907,7 @@ export default function SporcuPage() {
               <PlayerDuesTab
                 dueItems={dueDisplayItems}
                 overdueCount={unpaidCount}
+                memberSince={player.created_at}
               />
             )}
 

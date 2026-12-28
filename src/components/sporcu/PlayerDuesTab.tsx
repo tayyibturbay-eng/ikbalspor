@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { aidatDonemEtiketi } from "@/lib/aidat";
+import { kayitAyiniBul } from "@/lib/aidat-yukumlugu";
 
 export type DueDisplayItem = {
   monthLabel: string;
@@ -14,6 +15,13 @@ interface PlayerDuesTabProps {
   dueItems: DueDisplayItem[];
   overdueCount: number;
   defaultAmount?: number;
+  /**
+   * players.created_at — sporcunun kulübe kayıt anı. Takvim bu aydan
+   * öncesine uzanmaz: "aidatlar kayıt olduğu ay itibarıyla ödenmeli"
+   * (28.12 — kayıt öncesi dönem "Gecikti" olarak UYDURULMAZ; gerçekten
+   * yazılmış dues satırları aşağıda yine listelenir, veri silinmez).
+   */
+  memberSince?: string | null;
 }
 
 const TR_MONTH_NAMES = [
@@ -37,12 +45,23 @@ function formatLocalYearMonth(d: Date = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
-function buildScheduleMonths(): Array<{ key: string; label: string }> {
+function buildScheduleMonths(
+  memberSince?: string | null
+): Array<{ key: string; label: string }> {
   const now = new Date();
   const currentYear = now.getFullYear();
   const currentMonthIdx = now.getMonth();
 
-  const startTotalMonths = AIDAT_BASLANGIC.yil * 12 + (AIDAT_BASLANGIC.ay - 1);
+  let startTotalMonths = AIDAT_BASLANGIC.yil * 12 + (AIDAT_BASLANGIC.ay - 1);
+  // Üyelik başlangıcı takvim başlangıcını GERİYE çekmez; kayıt sonrası
+  // sporcu için öne çeker — kayıt ayından önceki dönem borç sayılmaz
+  // (lib/aidat-yukumlugu.ts). Kayıt çözümlenemezse eski davranış sürer.
+  const kayitDonemi = kayitAyiniBul(memberSince);
+  if (kayitDonemi) {
+    const kayitTotal =
+      Number(kayitDonemi.slice(0, 4)) * 12 + (Number(kayitDonemi.slice(5, 7)) - 1);
+    if (kayitTotal > startTotalMonths) startTotalMonths = kayitTotal;
+  }
   const endTotalMonths = currentYear * 12 + currentMonthIdx + 3;
 
   const list: Array<{ key: string; label: string }> = [];
@@ -60,11 +79,12 @@ export function PlayerDuesTab({
   dueItems,
   overdueCount,
   defaultAmount = 500,
+  memberSince,
 }: PlayerDuesTabProps) {
   const [selectedMonth, setSelectedMonth] = useState<string>("all");
 
   const mergedItems = useMemo<DueDisplayItem[]>(() => {
-    const schedule = buildScheduleMonths();
+    const schedule = buildScheduleMonths(memberSince);
     const byKey = new Map<string, DueDisplayItem>();
     const byLabel = new Map<string, DueDisplayItem>();
 
@@ -116,7 +136,7 @@ export function PlayerDuesTab({
     }
 
     return result;
-  }, [dueItems, defaultAmount]);
+  }, [dueItems, defaultAmount, memberSince]);
 
   const monthOptions = useMemo(() => {
     return mergedItems.map((x) => x.monthLabel).filter(Boolean);
