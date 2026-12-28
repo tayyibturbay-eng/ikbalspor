@@ -21,7 +21,18 @@ export const revalidate = 0;
 
 export async function GET() {
   const hafta = gundeminHaftasi();
-  const supabase = createServerSupabaseClient();
+  // createServerSupabaseClient env eksikse FIRLAR — istemci kurmayı da
+  // sarmala: widget her durumda temiz JSON bekler, ham 500 değil.
+  let supabase: ReturnType<typeof createServerSupabaseClient>;
+  try {
+    supabase = createServerSupabaseClient();
+  } catch (e) {
+    console.error("[refleks-tepe] istemci kurulamadı:", (e as Error).message?.slice(0, 200));
+    return NextResponse.json(
+      { hata: "yapilandirma-yok", hafta, skor: null },
+      { status: 503, headers: { "Cache-Control": "no-store" } }
+    );
+  }
   const { data, error } = await supabase
     .from("game_scores")
     .select("skor")
