@@ -527,24 +527,24 @@ export default function HomeView({
             (max-w-7xl + px-4/sm:px-6). Hero artık kendi yatay girintisini
             tekrar ETMİYOR — yalnız dikey ritmini (pt/pb) korur. */}
         <div className="relative z-10 pt-10 sm:pt-12 pb-14 sm:pb-16">
-          <div className="space-y-6">
+          {/* 29.12 (kullanıcı: "yazılar sola yaslı") — hero içeriği kutu içinde
+              ortalanır: rozet, başlık, açıklama ve CTA satrı santra dokusunun
+              üzerinde eksenli durur. */}
+          <div className="space-y-6 flex w-full flex-col items-center text-center">
             <motion.div
               initial={azaltilmis ? false : { opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, ease: EASE.posta }}
               className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-[var(--stage-chip-bg)] border border-amber-300/35 text-[11px] font-extrabold uppercase tracking-wider text-amber-200"
             >
-              <span className="relative flex w-2 h-2">
-                <span
-                  aria-hidden="true"
-                  className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 motion-safe:animate-ping"
-                />
-                <span className="relative inline-flex w-2 h-2 rounded-full bg-emerald-400" />
-              </span>
-              Çorum İkbal Spor Kulübü • 2026–2027 Sezonu
+              <span
+                aria-hidden="true"
+                className="w-3.5 h-0.5 rounded-full bg-amber-300/80"
+              />
+              Çorum İkbal Spor Kulübü — 2026–2027 Sezonu
             </motion.div>
 
-            <h1 className="k-buyukyazi text-[clamp(2rem,5.4vw,4.6rem)] text-white max-w-5xl">
+            <h1 className="k-buyukyazi text-[clamp(2rem,5.4vw,4.6rem)] text-white max-w-5xl mx-auto">
               <span className="k-perde">
                 <span
                   style={{ "--perde-gecikme": "0.05s" } as React.CSSProperties}
@@ -566,7 +566,7 @@ export default function HomeView({
               initial={azaltilmis ? false : { opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, ease: EASE.posta, delay: 0.42 }}
-              className="text-giris text-slate-100/95 max-w-2xl"
+              className="text-giris text-slate-100/95 max-w-2xl mx-auto"
             >
               Taktik kadro kurulumu, maç günü skor ve golcü tahminleri, QR
               yoklama takibi, aidat/malzeme ekranları ve kulüp duyuruları tek
@@ -577,7 +577,7 @@ export default function HomeView({
               initial={azaltilmis ? false : { opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, ease: EASE.posta, delay: 0.54 }}
-              className="flex flex-wrap items-stretch gap-3 pt-1"
+              className="flex w-full max-w-3xl flex-wrap items-stretch justify-center gap-3 pt-1"
             >
               <motion.div
                 whileHover={azaltilmis ? undefined : { y: -3, scale: 1.015 }}
@@ -850,7 +850,7 @@ export default function HomeView({
                     {ANDROID_APP_CONFIG.badgeText}
                   </span>
                   <span className="text-[11px] font-bold text-slate-200">
-                    Anlık Bildirim • Fikstür • Sporcu &amp; Veli Ekranları
+                    Anlık Bildirim, Fikstür, Sporcu &amp; Veli Ekranları
                   </span>
                 </div>
 
@@ -1099,7 +1099,7 @@ function DuyuruVitrini({
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
             <BolumBasligi
-              koz="Kulüp Gündemi • Son Duyurular"
+              koz="Kulüp Gündemi — Son Duyurular"
               baslik="Son Kulüp Duyuruları"
             />
             <div className="flex items-center gap-3">

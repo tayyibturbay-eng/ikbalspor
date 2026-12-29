@@ -887,7 +887,7 @@ export default function SquadBuilderPage() {
       </div>
 
       <SayfaBasligi
-        rozet="Çorum İkbal Spor Kulübü • Taktik & Kadro Planlama"
+        rozet="Çorum İkbal Spor Kulübü — Taktik & Kadro Planlama"
         baslik="Kadro Kur & Taktik Tahtası"
         aciklama="Kategori ve diziliş seçin, oyuncuları sahaya veya yedek kulübesine yerleştirip kadroyu paylaşın."
         sagIcerik={counterBadge}

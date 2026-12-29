@@ -32,7 +32,7 @@ export default function ClubAboutPage() {
   return (
     <div className="bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors space-y-8">
       <SayfaBasligi
-        rozet="Çorum İkbal Spor Kulübü • Kurumsal Kimlik"
+        rozet="Çorum İkbal Spor Kulübü — Kurumsal Kimlik"
         baslik="Kulübümüz"
         aciklama="Altyapıdan A takıma uzanan disiplinli futbol eğitimi, spor ahlakı ve modern kulüp yönetimiyle Çorum'da genç sporcular yetiştiren kulübümüzün tarihçesi, vizyonu ve künyesi."
       />

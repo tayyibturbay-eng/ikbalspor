@@ -65,7 +65,7 @@ export default function IletisimPage() {
   return (
     <div className="space-y-8 tabular-nums">
       <SayfaBasligi
-        rozet="Bize Ulaşın • Kulüp İletişim"
+        rozet="Bize Ulaşın — Kulüp İletişim"
         baslik="İletişim"
         aciklama="Sponsorluk, altyapı başvuruları veya kulüp operasyonlarıyla ilgili mesajlarınızı doğrudan yönetime iletebilirsiniz."
       />

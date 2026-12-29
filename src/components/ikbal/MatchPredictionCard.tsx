@@ -733,7 +733,7 @@ export function MatchPredictionCard({
       <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
         <div className="space-y-0.5 min-w-0 flex-1">
           <span className="k-koz text-[10px] text-[var(--brand-red-text)] block">
-            Çorum İkbal Spor Kulübü • Haftalık Tahmin (Pzt–Paz)
+            Çorum İkbal Spor Kulübü — Haftalık Tahmin (Pzt–Paz)
           </span>
           <h2 className="k-posta text-lg sm:text-2xl text-[var(--text-primary)] break-words">
             Maç Skor &amp; Golcü Tahmini

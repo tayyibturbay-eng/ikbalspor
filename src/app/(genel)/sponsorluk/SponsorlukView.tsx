@@ -186,7 +186,7 @@ export default function SponsorlukView({
   return (
     <div className="bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors space-y-8">
       <SayfaBasligi
-        rozet="Çorum İkbal Spor Kulübü • Büyük Aile"
+        rozet="Çorum İkbal Spor Kulübü — Büyük Aile"
         baslik="Sponsorluk & Destek"
         aciklama="Altyapısından A takımına kadar yeşil sahalarda Çorum'u temsil eden sporcularımızın güç aldığı değerli iş birlikleri. Forma göğüs reklamından malzeme desteğine kadar her katkı bu ailenin bir parçasıdır."
         sagIcerik={

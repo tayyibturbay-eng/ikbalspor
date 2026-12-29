@@ -7,7 +7,7 @@ export default function GizlilikPolitikasiPage() {
       {/* 28.12: ortak SayfaBasligi (k-sahne bandı + breadcrumb) bu sayfada
           eksikti; diğer tüm halka açık sayfalarla aynı ritim (space-y-8). */}
       <SayfaBasligi
-        rozet="Kurumsal • KVKK Bilgilendirmesi"
+        rozet="Kurumsal — KVKK Bilgilendirmesi"
         baslik="Gizlilik ve KVKK"
         aciklama="Çorum İkbal Spor Kulübü gizlilik politikası ve 6698 sayılı Kanun kapsamındaki aydınlatma metni."
       />

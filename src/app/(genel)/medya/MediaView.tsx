@@ -197,7 +197,7 @@ export default function MediaView({
   return (
     <div className="min-h-screen text-[var(--text-primary)] overflow-x-clip pb-16 space-y-8">
       <SayfaBasligi
-        rozet="Çorum İkbal Spor Kulübü • Medya Akışı"
+        rozet="Çorum İkbal Spor Kulübü — Medya Akışı"
         baslik="Kulüp Medya Arşivi"
         aciklama="Antrenman, maç günü ve kulüp kareleri."
       />

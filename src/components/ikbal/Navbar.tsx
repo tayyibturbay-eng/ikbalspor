@@ -15,11 +15,6 @@ const CLUB_DROPDOWN_ITEMS = [
     hint: "Tarihçe, vizyon ve künye",
   },
   {
-    href: "/widget",
-    label: "Widget",
-    hint: "Ana ekran araç kurulumu",
-  },
-  {
     href: "/sponsorluk",
     label: "Sponsorluk",
     hint: "Kulüp sponsorları ve destek",

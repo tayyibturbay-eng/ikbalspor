@@ -143,7 +143,7 @@ export default function BildirimlerView({
           etiket yok; ana sayfadaki "Duyurular →" bağlantısıyla birebir aynı
           sözcük kullanıldı. */}
       <SayfaBasligi
-        rozet="Kulüp Gündemi • Duyuru Akışı"
+        rozet="Kulüp Gündemi — Duyuru Akışı"
         baslik="Duyurular"
         aciklama="Kulüpten yayınlanan tüm duyuru ve bildirimlerin güncel akışı — fikstür değişiklikleri, sınav ve etkinlik haberleri tek listede."
       />

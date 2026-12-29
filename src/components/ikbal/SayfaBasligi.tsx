@@ -17,7 +17,7 @@ export function SayfaBasligi({
   return (
     <section className="k-sahne text-white py-10 sm:py-14 px-5 sm:px-7 rounded-3xl border-b-4 border-[var(--brand-red)] shadow-lg">
       {/* 29.12: hero ile aynı saha dili — sağda santra çemberi + orta çizgi.
-          Tek bileşen olduğu için tüm genel alt sayfalar (Widget, Maç
+          Tek bileşen olduğu için tüm genel alt sayfalar (Maç
           Merkezi, Kulübümüz, Medya, İletişim, Sponsorluk, Başvuru…) bedava
           kazanır. */}
       <span aria-hidden="true" className="k-santra-doku" />
@@ -38,9 +38,11 @@ export function SayfaBasligi({
           </nav>
 
           <span className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white/10 border border-white/20 text-[11px] font-extrabold uppercase tracking-wider text-white/85">
+            {/* 29.12 (kullanıcı: renkli nokta "yapay zeka işi" duruyor) — canlı
+                yayın klişesi gitti, yerine kulübün altın çizgisi geldi. */}
             <span
               aria-hidden="true"
-              className="w-2 h-2 rounded-full bg-[var(--brand-red)]"
+              className="w-3 h-0.5 rounded-full bg-amber-300/80"
             />
             {rozet}
           </span>
