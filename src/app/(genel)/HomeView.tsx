@@ -491,9 +491,12 @@ export default function HomeView({
             } as React.CSSProperties
           }
         />
+        {/* 29.12: kırmızı göz küçültülüp açıldı (w-96/30 → w-80/20) — dar
+            ekranda lacivertle karışıp mor sis okunuyordu; artık sıcak kırmızı
+            kalıyor, sahne morlaşmıyor. */}
         <span
           aria-hidden="true"
-          className="k-nefes pointer-events-none absolute top-1/3 -right-16 w-96 h-96 rounded-full bg-[var(--brand-red)]/30 blur-3xl"
+          className="k-nefes pointer-events-none absolute top-1/3 -right-16 w-72 sm:w-80 h-72 sm:h-80 rounded-full bg-[var(--brand-red)]/20 blur-3xl"
           style={
             {
               "--nefes-sure": "13s",
@@ -501,6 +504,9 @@ export default function HomeView({
             } as React.CSSProperties
           }
         />
+        {/* 29.12: santra dokusu — hero'nun boş sağ yarısı artık orta yuvarlak
+            + orta çizgi taşıyor (k-santra-doku, globals.css). */}
+        <span aria-hidden="true" className="k-santra-doku" />
         <Image
           src={heroLogoSrc}
           alt=""
@@ -732,6 +738,8 @@ export default function HomeView({
         {/* 8. KAPANIŞ ÇAĞRISI */}
         <Vitrin>
           <section className="k-sahne rounded-3xl border-b-4 border-[var(--brand-red)] shadow-xl px-6 sm:px-10 py-12 sm:py-16 text-center">
+            {/* 29.12: kapanış bandı da santrayı sürüyor — hero ile aynı dil */}
+            <span aria-hidden="true" className="k-santra-doku" />
             <span
               aria-hidden="true"
               className="k-nefes pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[36rem] h-64 rounded-full bg-amber-300/10 blur-3xl"

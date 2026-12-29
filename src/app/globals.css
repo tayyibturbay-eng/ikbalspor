@@ -70,6 +70,13 @@
   --shine-edge: rgba(255, 255, 255, 0.85);
   --lift-shadow: 0 18px 40px -22px rgba(1, 24, 48, 0.35);
   --grain-opacity: 0.5;
+
+  /* 29.12 zemin dokusu: kanvasın üstündeki tek atmosferik katman —
+     biçme çizgisi (saha tırpan izi) + lacivert yıkama. Tekrar eden
+     dikey tel, bölüm aralarındaki boş kanvası "düz gri" olmaktan
+     çıkarır; alfa değerleri bilerek eşiğin hemen üstünde. */
+  --zemin-cizgi: rgba(2, 39, 76, 0.028);
+  --zemin-yikama: rgba(2, 39, 76, 0.07);
 }
 
 /* ------------------------------------------------------------------ */
@@ -113,6 +120,11 @@ html[data-theme="dark"] {
   --shine-edge: rgba(255, 255, 255, 0.28);
   --lift-shadow: 0 22px 48px -24px rgba(0, 0, 0, 0.75);
   --grain-opacity: 0.32;
+
+  /* 29.12 koyu tema zemin dokusu — tel lacivert zeminde mavi-gümüş,
+     yıkama panelin üstünden inen soğuk ışık gibi. */
+  --zemin-cizgi: rgba(148, 184, 226, 0.03);
+  --zemin-yikama: rgba(86, 125, 178, 0.1);
 }
 
 /* ------------------------------------------------------------------ */
@@ -163,12 +175,19 @@ body {
   }
 
   body {
-    /* Kanvas kenarlarda hafif vinyet — her iki temada da derinlik */
+    /* 29.12: kanvas artık tek düz renk değil — üstten inen lacivert
+       vinyet + kamçılı biçme çizgisi (saha dili). Alfa ≤%3; hissedilir,
+       görülmez. Panel kabukları k-panel-zemin ile aynı dili taşır. */
     background:
       radial-gradient(
         120vw 60vh at 50% -10%,
         color-mix(in srgb, var(--brand-navy) 6%, transparent),
         transparent 70%
+      ),
+      repeating-linear-gradient(
+        90deg,
+        transparent 0 111px,
+        var(--zemin-cizgi) 111px 112px
       ),
       var(--bg-canvas);
     text-rendering: optimizeLegibility;
@@ -207,10 +226,20 @@ body {
     background-clip: content-box;
   }
 
+  /* 29.12 onarım: eski kuralda border-radius:4px vardı — klavye odağı
+     yuvarlak kartı/butonu odak anında 4px köşeye kareliyordu. Radius
+     kaldırıldı; outline zaten modern tarayıcıda öğenin kendi radius'unu
+     izler. */
   :where(a, button, input, textarea, select, summary, [tabindex]):focus-visible {
     outline: 2px solid var(--brand-red);
     outline-offset: 2px;
-    border-radius: 4px;
+  }
+
+  /* 29.12: kırmızı zemin üstünde kırmızı odak halkası görünmez —
+     sahne (hero/panel başlıkları/footer) içindeki kontroller halkayı
+     kehribar taşır; iki temada da sahne daima koyu olduğu için sabit. */
+  .k-sahne :where(a, button, summary, [tabindex]):focus-visible {
+    outline-color: var(--brand-amber);
   }
 
   :where(img)::selection {
@@ -335,10 +364,14 @@ body {
         rgba(251, 191, 36, 0.16),
         transparent 62%
       ),
+      /* 29.12: kırmızı göz eskiden 185,28,28 (gül kırmızısı) + geniş
+         yayılımdı; lacivertle karışınca sağ üst köşe erik/mor okunuyordu.
+         Markanın kendi kırmızısına (a60514) çekildi, küçültüldü — aynı
+         sıcaklık, mor sızıntı yok. */
       radial-gradient(
-        900px 460px at 88% -6%,
-        rgba(185, 28, 28, 0.4),
-        transparent 58%
+        820px 400px at 91% -8%,
+        rgba(166, 5, 20, 0.38),
+        transparent 60%
       ),
       radial-gradient(
         760px 520px at 55% 118%,
@@ -386,6 +419,62 @@ body {
     animation: k-nefes var(--nefes-sure, 9s) ease-in-out infinite;
     animation-delay: var(--nefes-gecikme, 0s);
     will-change: transform, opacity;
+  }
+
+  /* — 29.12 Santra dokusu: sahne yüzeylerine opt-in edilen tek tel saha
+     geometrisi (santra çemberi + iç çember + santra noktası + orta çizgi).
+     Hero'nun boş sağ yarısını "biçilmiş çim" okur; mask ile metnin altından
+     soldan kaybolur. Saf CSS — DOM bedeli bir span. — */
+  .k-santra-doku {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(
+        to bottom,
+        transparent calc(72% - 0.75px),
+        rgba(255, 255, 255, 0.12) 72%,
+        transparent calc(72% + 0.75px)
+      ),
+      radial-gradient(
+        circle at 84% 72%,
+        transparent 158px,
+        rgba(255, 255, 255, 0.13) 159px 160px,
+        transparent 161px
+      ),
+      radial-gradient(
+        circle at 84% 72%,
+        transparent 62px,
+        rgba(255, 255, 255, 0.08) 63px 64px,
+        transparent 65px
+      ),
+      radial-gradient(
+        circle at 84% 72%,
+        rgba(255, 255, 255, 0.22) 0 2.5px,
+        transparent 3.5px
+      );
+    -webkit-mask-image: linear-gradient(to right, transparent 24%, #000 58%);
+    mask-image: linear-gradient(to right, transparent 24%, #000 58%);
+  }
+
+  /* — 29.12 Panel zemini: kanvas + üstten soğuk ışık yıkaması + biçme
+     çizgisi. Panel kabukları (admin/sporcu kökleri, iskeletleri, girişler)
+     düz --bg-canvas yerine bunu kullanır; kartlar opak kaldığı için ritim
+     yalnız bölüm aralarında okunur. — */
+  .k-panel-zemin {
+    background:
+      radial-gradient(
+        1100px 420px at 50% -160px,
+        var(--zemin-yikama),
+        transparent 72%
+      ),
+      repeating-linear-gradient(
+        90deg,
+        transparent 0 111px,
+        var(--zemin-cizgi) 111px 112px
+      ),
+      var(--bg-canvas);
   }
 
   /* — Koz: köşe etiketi / eyebrow — */
@@ -462,6 +551,18 @@ body {
     transform: translateY(-3px);
     border-color: color-mix(in srgb, var(--brand-navy) 42%, var(--border-subtle));
     box-shadow: var(--lift-shadow);
+  }
+
+  .k-artik--cagri {
+    /* 29.12: "SEKMELİ FORM" açıcı kartlarının ortak vurgusu — DESIGN.md §3
+       tek-kenar-şeridi yasağı gereği border-l-4 yerlerine TAM çerçeve +
+       kırmızı ton: çerçeve boyanır, zemin köşeden hafif kırmızıya döner. */
+    border-color: color-mix(in srgb, var(--brand-red) 34%, var(--border-subtle));
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--brand-red) 5%, var(--bg-surface)) 0%,
+      var(--bg-surface) 55%
+    );
   }
 
   .k-kart:active {

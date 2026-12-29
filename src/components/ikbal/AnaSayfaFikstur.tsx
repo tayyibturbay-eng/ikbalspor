@@ -449,13 +449,17 @@ export function AnaSayfaFikstur({
       {/* Alt bölme çizgileri + Maç Merkezine Git (köşeli ok, hover'da gradyan) */}
       <div className="flex items-center gap-4 pt-1">
         <span className="h-px flex-1 bg-[var(--border-strong)]" />
+        {/* 29.12: hover'daki lacivert→kırmızı gradyan kalktı — gradyan zemin
+            renk geçişini animasyonlayamadığı için hover'da "patlıyor" ve
+            gradyan buton kalıbı site diline yabancı. Artık düz marka
+            kırmızısına 200ms'de geçiyor; ok hover'da köşegen kayıyor. */}
         <Link
           href="/mac-merkezi"
-          className="inline-flex items-center gap-2 rounded-xl bg-[var(--brand-navy-fill)] px-6 py-3 text-xs font-black uppercase tracking-wider text-white transition-all duration-200 hover:shadow-lg hover:bg-[linear-gradient(90deg,var(--brand-navy-fill),var(--brand-red))] cursor-pointer"
+          className="group inline-flex items-center gap-2 rounded-xl bg-[var(--brand-navy-fill)] px-6 py-3 text-xs font-black uppercase tracking-wider text-white transition-[background-color,box-shadow,transform] duration-200 hover:bg-[var(--brand-red)] hover:shadow-lg cursor-pointer"
         >
           Maç Merkezine Git
           <svg
-            className="w-3.5 h-3.5"
+            className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"

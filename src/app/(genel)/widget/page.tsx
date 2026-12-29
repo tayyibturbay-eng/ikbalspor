@@ -82,14 +82,23 @@ export default function WidgetPage() {
         </div>
       </section>
 
-      {/* Sahte ekran görüntüsü değil — div'lerle çizili sade önizleme */}
-      <section className="k-artik p-6 sm:p-8 max-w-4xl mx-auto">
-        <figure className="flex flex-col items-center gap-5">
+      {/* Sahte ekran görüntüsü değil — div'lerle çizili sade önizleme.
+          29.12: önizleme düz beyaz kartın üstünden indirildi, kulübün kendi
+          lacivert sahnesinde yüzüyor (santra dokusu + tek kehribar göz) —
+          koyu widget mock'ü koyu sahnede kontrast kaybetmesin diye mock'ün
+          zemini stage-panel-bg'de kaldı, etrafına ince ışık halkası döndü. */}
+      <section className="k-sahne rounded-3xl text-white p-6 sm:p-10 max-w-4xl mx-auto border border-white/10">
+        <span aria-hidden="true" className="k-santra-doku" />
+        <span
+          aria-hidden="true"
+          className="k-nefes pointer-events-none absolute -top-10 right-1/4 w-72 h-52 rounded-full bg-amber-300/10 blur-3xl"
+        />
+        <figure className="relative z-10 flex flex-col items-center gap-5">
           <figcaption className="text-center space-y-1">
-            <span className="k-koz text-[10px] block">
+            <span className="k-koz text-[10px] block !text-amber-200/90">
               ANA EKRANDA NASIL GÖRÜNÜR
             </span>
-            <span className="block text-[11px] font-bold text-[var(--text-muted)]">
+            <span className="block text-[11px] font-bold text-slate-300">
               Gerçek görünümün sadeleştirilmiş önizlemesi — veriler örnektir.
             </span>
           </figcaption>

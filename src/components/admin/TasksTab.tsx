@@ -983,7 +983,9 @@ export function TasksTab({
         </div>
       </div>
 
-      <div className="k-artik !border-l-4 !border-l-[var(--brand-red)] p-5 sm:p-6">
+      {/* 29.12: tek kenar şeridi (border-l-4) yerine ortak tam-çerçeve+ton
+          varyantı — bkz. PlayersTab / globals.css k-artik--cagri */}
+      <div className="k-artik k-artik--cagri p-5 sm:p-6">
         <button
           type="button"
           aria-expanded={addTaskTabOpen}

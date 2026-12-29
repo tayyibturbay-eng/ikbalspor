@@ -1,6 +1,6 @@
 # Çorum İkbalspor Web — Tasarım Dili
 
-Güncelleme: 18.12.2026 · Kaynaklar: `src/app/globals.css` (token + k-* sözlüğü), `src/lib/motion.ts`, `src/lib/mac-metni.ts`, `src/components/ikbal/*`.
+Güncelleme: 29.12.2026 (18.12 kararları korunur) · Kaynaklar: `src/app/globals.css` (token + k-* sözlüğü), `src/lib/motion.ts`, `src/lib/mac-metni.ts`, `src/components/ikbal/*`.
 Bu belge kalıcı görsel kararların evidir; koda geçirmeden önce buraya bakılır.
 
 ## 1. Renk — iki tema, tek iskelet
@@ -45,6 +45,10 @@ Gölge ikili katman taşır: ince temasal (`0 1px 2px`) + yumuşak kalkış (`0 
 İç içe kart yok: `k-artik` içinde satırlar `k-kilcık`, çipler sade zemin; kart yüzeyi bir kez kullanılır.
 Yuvarlatılmış kutuda tek kenar şeridi (`border-l-4`) kullanılmaz — tam çerçeve, ton veya etiketle vurgu verilir.
 
+**Zemin dili (29.12):** Kanvas düz renk değildir — `body` üstten lacivert vinyet + `--zemin-cizgi` biçme çizgisi taşır (alfa ≤%3, hissedilir görülmez). Panel kabukları (`/admin`, `/sporcu` kökleri + iskeletleri + AdminLogin) aynı dili `k-panel-zemin` ile taşır. Sahne yüzeylerine opt-in `k-santra-doku` eklenir: santra çemberi + iç çember + santra noktası + orta çizgi, mask ile soldan söner — hero'nun boş sağ yarısını çim okur. `k-sahne`'nin kırmızı gözü marka kırmızısına (`a60514`) çekildi; eski gül kırmızısı lacivertle mor okunuyordu.
+**Vurgu kalıbı (29.12):** Form açıcı kartlar (`SEKMELİ FORM`) `k-artik--cagri` taşır — tam kırmızı çerçeve + köşeden ton; `border-l-4` şeridi DESIGN.md §3 ihlali olarak kaldırıldı.
+**Odak (29.12):** Odak halkası öğenin kendi radius'unu izler (kuralda `border-radius:4px` yoktu gibi davranır — eski kural yuvarlak köşeyi odakta kareliyordu, kaldırıldı). Sahne üstündeki kontrollerin halkası kehribardır (kırmızı zeminde kırmızı halka görünmez).
+
 ## 4. Bileşen kalıpları (k-* sözlüğü)
 
 - `k-artik` — temel kart; `k-kart` — hover'da 3px kalkan etkileşimli yüzey.
@@ -53,6 +57,7 @@ Yuvarlatılmış kutuda tek kenar şeridi (`border-l-4`) kullanılmaz — tam ç
 - `k-etiket` + `--lacivert|--kirmizi|--basari|--uyari|--tehlike|--bilgi` — rozet ailesi (durum, kontenjan, "Sahada/Yedek").
 - `k-kilcık` — listeleme satırı (hover'da zemin boyaması + 4px içerik kayması).
 - `k-sahne` (+`k-nefes`, `k-cam--marka`) — lacivert sahne hero; `k-perde` — maskeli başlık açılışı; `k-iskelet` — parıltılı yükleme; `k-cizgi` — tel ayraç.
+- 29.12 eklentiler: `k-santra-doku` — sahne üstü tel santra dokusu (hero, SayfaBasligi, kapanış bandı, widget önizleme sahnesi); `k-panel-zemin` — panel kabuk zemini (yıkama + biçme çizgisi); `k-artik--cagri` — form açıcı kart vurgusu (tam çerçeve + ton).
 - **Segment** (Fikstur deseni): aktif = `bg-[var(--brand-red)] text-white`; pasif = `bg-[var(--bg-subtle)] border-[var(--border-subtle)]`; ortak: `px-3.5 py-1.5 rounded-xl text-xs font-extrabold` + `aria-pressed`.
 - **Forma madalyonu + slot** (Kadro Kur): mevki kodu dört renktir ve her yüzeyde aynı kalır — Kaleci kehribar, Defans lacivert/beyaz, Orta Saha zümürüt, Forvet kırmızı. Boş slot = kesikli çerçeve + kısa kod (`KL/DF/OS/FV`); dolu slot = lacivert forma kartı + yuvarlak numara madalyonu (`k-sayi`, Anton yok — UI ağırlığı). Sürüklemede eş mevki kehribar parlar, yabancı mevki kurumsal kırmızı; düşene kadar slot `scale(1.06)` ile bekler.
 

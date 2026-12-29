@@ -462,7 +462,9 @@ export function TrainingsTab({
 
   return (
     <div className="space-y-6 text-[var(--text-primary)] tabular-nums">
-      <div className="k-artik !border-l-4 !border-l-[var(--brand-red)] p-5 sm:p-6">
+      {/* 29.12: tek kenar şeridi (border-l-4) yerine ortak tam-çerçeve+ton
+          varyantı — bkz. PlayersTab / globals.css k-artik--cagri */}
+      <div className="k-artik k-artik--cagri p-5 sm:p-6">
         <div className="flex flex-wrap justify-between items-center gap-3">
           <button
             type="button"

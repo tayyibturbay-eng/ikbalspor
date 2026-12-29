@@ -237,10 +237,12 @@ function MacKarti({
       }
       role={onClick ? "button" : undefined}
       tabIndex={onClick ? 0 : undefined}
-      className={`rounded-2xl border p-4 sm:p-5 transition-colors ${
-        countdown
-          ? "border-[var(--brand-navy)] bg-[var(--brand-navy-soft)]"
-          : "border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--brand-navy)]"
+      /* 29.12: tıklanabilir maç kartı düz "renk değişimi"nden ortak
+         etkileşimli yüzey diline (k-kart: 3px kalkış + gölge + çerçeve
+         koyulaşması) taşındı — yüzeyin tıklanabilir olduğu artık hareketle
+         de söyleniyor. */
+      className={`k-kart k-artik rounded-2xl p-4 sm:p-5 ${
+        countdown ? "border-[var(--brand-navy)] bg-[var(--brand-navy-soft)]" : ""
       }${onClick ? " cursor-pointer" : ""}`}
     >
       <div className="flex flex-col xl:flex-row xl:items-center gap-4">

@@ -1070,8 +1070,10 @@ export function PlayersTab({
         )}
       </AnimatePresence>
 
+      {/* 29.12: DESIGN.md §3 — yuvarlak kartta tek kenar şeridi (border-l-4)
+          yasak; üç "SEKMELİ FORM" açıcısıyla ortak tam-çerçeve+ton varyantı */}
       {role === "admin" && (
-        <div className="k-artik !border-l-4 !border-l-[var(--brand-red)] p-4 sm:p-6 min-w-0">
+        <div className="k-artik k-artik--cagri p-4 sm:p-6 min-w-0">
           <button
             type="button"
             aria-expanded={addPlayerTabOpen}

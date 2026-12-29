@@ -130,7 +130,7 @@ function getSavedSporcuTab(): SporcuTab {
 
 function SporcuShellSkeleton() {
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div className="k-panel-zemin min-h-screen text-[var(--text-primary)]">
       <div className="max-w-6xl mx-auto px-4 pt-6 space-y-5">
         <Iskelet className="h-32 w-full" radius={24} />
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -564,7 +564,7 @@ export default function SporcuPage() {
 
   if (!player) {
     return (
-      <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col">
+      <div className="k-panel-zemin min-h-screen text-[var(--text-primary)] flex flex-col">
         <main className="flex-1 flex items-center justify-center px-4 py-10">
           <Vitrin className="w-full max-w-md">
             <PlayerLogin
@@ -602,7 +602,7 @@ export default function SporcuPage() {
   const initials = (player.full_name || "İ").trim().charAt(0).toUpperCase();
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] pb-16 transition-colors tabular-nums">
+    <div className="k-panel-zemin min-h-screen text-[var(--text-primary)] pb-16 transition-colors tabular-nums">
       <div className="max-w-6xl mx-auto px-4 pt-6 space-y-6">
         <motion.div
           initial={azaltilmis ? false : { opacity: 0, y: 16 }}

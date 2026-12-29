@@ -245,12 +245,15 @@ export function Navbar() {
                     menü lacivertin üstünde yüzer; utility artık k-cam'ı
                     !important'sız kendi katmanından yener (birebir aynı boya). */}
                 <div className="rounded-2xl k-cam bg-[var(--brand-navy)]/95 border-2 border-[var(--brand-red)] shadow-2xl p-2 space-y-1">
+                  {/* 29.12: hover'da sol kenar şeridi (border-l-2) kalktı —
+                      yuvarlak satırda tek kenar ihlali; zemin + kayma zaten
+                      yeterli işaret (DESIGN.md §3). */}
                   {CLUB_DROPDOWN_ITEMS.map((item) => (
                     <Link
                       key={item.label}
                       href={item.href}
                       onClick={() => setClubMenuOpen(false)}
-                      className="group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-white border-l-2 border-transparent hover:border-white/70 hover:bg-[var(--brand-red)] transition-colors"
+                      className="group flex items-center justify-between px-3.5 py-2.5 rounded-xl text-white hover:bg-[var(--brand-red)] transition-colors"
                     >
                       <div className="transition-transform duration-200 group-hover:translate-x-1.5">
                         <div className="text-sm font-extrabold text-white">

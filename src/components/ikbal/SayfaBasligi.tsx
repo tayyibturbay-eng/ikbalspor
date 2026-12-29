@@ -16,6 +16,11 @@ export function SayfaBasligi({
 }: SayfaBasligiProps) {
   return (
     <section className="k-sahne text-white py-10 sm:py-14 px-5 sm:px-7 rounded-3xl border-b-4 border-[var(--brand-red)] shadow-lg">
+      {/* 29.12: hero ile aynı saha dili — sağda santra çemberi + orta çizgi.
+          Tek bileşen olduğu için tüm genel alt sayfalar (Widget, Maç
+          Merkezi, Kulübümüz, Medya, İletişim, Sponsorluk, Başvuru…) bedava
+          kazanır. */}
+      <span aria-hidden="true" className="k-santra-doku" />
       <div className="relative z-10 max-w-7xl mx-auto flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
         <div className="space-y-3 max-w-3xl">
           {/* 18.12 (kullanıcı: "Anasayfa / Maç Merkezi yazısı iyi olmuş, bütün

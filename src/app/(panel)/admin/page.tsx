@@ -393,7 +393,7 @@ function getInitialAdminTab(): AdminTab | null {
 
 function AdminShellSkeleton() {
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div className="k-panel-zemin min-h-screen text-[var(--text-primary)]">
       <div className="max-w-7xl mx-auto px-4 py-6 space-y-5 animate-pulse">
         <div className="h-24 rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]" />
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -1348,7 +1348,7 @@ function AdminPanel() {
 
   return (
     <OnaySaglayici>
-      <div className="min-h-screen bg-[var(--bg-canvas)] pb-16 text-[var(--text-primary)] transition-colors">
+      <div className="k-panel-zemin min-h-screen pb-16 text-[var(--text-primary)] transition-colors">
         <div className="max-w-7xl mx-auto px-4 pt-5 space-y-5 page-transition">
           {/* Üst başlık çubuğu sade: başlık + sağda oturum / Son İşlemler /
               site / çıkış — navigasyon başlıkta değil, solda (lg+) veya

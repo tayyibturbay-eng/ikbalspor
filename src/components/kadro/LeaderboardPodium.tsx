@@ -124,7 +124,8 @@ export function LeaderboardPodium({
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <span className="px-3 py-1.5 rounded-xl bg-amber-300 text-[#3b2a05] text-sm font-black tabular-nums shadow-2xs">
+              {/* 29.12: hardcoded #3b2a05 → paletin kendi en koyu kehribarı */}
+              <span className="px-3 py-1.5 rounded-xl bg-amber-300 text-amber-950 text-sm font-black tabular-nums shadow-2xs">
                 #{currentUserRank.rank}
               </span>
               <span className="px-3 py-1 rounded-full k-cam--marka text-xs font-extrabold">

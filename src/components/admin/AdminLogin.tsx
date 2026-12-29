@@ -110,7 +110,7 @@ export function AdminLogin({ onAdminSuccess, onCoachSuccess }: AdminLoginProps) 
   }
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-4 transition-colors">
+    <div className="k-panel-zemin min-h-screen text-[var(--text-primary)] flex items-center justify-center p-4 transition-colors">
       <motion.div
         initial={azaltilmis ? false : { opacity: 0, y: 20, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
